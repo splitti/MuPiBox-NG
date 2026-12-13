@@ -1,0 +1,85 @@
+[Unit]
+Description=MuPiBox-NG native Qt Quick touchscreen UI
+After=local-fs.target mupibox-splash.service
+Wants=mupibox-ng.service mupibox-splash.service
+Before=getty@tty1.service
+Conflicts=getty@tty1.service
+# SRV-002: explicit rather than relying on systemd's own defaults
+# (DefaultStartLimitBurst=5/DefaultStartLimitIntervalSec=10s on the target
+# DietPi/Debian 13 image, verified 2026-10-01) -- generous enough that the
+# RestartSteps backoff ramp below never trips it for a handful of real
+# transient crashes, but still a final backstop against a truly broken
+# build restarting forever. If this backstop is ever exhausted, systemd
+# does NOT retry on its own afterwards (verified on real hardware) -- see
+# mupibox-ui-watchdog.timer, which periodically brings it back without
+# requiring a manual `systemctl reset-failed`.
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=mupibox
+Group=mupibox
+WorkingDirectory=/opt/mupibox-release/current/ui/qtquick
+Environment=QT_QPA_PLATFORM=eglfs
+Environment=QT_QPA_EGLFS_HIDECURSOR=1
+Environment=QT_QPA_EGLFS_ALWAYS_SET_MODE=1
+# MuPiBox uses its own MupiKeyboard. A Qt input-method plugin selected via QT_IM_MODULE
+# creates a second GL window on focus, which aborts under EGLFS (SIGABRT), so it is always unset.
+UnsetEnvironment=QT_IM_MODULE
+# Wait for the vc4 KMS connectors (see script) so EGLFS never races the display handover.
+# As an ExecCondition, a headless box is skipped cleanly instead of entering a
+# permanent qmlscene restart loop.
+ExecCondition=/opt/mupibox-release/current/scripts/wait-drm-ready.sh
+# Wait briefly for DSI touchscreen input enumeration after warm reboot;
+# missing hardware is logged but never blocks the visible UI.
+ExecStartPre=/opt/mupibox-release/current/scripts/wait-touch-ready.sh
+# The native screen and backend share the service account. Rotate the narrowly
+# scoped power capability on every UI start, before Qt loads the scene.
+ExecStartPre=-/bin/sh -ec 'umask 077; cat /proc/sys/kernel/random/uuid > /run/mupibox-ui/display-power.new; mv -f /run/mupibox-ui/display-power.new /run/mupibox-ui/display-power.txt'
+ExecStart=/usr/lib/qt6/bin/qmlscene /opt/mupibox-release/current/ui/qtquick/Main.qml
+# SRV-002: a single/occasional qmlscene crash must recover immediately
+# (RestartSec=2, unchanged); several crashes in a row back off geometrically
+# instead of hammering restarts at a fixed 2s cadence forever -- 2s, then
+# roughly 3/5/8/13/20s, plateauing at RestartMaxDelaySec. A clean exit (e.g.
+# a future app-initiated restart) is also covered by Restart=always, which
+# is deliberate for an always-on kiosk UI (unlike Restart=on-failure, which
+# would leave a cleanly-exited UI down); a requested stop (systemctl stop,
+# an update, or system shutdown) always suppresses Restart= regardless of
+# its value, so this does not affect shutdown/update/admin-restart paths.
+# StartLimit* now live in [Unit] above (systemd requires that placement).
+Restart=always
+RestartSec=2
+RestartSteps=6
+RestartMaxDelaySec=30
+# qmlscene's own SIGTERM handling exits 1 (ExecMainCode=exited,
+# ExecMainStatus=1), not 0 -- confirmed reproducible on every `systemctl
+# stop` (3/3 on hardware). Without this, an intentional stop lands in
+# ActiveState=failed exactly like a real crash would, which is what
+# mupibox-ui-watchdog.service's is-failed check (see that unit) relies on
+# to tell the two apart; Restart= itself already correctly ignores a
+# requested stop regardless. A real crash (SIGSEGV/SIGABRT/SIGKILL) is
+# unaffected: those terminate via a signal (ExecMainCode=killed), a
+# different systemd exit-status class that SuccessExitStatus does not
+# touch, confirmed reproducible (ExecMainStatus=9/11) alongside the above.
+SuccessExitStatus=1
+RuntimeDirectory=mupibox-ui
+RuntimeDirectoryMode=0750
+TTYPath=/dev/tty1
+StandardInput=tty
+# QML errors (a missing module, a broken App.qml) must reach the journal;
+# with the default "inherit" they went to tty1 behind the UI.
+StandardOutput=journal
+StandardError=journal
+TTYReset=no
+TTYVHangup=no
+TTYVTDisallocate=no
+NoNewPrivileges=true
+# Only mupibox-ng talks to the root system agent; every other mupibox-group
+# process (network daemons, UI) must not be able to reach its control socket.
+InaccessiblePaths=-/run/mupibox-system-agent
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

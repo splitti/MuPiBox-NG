@@ -1,0 +1,179 @@
+diff --git a/pkg/discovery/mdns.go b/pkg/discovery/mdns.go
+index f727071..964a066 100644
+--- a/pkg/discovery/mdns.go
++++ b/pkg/discovery/mdns.go
+@@ -139,17 +139,16 @@ func (m *Manager) Browse() error {
+ }
+ 
+ func (m *Manager) browseLoop() {
+-	for {
+-		select {
+-		case <-m.ctx.Done():
+-			return
+-		default:
+-		}
+-
++	runDiscoveryLoop(m.ctx, time.Second, func() {
+ 		entries := make(chan *mdns.ServiceEntry, 10)
++		done := make(chan struct{})
+ 
+ 		go func() {
++			defer close(done)
+ 			for entry := range entries {
++				if entry == nil || m.ctx.Err() != nil {
++					continue
++				}
+ 				// hashicorp/mdns is promiscuous: any multicast response arriving
+ 				// on the socket during the query window is forwarded, regardless
+ 				// of whether it matches Service. Filter by instance-name suffix
+@@ -171,8 +170,9 @@ func (m *Manager) browseLoop() {
+ 
+ 				select {
+ 				case m.servers <- server:
+-				case <-m.ctx.Done():
+-					return
++				default:
++					// Discovery is repeated. Never retain a worker or block
++					// the network query on an unread announcement.
+ 				}
+ 			}
+ 		}()
+@@ -185,9 +185,10 @@ func (m *Manager) browseLoop() {
+ 			Logger:  silentLogger,
+ 		}
+ 
+-		mdns.Query(params)
++		_ = mdns.Query(params)
+ 		close(entries)
+-	}
++		<-done
++	})
+ }
+ 
+ func (m *Manager) Servers() <-chan *ServerInfo {
+@@ -209,17 +210,16 @@ func (m *Manager) Clients() <-chan *ClientInfo {
+ }
+ 
+ func (m *Manager) browseClientsLoop() {
+-	for {
+-		select {
+-		case <-m.ctx.Done():
+-			return
+-		default:
+-		}
+-
++	runDiscoveryLoop(m.ctx, time.Second, func() {
+ 		entries := make(chan *mdns.ServiceEntry, 10)
++		done := make(chan struct{})
+ 
+ 		go func() {
++			defer close(done)
+ 			for entry := range entries {
++				if m.ctx.Err() != nil {
++					continue
++				}
+ 				info := clientInfoFromEntry(entry)
+ 				if info == nil {
+ 					continue
+@@ -228,8 +228,8 @@ func (m *Manager) browseClientsLoop() {
+ 					info.Name, info.Host, info.Port, info.Path)
+ 				select {
+ 				case m.clients <- info:
+-				case <-m.ctx.Done():
+-					return
++				default:
++					// Bound memory even when the dialer is busy.
+ 				}
+ 			}
+ 		}()
+@@ -246,6 +246,28 @@ func (m *Manager) browseClientsLoop() {
+ 			log.Printf("mdns query error: %v", err)
+ 		}
+ 		close(entries)
++		<-done
++	})
++}
++
++// runDiscoveryLoop limits the retry rate even when mdns.Query returns
++// immediately (e.g. no usable multicast interface). Successful queries
++// already wait for their normal timeout, so discovery is not delayed.
++func runDiscoveryLoop(ctx context.Context, minInterval time.Duration, query func()) {
++	for ctx.Err() == nil {
++		started := time.Now()
++		query()
++		remaining := minInterval - time.Since(started)
++		if remaining <= 0 {
++			continue
++		}
++		timer := time.NewTimer(remaining)
++		select {
++		case <-ctx.Done():
++			timer.Stop()
++			return
++		case <-timer.C:
++		}
+ 	}
+ }
+ 
+diff --git a/pkg/discovery/mdns_retry_test.go b/pkg/discovery/mdns_retry_test.go
+new file mode 100644
+index 0000000..ed5382d
+--- /dev/null
++++ b/pkg/discovery/mdns_retry_test.go
+@@ -0,0 +1,56 @@
++package discovery
++
++import (
++	"context"
++	"testing"
++	"time"
++)
++
++// Model a network query returning immediately with no usable interface.
++func TestDiscoveryFastFailureIsRateLimited(t *testing.T) {
++	ctx, cancel := context.WithCancel(context.Background())
++	defer cancel()
++	calls := make(chan time.Time, 4)
++	done := make(chan struct{})
++	go func() {
++		defer close(done)
++		runDiscoveryLoop(ctx, time.Second, func() {
++			select {
++			case calls <- time.Now():
++			default:
++			}
++		})
++	}()
++	select {
++	case <-calls:
++	case <-time.After(time.Second):
++		t.Fatal("first query never started")
++	}
++	select {
++	case <-calls:
++		t.Fatal("fast failure immediately retried")
++	case <-time.After(100 * time.Millisecond):
++	}
++	cancel()
++	select {
++	case <-done:
++	case <-time.After(time.Second):
++		t.Fatal("cancellation did not interrupt retry wait")
++	}
++}
++
++func TestDiscoveryRetriesAfterInterval(t *testing.T) {
++	ctx, cancel := context.WithCancel(context.Background())
++	defer cancel()
++	var calls int
++	started := time.Now()
++	runDiscoveryLoop(ctx, 25*time.Millisecond, func() {
++		calls++
++		if calls == 3 {
++			cancel()
++		}
++	})
++	if calls != 3 || time.Since(started) < 50*time.Millisecond {
++		t.Fatalf("unbounded retry: %d calls", calls)
++	}
++}

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0c1523">
+<title>MuPiBox NG · Theme Designer</title>
+<link rel="icon" href="/assets/brand/favicon-admin-32.png">
+<link rel="stylesheet" href="/admin/themes.css">
+<link rel="stylesheet" href="/admin/theme-designer.css">
+<script src="/admin/theme-designer-core.js" defer></script>
+<script src="/admin/theme-designer.js" defer></script>
+</head>
+<body>
+<div id="td-app">
+  <header class="td-header">
+    <div class="td-brand"><img class="td-wordmark" src="/admin/assets/mupi-loading-wordmark.png" alt="MuPiBox"><div><strong class="td-brand-sublabel">NG · Theme Designer</strong><small>Community Theme Designer <span class="td-beta">BETA</span></small></div></div>
+    <div class="td-actions"><a href="/admin/#/settings" class="td-link" id="td-back">← Administration</a>
+      <button type="button" id="td-load-package" title="Vorhandenes Community-Theme als Vorlage öffnen">.mupitheme öffnen</button>
+      <button type="button" id="td-load-local">Entwurf laden</button>
+      <button type="button" id="td-save-local">Entwurf sichern</button>
+      <button type="button" id="td-export" class="td-primary">Theme exportieren ↓</button>
+    </div>
+  </header>
+  <div class="td-workspace">
+    <aside class="td-sidebar td-left">
+      <section class="td-side-section">
+        <p class="td-eyebrow">PROJEKT</p>
+        <label>Theme-Name<input id="td-name" type="text" maxlength="100" value="Mein MuPiBox Theme"></label>
+        <label>Theme-ID<input id="td-id" type="text" maxlength="100" value="community.mein-theme" spellcheck="false"></label>
+        <div class="td-two"><label>Version<input id="td-version" type="text" value="1.0.0" maxlength="35" spellcheck="false"></label>
+        <label>Basis<select id="td-base">
+          <option value="modern-dark">Modern Dark</option><option value="pulse">Pulse</option>
+          <option value="mupi-kids">MuPi Kids</option><option value="space">Space</option>
+          <option value="ocean">Ocean</option><option value="arcade-8bit">Arcade 8-Bit</option>
+          <option value="rainbow">Rainbow</option><option value="classic">Classic</option>
+        </select></label></div>
+        <label class="td-small-label">Autor (optional)<input id="td-author" maxlength="100" placeholder="Community"></label>
+        <label class="td-small-label">Beschreibung<input id="td-description" maxlength="500" placeholder="Kurzbeschreibung des Designs"></label>
+        <label class="td-small-label">Lizenz / Quelle<input id="td-license" maxlength="100" placeholder="z. B. CC BY 4.0"></label>
+        <button type="button" id="td-apply-preset" class="td-quiet">Farben der Basis übernehmen</button>
+      </section>
+      <section class="td-side-section">
+        <p class="td-eyebrow">BAUSTEINE · ANKLICKEN</p>
+        <div id="td-component-list" class="td-component-list">
+          <button data-select="background" class="active"><span>▧</span> Hintergrund</button>
+          <button data-select="status.bar"><span>▣</span> Statusleiste</button>
+          <button data-select="navigation.bar"><span>↩</span> Navigation</button>
+          <button data-select="home.heading"><span>≡</span> Überschriften</button>
+          <button data-select="home.card"><span>▦</span> Startkacheln</button>
+          <button data-select="media.coverflow"><span>◩</span> Coverflow</button>
+          <button data-select="media.list"><span>☷</span> Medienlisten</button>
+          <button data-select="player.surface"><span>♪</span> Player</button>
+          <button data-select="player.cover"><span>▧</span> Player-Cover</button>
+          <button data-select="player.transport"><span>▶</span> Player-Steuerung</button>
+          <button data-select="dialog"><span>▤</span> Dialogfenster</button>
+          <button data-select="decoration"><span>✦</span> Dekorationen</button>
+          <button data-select="icons"><span>◈</span> Eigene Icons</button>
+        </div>
+      </section>
+      <section class="td-side-section td-hint-block">
+        <strong>Ein Theme für alle Ansichten</strong>
+        <p>Der Editor erstellt geprüfte Design-Daten. Navigation, Kindersicherung, Touch-Ziele und Systemzustände bleiben immer unter Kontrolle der MuPiBox.</p>
+      </section>
+    </aside>
+    <main class="td-main">
+      <div class="td-main-top">
+        <div><p class="td-eyebrow">LIVE-VORSCHAU</p><h1 id="td-screen-heading">Startseite</h1><p>Format 800 × 480 · Beispielinhalte · keine echte Wiedergabe</p></div>
+        <div class="td-view-selector" id="td-views" role="group" aria-label="Vorschau-Bildschirm">
+          <button type="button" data-view="home" class="active">Start</button>
+          <button type="button" data-view="list">Liste</button>
+          <button type="button" data-view="coverflow">Coverflow</button>
+          <button type="button" data-view="player">Player</button>
+          <button type="button" data-view="dialog">Dialog</button>
+        </div>
+      </div>
+      <div class="td-display-wrap"><div id="td-display" class="td-display" role="group" aria-label="Theme-Vorschau">
+        <div class="td-wallpaper"></div><div id="td-decorations" class="td-decorations"></div>
+        <div class="td-display-content">
+          <div class="td-status td-click" data-inspect="status.bar">
+            <div class="td-nav td-click" data-inspect="navigation.bar"><span id="td-back-icon" class="td-back-icon">‹</span><span class="td-nav-caption">MuPiBox <small id="td-context">Meine Musik</small></span></div>
+            <div class="td-status-icons" title="Systemzustände werden in einem echten Theme vom Host gesteuert"><span>◖</span><span class="td-online">▂▄▆█</span><span>BT</span><span class="td-battery">▰</span><b>12:34</b></div>
+          </div>
+          <section class="td-screen td-screen-home" data-screen="home">
+            <h2 class="td-heading td-click" data-inspect="home.heading">Meine Hörbücher <span>→</span></h2>
+            <div class="td-cards td-click" data-inspect="home.card">
+              <article class="td-card"><div class="td-art td-art-one">✦</div><b>Die Sternenreise</b><small>Kapitel 3</small></article>
+              <article class="td-card"><div class="td-art td-art-two">♫</div><b>Lieblingsmusik</b><small>12 Alben</small></article>
+              <article class="td-card"><div class="td-art td-art-three">●</div><b>Unsere Abenteuer</b><small>8 Geschichten</small></article>
+            </div>
+            <h2 class="td-heading td-heading-two">Zuletzt gespielt <span>→</span></h2>
+            <div class="td-mini-cards"><div><span>◈</span><b>Weiterhören</b></div><div><span>♪</span><b>Meine Playlist</b></div></div>
+          </section>
+          <section class="td-screen td-screen-list" data-screen="list">
+            <div class="td-list td-click" data-inspect="media.list">
+              <div class="td-list-row" data-index="0"><div class="td-list-art td-art-one">✦</div><div><strong>Die Sternenreise</strong><small>Hörbuch · 14 Kapitel</small></div><span>›</span></div>
+              <div class="td-list-row" data-index="1"><div class="td-list-art td-art-two">♫</div><div><strong>Lieblingsmusik</strong><small>Musik · 12 Alben</small></div><span>›</span></div>
+              <div class="td-list-row" data-index="2"><div class="td-list-art td-art-three">●</div><div><strong>Unsere Abenteuer</strong><small>Hörbuch · 8 Geschichten</small></div><span>›</span></div>
+              <div class="td-list-row" data-index="3"><div class="td-list-art td-art-four">✿</div><div><strong>Gute-Nacht-Geschichten</strong><small>Hörbuch · Bereits begonnen</small></div><span>›</span></div>
+            </div>
+          </section>
+          <section class="td-screen td-screen-coverflow" data-screen="coverflow">
+            <h2>Unsere Lieblingsalben</h2>
+            <div id="td-flow" class="td-flow td-click" data-inspect="media.coverflow">
+              <div class="td-flow-card" data-step="-2"><div class="td-art td-art-four">✿</div></div>
+              <div class="td-flow-card" data-step="-1"><div class="td-art td-art-two">♫</div></div>
+              <div class="td-flow-card" data-step="0"><div class="td-art td-art-one">✦</div></div>
+              <div class="td-flow-card" data-step="1"><div class="td-art td-art-three">●</div></div>
+              <div class="td-flow-card" data-step="2"><div class="td-art td-art-five">★</div></div>
+            </div>
+            <div class="td-flow-caption"><strong>Die Sternenreise</strong><small>Ausgewählt · 1 von 5</small></div>
+          </section>
+          <section class="td-screen td-screen-player" data-screen="player">
+            <div class="td-player td-click" data-inspect="player.surface"><div class="td-player-cover td-click td-art-one" data-inspect="player.cover">✦</div>
+              <div class="td-player-info"><span class="td-now">JETZT LÄUFT</span><strong>Die Sternenreise</strong><small>Kapitel 3 · Ein geheimnisvoller Fund</small>
+                <div class="td-progress"><div></div></div><div class="td-timestamps"><span>12:18</span><span>38:40</span></div>
+                <div class="td-player-controls td-click" data-inspect="player.transport"><span data-icon="player.previous">◀◀</span><span data-icon="player.play" class="td-big-play">▶</span><span data-icon="player.next">▶▶</span><span data-icon="player.volume">♪</span></div>
+              </div>
+            </div>
+          </section>
+          <section class="td-screen td-screen-dialog" data-screen="dialog">
+            <div class="td-modal-preview"><div class="td-modal-symbol">!</div><h2>Wiedergabe unterbrochen</h2><p>Die Verbindung ist momentan nicht verfügbar. Bitte versuche es gleich erneut.</p><div class="td-modal-actions"><span>Abbrechen</span><span>Erneut versuchen</span></div></div>
+          </section>
+        </div>
+      </div></div>
+      <div class="td-preview-footer"><span><span class="td-dot"></span> Entwurf – nicht auf der Box aktiv</span><span>Änderungen werden erst nach Installation und Auswahl des Pakets aktiv.</span></div>
+      <div class="td-bottom-toolbar"><button type="button" id="td-add-rect">+ Rechteck</button><button type="button" id="td-add-ellipse">+ Ellipse</button><label class="td-file-button">+ Bild <input id="td-add-image" type="file" accept="image/png,image/jpeg,image/webp" hidden></label>
+        <button type="button" id="td-undo">↶ Rückgängig</button><button type="button" id="td-redo">↷ Wiederholen</button><button type="button" id="td-reset" class="td-danger">Entwurf zurücksetzen</button>
+      </div>
+    </main>
+    <aside class="td-sidebar td-right">
+      <div class="td-properties-header"><p class="td-eyebrow">EIGENSCHAFTEN</p><h2 id="td-property-heading">Hintergrund</h2><p id="td-property-hint">Farben, Bilder und Transparenz.</p></div>
+      <div id="td-properties" class="td-property-body"></div>
+      <div class="td-side-section td-guidance"><h3>So funktioniert's</h3><p>Links einen Bereich oder direkt in der Vorschau ein Element auswählen. Rechts die Eigenschaften ändern. Grafiken im Vorschaufenster mit der Maus verschieben.</p><p>Für genaue Kontrolle zwischen Start, Liste, Coverflow, Player und Dialog wechseln.</p></div>
+    </aside>
+  </div>
+  <footer class="td-footer"><span id="td-status" role="status" aria-live="polite">Bereit · Lokaler Entwurf</span><span>Datensparsam: Der Entwurf bleibt zunächst im Browser. Beim Export entsteht eine geprüfte ZIP-Datei.</span></footer>
+</div>
+</body>
+</html>

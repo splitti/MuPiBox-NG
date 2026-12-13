@@ -1,0 +1,26 @@
+MuPiBox NG
+Required Notice: Copyright 2026 Olaf Splitt and the respective contributors.
+
+Original MuPiBox NG project software and original assets, to the extent the
+licensor has the necessary rights and unless separately identified, are
+offered under the PolyForm Noncommercial License 1.0.0 (see LICENSE).
+This is a source-available license, not an OSI-approved open-source license.
+
+Third-party components and separately licensed materials retain their own
+licenses and attribution requirements. See THIRD_PARTY_NOTICES.md (or
+THIRD_PARTY_NOTICES.txt in a release package) and LICENSES/.
+No third-party rights are changed by the project license.
+
+The six notification sound recordings listed in
+LICENSES/notification-sounds-cc0.txt are separately offered under CC0 1.0.
+They may be used, modified and distributed independently, including
+commercially. The original Freesound sample "Bubble_Pop" is by arttim
+(https://freesound.org/people/arttim/sounds/733264/). The CC0 dedication does
+not extend to the software, generator script, user interface or branding.
+
+The project name, logos and character assets identify MuPiBox NG. Copyright
+licenses do not imply trademark rights or endorsement. See TRADEMARK.md
+for branding guidance.
+
+For use outside the rights granted by the project license, see COMMERCIAL.md.
+Copies previously distributed under earlier terms retain those terms.

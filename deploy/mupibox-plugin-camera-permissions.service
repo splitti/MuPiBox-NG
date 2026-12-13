@@ -1,0 +1,11 @@
+[Unit]
+Description=MuPiBox-NG repair service account V4L2 camera group after Admin confirmation
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/bin/bash /opt/mupibox-release/current/scripts/ensure-plugin-camera-permissions.sh
+TimeoutStartSec=1min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true

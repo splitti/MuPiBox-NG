@@ -1,0 +1,7 @@
+[Unit]
+Description=MuPiBox-NG persistent system log (%i)
+
+[Service]
+Type=oneshot
+ExecStart=/opt/mupibox-release/current/scripts/persistent-journal.sh %i
+TimeoutStartSec=60

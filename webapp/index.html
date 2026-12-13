@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="same-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self'; style-src-attr 'none'; img-src 'self' data: blob:; connect-src 'self' wss://app.mupibox.de http:; font-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'; worker-src 'self'; manifest-src 'self'; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta name="theme-color" content="#0b1f2a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MuPiBox">
+<title>MuPiBox App</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/mupibox-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="icons/mupibox-192.png">
+<link rel="stylesheet" href="app.css?v=16" integrity="sha384-h4WMZvt4Nlwy1meL2J5Z8YemaPkH2bObaosuFV7l6h79dOfI0B97Lr/MYd5aBbIm">
+<script src="app.js?v=24" integrity="sha384-dTd7NQd9HU28HpBdpceBA5o/boCdi5By3C4bjt6tCgmUf2E96RfvVmLAHhRs4N0r" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="icons/mupibox-192.png" alt="">
+    <div><strong>MuPiBox</strong><small>App</small></div>
+  </div>
+  <div class="topbar-actions">
+    <label class="language-picker">
+      <span data-i18n="language">Language</span>
+      <select id="language-select" data-i18n-aria-label="language" aria-label="Language">
+        <option value="en">English</option>
+        <option value="de">Deutsch</option>
+      </select>
+    </label>
+    <button id="install-button" class="ghost" type="button" hidden data-i18n="install">Install</button>
+  </div>
+</header>
+
+<main>
+  <section id="pair-view" class="panel pair-panel">
+    <div class="eyebrow" data-i18n="localConnection">Local connection</div>
+    <h1 data-i18n="connectTitle">Connect your MuPiBox</h1>
+    <p class="lead" data-i18n="connectLead">The app connects directly to your MuPiBox over your local Wi-Fi. Optional remote access is end-to-end encrypted.</p>
+
+    <div class="privacy-card">
+      <span class="privacy-icon">✓</span>
+      <div><strong data-i18n="noTracking">No tracking</strong><small data-i18n="privacyText">No analytics, no telemetry and no central device database. Remote traffic remains end-to-end encrypted.</small></div>
+    </div>
+
+    <label>
+      <span data-i18n="boxAddress">MuPiBox address</span>
+      <input id="pair-url" inputmode="url" autocomplete="url" placeholder="http://mupibox.local:8090">
+    </label>
+    <label>
+      <span data-i18n="pairingCode">Pairing code</span>
+      <input id="pair-code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123 456">
+    </label>
+    <label>
+      <span data-i18n="deviceName">Device name</span>
+      <input id="device-name" type="text" maxlength="80" autocomplete="off" placeholder="iPhone">
+      <small class="hint" data-i18n="deviceNameHint">Shown under Connected apps in the MuPiBox Admin.</small>
+    </label>
+    <button id="pair-button" class="primary wide" type="button" data-i18n="connectButton">Connect MuPiBox</button>
+    <p id="pair-message" class="message" hidden></p>
+    <p class="hint" data-i18n="pairHint">Generate the code on your MuPiBox under Admin → Box → Security → MuPiBox App. If you open the app directly from there on this phone, the address and code are filled in automatically.</p>
+  </section>
+
+  <section id="dashboard-view" hidden>
+    <section id="boxes-view">
+      <div class="page-head">
+        <div><div class="eyebrow" data-i18n="yourBoxes">Your MuPiBoxes</div><h1 data-i18n="myBoxes">My MuPiBoxes</h1></div>
+        <button id="add-box" class="ghost" type="button" data-i18n="addBox">+ MuPiBox</button>
+      </div>
+      <div id="box-list" class="box-list"></div>
+      <section class="privacy-footer">
+        <strong data-i18n="privacyTagline">Direct. Local. Private.</strong>
+        <a href="https://mupibox.de/datenschutzerklaerung/" target="_blank" rel="noopener noreferrer" data-i18n="privacyPolicy">Privacy notice</a>
+        <span data-i18n="communication">Communication: Phone ↔ MuPiBox. No cloud relay.</span>
+      </section>
+    </section>
+
+    <section id="box-detail-view" hidden>
+      <div class="detail-head">
+        <button id="back-to-boxes" class="ghost" type="button" data-i18n="backBoxes">← MuPiBoxes</button>
+        <button id="refresh-button" class="ghost" type="button" data-i18n="refresh">Refresh</button>
+      </div>
+
+      <section class="hero panel">
+        <div>
+          <div class="eyebrow" data-i18n="yourBox">Your MuPiBox</div>
+          <h1 id="box-name">MuPiBox</h1>
+          <p class="online-row"><span id="online-dot" class="dot"></span><span id="box-state" data-i18n="connecting">Connecting …</span></p>
+          <div class="power-actions">
+            <button id="poweroff-box" class="power-button poweroff" type="button" data-i18n="powerOff">Power off</button>
+            <button id="reboot-box" class="power-button reboot" type="button" data-i18n="restart">Restart</button>
+          </div>
+          <div id="box-status-chips" class="status-chips"></div>
+        </div>
+        <button id="box-image-button" class="box-image-button" type="button" data-i18n-aria-label="changeImageAria" aria-label="Change MuPiBox image">
+          <img id="box-image" src="icons/mupibox-192.png" alt="">
+          <span>✎</span>
+        </button>
+      </section>
+
+      <section class="panel now-playing">
+        <div class="card-head"><div><small id="player-source">Player</small><strong id="track-title" data-i18n="ready">Ready</strong></div><span class="music-icon">♪</span></div>
+        <p id="track-subtitle" class="muted">—</p>
+        <p id="track-context" class="muted track-context" hidden></p>
+        <div class="transport">
+          <button data-command="previous" type="button" data-i18n-aria-label="previous" aria-label="Previous">◀|</button>
+          <button id="play-toggle" data-command="toggle" class="transport-main" type="button" aria-label="Play/Pause">▶</button>
+          <button data-command="next" type="button" data-i18n-aria-label="next" aria-label="Next">|▶</button>
+        </div>
+      </section>
+
+      <section class="panel volume-card">
+        <div class="card-head"><div><small data-i18n="volume">Volume</small><strong><span id="volume-value">—</span>%</strong></div><span class="music-icon">♫</span></div>
+        <p class="audio-output-readout" role="status" aria-live="polite"><span id="audio-output-icon" aria-hidden="true">◖</span><span><span data-i18n="audioOutput">Audio output</span>: <strong id="audio-output-name">—</strong></span></p>
+        <input id="volume" type="range" min="0" max="100" step="1" value="0">
+        <div class="range-scale"><span>0</span><span id="volume-max">100</span></div>
+      </section>
+
+      <section id="tts-card" class="panel" hidden>
+        <div class="card-head"><div><small>Text-to-Speech</small><strong data-i18n="ttsHeading">Send a message to your MuPiBox</strong></div><span class="music-icon">A</span></div>
+        <textarea id="tts-text" rows="3" maxlength="240" data-i18n-placeholder="ttsPlaceholder" placeholder="What should the MuPiBox say?"></textarea>
+        <button id="tts-send" class="primary wide" type="button" data-i18n="sendMessage">Send message</button>
+      </section>
+
+      <section id="parent-controls" class="panel parent-controls" hidden>
+ <p id="parent-profile-current" role="status"></p>
+        <div class="card-head"><div><small data-i18n="parentArea">Parents</small><strong data-i18n="parentalControl">Parental Control</strong></div><span class="music-icon">P</span></div>
+        <div id="parent-status" class="parent-status-grid"></div>
+        <div class="parent-actions">
+          <button id="parent-quiet-now" class="danger" type="button" data-i18n="quietNow">Quiet now</button>
+          <button id="parent-resume-now" type="button" data-i18n="liftLock">Lift lock</button>
+          <button id="parent-extend-15" type="button" data-i18n="extend15">+15 min listening</button>
+          <button id="parent-extend-30" type="button" data-i18n="extend30">+30 min listening</button>
+          <button id="parent-game-extend" type="button" data-i18n="gameExtend">+15 min game time</button>
+          <button id="parent-game-reset" type="button" data-i18n="gameReset">Reset game time</button>
+          <button id="parent-override-30" type="button" data-i18n="allow30">Allow for 30 min</button>
+        </div>
+        <label><span data-i18n="sleepTimer">Sleep timer</span><select id="parent-sleep-minutes"><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60" selected>60 min</option><option value="90">90 min</option><option value="120">120 min</option></select></label>
+        <div class="button-row"><button id="parent-sleep-start" type="button" data-i18n="startTimer">Start timer</button><button id="parent-sleep-cancel" type="button" data-i18n="cancelTimer">Cancel timer</button></div>
+        <div id="parent-history" class="parent-history"></div>
+        <details id="parent-profile-editor" class="profile-editor">
+          <summary data-i18n="profileManage">Profiles and weekly limits</summary>
+          <div class="profile-editor-body">
+            <label><span data-i18n="profileChoose">Manage profile</span><select id="profile-choice"></select></label>
+            <button type="button" id="profile-refresh" data-i18n="refresh">Refresh</button>
+            <p id="profile-editor-result" role="status" aria-live="polite"></p>
+            <fieldset id="profile-details" disabled>
+              <legend data-i18n="profileSettings">Profile settings</legend>
+              <p id="profile-active-status"></p>
+              <div class="button-row">
+                <button type="button" id="profile-activate" data-i18n="profileActivate">Activate profile</button>
+                <button type="button" id="profile-delete" class="danger" data-i18n="profileDelete">Delete inactive profile</button>
+              </div>
+              <label id="profile-name-label"><span data-i18n="profileName">Profile name</span><input id="profile-name" type="text" maxlength="40" autocomplete="off"></label>
+              <button type="button" id="profile-rename" data-i18n="profileRename">Rename</button>
+              <div id="profile-global-policy" hidden>
+                <h3 data-i18n="profileGlobalRules">Box-wide time rules</h3>
+                <label><input id="profile-listening-enabled" type="checkbox"> <span data-i18n="profileListeningEnabled">Enable listening limits</span></label>
+                <button type="button" id="profile-listening-mode-save" data-i18n="profileSaveMode">Save mode</button>
+                <label><input id="profile-game-enabled" type="checkbox"> <span data-i18n="profileGameEnabled">Enable game limits</span></label>
+                <button type="button" id="profile-game-mode-save" data-i18n="profileSaveMode">Save mode</button>
+                <label><input id="profile-schedule-enabled" type="checkbox"> <span data-i18n="profileScheduleEnabled">Restrict allowed hours</span></label>
+                <label><span data-i18n="profileAllowedStart">Allowed from</span><input id="profile-allowed-start" type="time"></label>
+                <label><span data-i18n="profileAllowedEnd">Allowed until</span><input id="profile-allowed-end" type="time"></label>
+                <button type="button" id="profile-schedule-save" data-i18n="profileSaveSchedule">Save allowed hours</button>
+                <p class="hint" data-i18n="profileMasterHint">The master parental-control switch and provider restrictions remain in local Admin.</p>
+              </div>
+              <h3 data-i18n="profileWeekly">Weekly limits (minutes)</h3>
+              <p class="hint" data-i18n="profileLimitHint">0 means unlimited for this rule. Box-wide rules still apply. Enable box-wide limits separately.</p>
+              <div id="profile-week-table"></div>
+              <label><span data-i18n="profileDay">Weekday</span><select id="profile-day"></select></label>
+              <label><span data-i18n="profileLimitType">Time budget</span><select id="profile-limit-type"><option value="listen" data-i18n="profileListen">Listening</option><option value="game" data-i18n="profileGames">Games</option><option value="photo" data-i18n="profilePhotos">Photos</option></select></label>
+              <label><span data-i18n="profileMinutes">Minutes</span><input id="profile-limit-value" type="number" min="0" max="1440" step="1" value="0" inputmode="numeric"></label>
+              <button type="button" id="profile-limit-save" class="primary" data-i18n="profileSaveLimit">Save limit</button>
+              <label><span data-i18n="profilePhotoMode">Photo time mode</span><select id="profile-photo-mode"><option value="off" data-i18n="profilePhotoOff">No separate budget</option><option value="shared" data-i18n="profilePhotoShared">Share listening time</option><option value="on" data-i18n="profilePhotoIndependent">Independent photo time</option></select></label>
+              <button type="button" id="profile-photo-save" data-i18n="profileSaveMode">Save mode</button>
+              <h3 data-i18n="profileToday">Today's time budgets</h3>
+              <div id="profile-today" class="parent-status-grid"></div>
+              <label><span data-i18n="profileExtendMinutes">Extra minutes</span><input id="profile-extra" type="number" min="1" max="240" step="1" value="15" inputmode="numeric"></label>
+              <div class="button-row">
+                <button type="button" id="profile-extend" data-i18n="profileExtend">Extend selected budget</button>
+                <button type="button" id="profile-reset" data-i18n="profileReset">Reset selected budget</button>
+                <button type="button" id="profile-photo-free" data-i18n="profilePhotoFree">Free photo time today</button>
+              </div>
+              <h3 data-i18n="profileQuiet">Quiet times</h3>
+              <div id="profile-quiet-list" class="parent-history"></div>
+              <div id="profile-quiet-edit">
+                <p class="hint" data-i18n="profileQuietHint">Replace or remove all quiet windows starting on the selected weekday for the selected scope. Other weekdays stay unchanged.</p>
+                <label><span data-i18n="profileQuietStart">Start</span><input id="profile-quiet-start" type="time" value="20:00"></label>
+                <label><span data-i18n="profileQuietEnd">End</span><input id="profile-quiet-end" type="time" value="07:00"></label>
+                <div class="button-row">
+                  <button type="button" id="profile-quiet-save" data-i18n="profileQuietSave">Save weekday quiet time</button>
+                  <button type="button" id="profile-quiet-off" data-i18n="profileQuietRemove">Remove weekday quiet times</button>
+                </div>
+              </div>
+              <h3 data-i18n="parentHistory">Last 7 days</h3>
+              <div id="profile-week-history" class="parent-history"></div>
+            </fieldset>
+            <fieldset id="profile-create-fields" disabled>
+              <legend data-i18n="profileCreate">Create profile</legend>
+              <label><span data-i18n="profileID">Profile ID (a-z, 0-9, - or _)</span><input id="profile-new-id" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+              <label><span data-i18n="profileName">Profile name</span><input id="profile-new-name" maxlength="40" autocomplete="off"></label>
+              <button type="button" id="profile-create" data-i18n="profileCreate">Create profile</button>
+            </fieldset>
+          </div>
+        </details>
+        <p class="hint" data-i18n="parentScopeHint">This area is visible only to an app pairing created with parent privileges.</p>
+      </section>
+
+      <section id="shared-actions-card" class="panel" hidden>
+        <div class="card-head"><div><small>MuPiBox Control</small><strong data-i18n="sharedActions">Remote control commands</strong></div></div>
+        <label><span data-i18n="chooseAction">Choose an action</span><select id="shared-action-select"></select></label>
+        <label id="shared-action-args-label" hidden><span id="shared-action-args-title"></span><input id="shared-action-args" type="text" maxlength="1000" autocomplete="off"></label>
+        <button id="shared-action-run" type="button" class="primary wide" data-i18n="runAction">Execute</button>
+        <img id="shared-action-image" alt="MuPiBox display" hidden style="max-width:100%;height:auto">
+        <p id="shared-action-result" role="status" aria-live="polite" style="white-space:pre-wrap"></p>
+        <button id="shared-action-help" type="button" data-i18n="actionHelp">Available commands</button>
+      </section>
+      <section class="panel app-actions">
+        <div class="button-row stacked">
+          <button id="open-local-admin" type="button" data-i18n="openLocalAdmin">Open local admin</button>
+          <button id="remove-box" class="danger" type="button" data-i18n="removeBox">Remove MuPiBox from app</button>
+        </div>
+        <p class="hint" data-i18n="offlineHint">Once installed, the app shell also works without internet access. To control your MuPiBox, only your local Wi-Fi and the MuPiBox itself need to be reachable.</p>
+      </section>
+    </section>
+  </section>
+
+
+  <dialog id="install-help" class="icon-editor install-help">
+    <form method="dialog" class="icon-editor-card">
+      <div class="icon-editor-head"><div><div class="eyebrow">MuPiBox</div><h2 data-i18n="installHelpTitle">Install MuPiBox App</h2></div><button value="cancel" class="ghost icon-close" data-i18n-aria-label="close" aria-label="Close">×</button></div>
+      <p id="install-help-text" class="lead"></p>
+      <button value="cancel" class="primary wide" data-i18n="close">Close</button>
+    </form>
+  </dialog>
+
+  <dialog id="icon-editor" class="icon-editor">
+    <form method="dialog" class="icon-editor-card">
+      <div class="icon-editor-head"><div><div class="eyebrow" data-i18n="imageEyebrow">MuPiBox image</div><h2 data-i18n="changeImage">Change image</h2></div><button value="cancel" class="ghost icon-close" data-i18n-aria-label="close" aria-label="Close">×</button></div>
+      <div class="icon-editor-preview"><img id="icon-editor-preview" src="icons/mupibox-192.png" data-i18n-alt="preview" alt="Preview"></div>
+      <p class="hint" data-i18n="imageHint">The image is stored directly on this MuPiBox. Use a transparent PNG or JPEG, up to 5 MB.</p>
+      <input id="icon-file" type="file" accept="image/png,image/jpeg">
+      <div class="button-row stacked">
+        <button id="icon-upload" class="primary" type="button" data-i18n="useCustomImage">Use custom image</button>
+        <button id="icon-reset" type="button" data-i18n="useDefaultMuPi">Use default MuPi</button>
+      </div>
+      <div id="icon-presets" class="icon-presets" hidden></div>
+    </form>
+  </dialog>
+
+</main>
+
+<div id="toast" class="toast" hidden></div>
+</body>
+</html>

@@ -1,0 +1,21 @@
+[Unit]
+Description=MuPiBox-NG early framebuffer splash
+DefaultDependencies=no
+# Keep the appliance splash visible while the kernel changes from firmware
+# simplefb to vc4 KMS/DRM. The handover helper repaints the same image on the
+# new framebuffer before Qt EGLFS starts.
+Before=mupibox-ui.service multi-user.target
+ConditionPathExists=/opt/mupibox-release/current/ui/qtquick/assets/mupibox-startscreen.jpg
+ConditionPathExists=!/var/lib/mupibox-ng/kernel-splash-enabled
+
+[Service]
+Type=oneshot
+ExecStart=/opt/mupibox-release/current/scripts/boot-splash-handover.sh
+StandardInput=tty
+TTYPath=/dev/tty1
+TTYReset=no
+TTYVHangup=no
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target

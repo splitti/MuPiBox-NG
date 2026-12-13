@@ -1,0 +1,77 @@
+/* Minimal, full-viewport PuTTY-style shell: no sidebar, card or toolbar. */
+@font-face{
+ font-family:"MuPi Terminal Classic";
+ src:url("/admin/fonts/IBMPlexMono-Regular.ttf") format("truetype");
+ font-style:normal;font-weight:400;font-display:block;
+}
+@font-face{
+ font-family:"MuPi Terminal";
+ src:url("/admin/fonts/NotoSansMono-Regular.ttf") format("truetype");
+ font-style:normal;font-weight:400;font-display:block;
+}
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0;padding:0;overflow:hidden;background:#000;color:#dedede}
+body{font-family:"MuPi Terminal Classic",monospace}
+#ng-shell-main{position:fixed;inset:0;margin:0;padding:0;background:#000}
+#ng-terminal-screen,
+.ng-terminal-screen{
+ position:absolute!important;inset:0!important;
+ width:100%!important;height:100%!important;
+ min-height:0!important;max-height:none!important;
+ margin:0!important;padding:5px 7px!important;
+ overflow:hidden!important;border:0!important;border-radius:0!important;
+ background:#000!important;box-shadow:none!important;
+}
+#ng-terminal-screen[hidden]{display:none!important}
+#ng-terminal-screen .xterm{height:100%}
+#ng-terminal-screen .xterm-viewport{background:#000!important}
+#ng-shell-overlay{
+ position:absolute;z-index:3;left:50%;top:50%;transform:translate(-50%,-50%);
+ padding:18px 22px;max-width:min(480px,90vw);min-width:280px;
+ color:#e2e2e2;background:#141414;border:1px solid #505050;
+ border-radius:5px;box-shadow:0 18px 48px #000b;
+ text-align:center;font:14px/1.6 "MuPi Terminal Classic",monospace;
+}
+#ng-shell-overlay[hidden]{display:none!important}
+.ng-shell-recovery{display:flex;justify-content:center;gap:14px;flex-wrap:wrap;margin-top:14px}
+.ng-shell-recovery button,.ng-shell-recovery a{
+ color:#ededed;background:#252525;border:1px solid #707070;
+ border-radius:3px;padding:7px 11px;font:inherit;text-decoration:none;
+ cursor:pointer;
+}
+.ng-shell-recovery button:hover,.ng-shell-recovery a:hover{background:#383838}
+button[hidden],select[hidden]{display:none!important}
+@media(max-width:550px){#ng-shell-overlay{min-width:0;width:90vw}}
+/* PuTTY mouse UX: selection is rendered by xterm's own selection layer. */
+#ng-terminal-screen .xterm{cursor:text}
+#ng-terminal-screen .xterm-selection{pointer-events:none}
+#ng-shell-hint{
+ position:fixed;z-index:8;right:14px;bottom:14px;
+ padding:7px 11px;background:#232323;color:#e6e6e6;
+ border:1px solid #777;border-radius:3px;font:12px/1.4 "MuPi Terminal Classic",monospace;
+ pointer-events:none;
+}
+#ng-shell-hint[hidden],#ng-shell-paste-help[hidden]{display:none!important}
+#ng-shell-paste-help{
+ position:fixed;z-index:9;left:12px;top:12px;width:300px;max-width:calc(100vw - 16px);
+ padding:12px;background:#181818;color:#e4e4e4;
+ border:1px solid #777;border-radius:4px;box-shadow:0 10px 28px #000c;
+ font:13px/1.45 "MuPi Terminal Classic",monospace;
+}
+.ng-shell-paste-heading{font-weight:700}
+#ng-shell-paste-help p{margin:9px 0}
+#ng-shell-paste-help kbd{background:#353535;padding:2px 4px;border-radius:3px}
+#ng-shell-paste-input{box-sizing:border-box;width:100%;min-height:64px;max-height:160px;
+ resize:vertical;background:#080808;color:#fff;border:1px solid #777;
+ border-radius:3px;padding:7px;font:13px/1.3 "MuPi Terminal Classic",monospace;
+}
+.ng-shell-paste-actions{display:flex;justify-content:space-between;align-items:center;gap:7px;margin-top:9px}
+.ng-shell-paste-actions small{color:#aaa}
+#ng-shell-paste-cancel{background:#292929;border:1px solid #888;border-radius:3px;color:#fff;padding:6px 8px;cursor:pointer}
+
+/* High-contrast PuTTY-style selection. Keep it visible after mouseup and
+   temporary clipboard focus changes; xterm owns the text-selection geometry. */
+#ng-terminal-screen .xterm-selection > div{
+ background-color:#2f70d6!important;
+ opacity:1!important;
+}

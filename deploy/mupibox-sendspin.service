@@ -1,0 +1,37 @@
+[Unit]
+Description=MuPiBox Sendspin Player
+Documentation=https://github.com/Sendspin/sendspin-go
+After=dbus.service network-online.target sound.target avahi-daemon.service mupibox-ng.service mupibox-audio-bus.service
+Wants=network-online.target avahi-daemon.service mupibox-audio-bus.service
+ConditionPathExists=/opt/mupibox-release/current/bin/sendspin-player
+
+[Service]
+Type=simple
+User=mupibox
+Group=mupibox
+SupplementaryGroups=audio
+Environment=XDG_RUNTIME_DIR=/run/mupibox-pipewire
+Environment=PIPEWIRE_RUNTIME_DIR=/run/mupibox-pipewire
+RuntimeDirectory=mupibox-sendspin
+RuntimeDirectoryMode=0750
+ExecStart=/opt/mupibox-release/current/scripts/run-sendspin.sh
+# Reconcile MA volume on every Sendspin (re)connect, not only backend restart.
+ExecStartPost=/usr/bin/python3 /opt/mupibox-release/current/scripts/sendspin-apply-startup-volume.py
+Restart=on-failure
+RestartPreventExitStatus=69
+RestartSec=5
+# Give decode/feeding work a modest normal-scheduler preference. The ALSA
+# PipeWire client can request RT scheduling for its data loop through RTKit;
+# do not grant the network-facing Go daemon unrestricted RT scheduling.
+Nice=-5
+NoNewPrivileges=true
+# Only mupibox-ng talks to the root system agent; every other mupibox-group
+# process (network daemons, UI) must not be able to reach its control socket.
+InaccessiblePaths=-/run/mupibox-system-agent
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mupibox-ng /run/mupibox-sendspin /run/mupibox-pipewire
+
+[Install]
+WantedBy=multi-user.target

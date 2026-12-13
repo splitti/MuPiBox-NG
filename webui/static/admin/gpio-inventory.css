@@ -1,0 +1,7 @@
+#gpio-inventory-section .gpio-pin-table-scroll{overflow-x:auto;margin:.7rem 0}
+#gpio-pin-table{width:100%;border-collapse:collapse;font-size:.92rem}
+#gpio-pin-table th,#gpio-pin-table td{text-align:left;padding:.5rem .6rem;border-bottom:1px solid var(--border,#354553);vertical-align:top}
+#gpio-pin-table .gpio-conflict{font-weight:700;color:var(--warning,#edaa59)}
+#gpio-pin-table .gpio-used{font-weight:600}
+#gpio-pin-table .gpio-free{opacity:.8}
+#gpio-inventory-section .warning-inline[hidden]{display:none}

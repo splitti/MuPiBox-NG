@@ -1,0 +1,15 @@
+[Unit]
+Description=MuPiBox-NG record UI page-cache prefetch plan (first boot / after updates)
+# Runs only while no plan exists (first boot, or the plan was invalidated by a
+# package update). Uses the running UI's resident pages, no UI restart.
+After=mupibox-ui.service
+ConditionPathExists=!/var/lib/mupibox-ng/prefetch-plan.json
+
+[Service]
+Type=oneshot
+ExecStartPre=/opt/mupibox-release/current/scripts/wait-ui-ready.sh
+ExecStart=/opt/mupibox-release/current/scripts/mupibox-prefetch.py record
+SuccessExitStatus=0 1
+
+[Install]
+WantedBy=multi-user.target

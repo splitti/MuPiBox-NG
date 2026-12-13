@@ -1,0 +1,29 @@
+[Unit]
+Description=Spotify Soloist for MuPiBox-NG
+Documentation=https://developer.spotify.com/documentation/soloist
+After=mupibox-ng.service mupibox-wireplumber.service mupibox-audio-bus.service network-online.target
+Wants=network-online.target
+Requires=mupibox-wireplumber.service mupibox-audio-bus.service
+
+[Service]
+Type=simple
+User=mupibox
+Group=mupibox
+SupplementaryGroups=audio
+Environment=XDG_RUNTIME_DIR=/run/mupibox-pipewire
+Environment=PIPEWIRE_RUNTIME_DIR=/run/mupibox-pipewire
+ExecCondition=/bin/sh -c '[ "$(cat /var/lib/mupibox-ng/spotify/playback-backend 2>/dev/null || true)" = "soloist" ]'
+ExecCondition=/usr/bin/test -s /var/lib/mupibox-ng/spotify/soloist-api-key
+ExecStart=/usr/local/lib/mupibox-ng/run-soloist.sh
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+UMask=0077
+NoNewPrivileges=true
+# Only mupibox-ng talks to the root system agent; every other mupibox-group
+# process (network daemons, UI) must not be able to reach its control socket.
+InaccessiblePaths=-/run/mupibox-system-agent
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

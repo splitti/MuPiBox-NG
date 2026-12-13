@@ -1,0 +1,56 @@
+[Unit]
+Description=MuPiBox-NG music player
+# Stop playback before remote mounts are unmounted during shutdown (issue #209).
+After=sound.target mupibox-system-agent.service mupibox-audio-bus.service remote-fs.target mupibox-nas-shutdown.service
+Wants=mupibox-system-agent.service mupibox-audio-bus.service mupibox-nas-shutdown.service
+
+[Service]
+Type=simple
+User=mupibox
+Group=mupibox
+SupplementaryGroups=audio netdev
+# All local playback engines use the appliance-owned PipeWire socket and
+# central MuPiBox audio bus. Hardware/network output selection happens behind
+# that bus, never in provider-specific playback code.
+Environment=XDG_RUNTIME_DIR=/run/mupibox-pipewire
+Environment=PIPEWIRE_RUNTIME_DIR=/run/mupibox-pipewire
+ExecStart=/opt/mupibox-release/current/bin/mupibox -config /etc/mupibox-ng/config.json
+WorkingDirectory=/var/lib/mupibox-ng
+Restart=on-failure
+# SIGHUP was considered a clean stop and left the Box backend offline.
+RestartForceExitStatus=SIGHUP
+RestartSec=3
+TimeoutStopSec=20
+StateDirectory=mupibox-ng
+UMask=0077
+NoNewPrivileges=true
+# wpa_cli creates its reply socket below /tmp. wpa_supplicant runs outside
+# this unit and must be able to resolve that socket path to return scan data.
+PrivateTmp=false
+ProtectSystem=strict
+# wpa_cli places its client socket below /tmp. ProtectSystem=strict would make
+# the shared directory read-only unless this narrow write exception is present.
+# libpulse (used by mpv and diagnostics) creates the private pulse/ directory
+# under XDG_RUNTIME_DIR. ProtectSystem=strict must not make that directory RO.
+# Capture the MuPiBox PipeWire sink and mux A/V inside the backend sandbox.
+# Only the dedicated screencast folder is writable, never all of /srv/mupibox.
+# Install/update scripts create the directory before this unit is started.
+ReadWritePaths=/tmp /run/mupibox-pipewire /srv/mupibox/music /srv/mupibox/screencast -/srv/mupibox/sounds
+# Admin SDK writes are limited to approved app-specific directories inside this SMB root.
+# The install scripts provision the root; the rest of /srv/mupibox stays read-only.
+ReadWritePaths=-/srv/mupibox/CommunityApps
+ProtectHome=true
+RestrictSUIDSGID=true
+# Hands this unit's own cgroup v2 subtree to the service (no root needed):
+# internal/tts creates a "tts" child cgroup there and caps cpu.max per Piper
+# render job (see internal/tts/cpulimit.go), so one long synthesis job can
+# never starve mpv/the UI for CPU. Orthogonal to the sandboxing above --
+# systemd keeps the delegated subtree writable even under ProtectSystem, and
+# it does not relax NoNewPrivileges/ProtectSystem/RestrictSUIDSGID. Where
+# cgroup v2 delegation is unavailable (older DietPi image, hybrid/cgroup v1
+# host), internal/tts falls back to lowering the Piper process's scheduling
+# priority instead -- no config change is required here for that path.
+Delegate=yes
+
+[Install]
+WantedBy=multi-user.target

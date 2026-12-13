@@ -1,0 +1,13 @@
+[Unit]
+Description=Detach read-only MuPiBox SMB shares before remote filesystem shutdown
+After=remote-fs.target
+Before=mupibox-ng.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/opt/mupibox-release/current/bin/mupibox-system-agent --detach-read-only-nas
+TimeoutStopSec=5s
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_ADMIN

@@ -1,0 +1,14 @@
+[Unit]
+Description=Deferred Raspberry Pi EEPROM firmware check (after MuPiBox UI startup)
+Documentation=man:systemd.timer(5)
+
+[Timer]
+# Trigger once per boot, two minutes after timers.target starts; unlike
+# OnBootSec=, OnActiveSec also avoids firing immediately when first installed
+# on an already-running appliance.
+OnActiveSec=2min
+AccuracySec=15s
+Unit=rpi-eeprom-update.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,22 @@
+[Unit]
+Description=MuPiBox-NG host and runtime dependency sync (post-confirmation)
+After=network-online.target mupibox-ng.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+# Triggered exclusively by mupibox-boot-confirm's success path, via
+# `systemctl start --no-block`, AFTER pending.json has already been
+# deleted -- its outcome (network/apt failures included) can therefore
+# never influence a rollback decision. Never part of the boot-confirm or
+# rollback path itself; see internal/updater/bootconfirm.go's
+# triggerDependencySync. Runs the confirmed release's
+# sync-runtime-systemd.sh --post-boot (host preparation, which the Admin
+# update skipped between INST-001 and 0.1.0-test.14, then the dependency
+# sync) and writes it into the persistent update log.
+ExecStart=/opt/mupibox-release/current/scripts/run-post-update-sync.sh
+TimeoutStartSec=15min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true

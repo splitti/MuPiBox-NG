@@ -1,0 +1,104 @@
+diff --git a/pkg/audio/output/volume.go b/pkg/audio/output/volume.go
+index f3be5f6..2d62f8d 100644
+--- a/pkg/audio/output/volume.go
++++ b/pkg/audio/output/volume.go
+@@ -3,8 +3,6 @@
+ package output
+ 
+ import (
+-	"math"
+-
+ 	"github.com/Sendspin/sendspin-go/pkg/audio"
+ )
+ 
+@@ -30,14 +28,14 @@ func applyVolume(samples []int32, volume int, muted bool) []int32 {
+ }
+ 
+ // getVolumeMultiplier returns the float multiplier for a given volume/mute state.
+-// Volume is mapped through the Sendspin perceptual curve (vol/100)^1.5 so the
+-// gain tracks perceived loudness rather than raw amplitude. A linear vol/100
+-// mapping outputs ~0.5 (-6 dB) at volume 50 where a conformant player outputs
+-// ~0.354 (-9 dB); in a multi-room group that divergence makes this client
+-// audibly louder than its peers at any volume below 100.
++// MuPiBox downstream adaptation: mpv uses a cubic amplitude curve. Match it
++// exactly, including the configured volume ceiling, without changing the
++// integer level sent by the controller or the external MA API.
++// This intentionally differs from the upstream Sendspin perceptual curve.
+ func getVolumeMultiplier(volume int, muted bool) float64 {
+ 	if muted {
+ 		return 0.0
+ 	}
+-	return math.Pow(float64(volume)/100.0, 1.5)
++	level := float64(max(0, min(100, volume))) / 100.0
++	return level * level * level
+ }
+diff --git a/pkg/audio/output/volume_test.go b/pkg/audio/output/volume_test.go
+index aff2995..98ec3eb 100644
+--- a/pkg/audio/output/volume_test.go
++++ b/pkg/audio/output/volume_test.go
+@@ -16,10 +16,14 @@ func TestVolumeMultiplier(t *testing.T) {
+ 		muted    bool
+ 		expected float64
+ 	}{
+-		{100, false, 1.0},               // full scale is unchanged by the curve
+-		{50, false, 0.3535533905932738}, // (0.5)^1.5 ≈ -9 dB, per the perceptual curve
+-		{0, false, 0.0},                 // silence
+-		{80, true, 0.0},                 // muted overrides volume
++		{100, false, 1.0},     // full scale is unchanged by the curve
++		{50, false, 0.125},    // (0.5)^3, same as mpv
++		{12, false, 0.001728}, // 24% of a 50% ceiling
++		{1, false, 0.000001},  // no integer remapping or dead zone
++		{-1, false, 0.0},      // defensively clamp
++		{101, false, 1.0},     // no amplification
++		{0, false, 0.0},       // silence
++		{80, true, 0.0},       // muted overrides volume
+ 	}
+ 
+ 	for _, tt := range tests {
+@@ -31,16 +35,14 @@ func TestVolumeMultiplier(t *testing.T) {
+ 	}
+ }
+ 
+-func TestApplyVolume_PerceptualMidScale(t *testing.T) {
+-	// At volume 50 the perceptual curve (0.5)^1.5 yields ~0.354 gain, quieter
+-	// than the 0.5 a linear mapping would produce. This is the audible
+-	// conformance fix, so guard against a regression back to linear gain.
++func TestApplyVolume_MuPiBoxMidScale(t *testing.T) {
++	// At volume 50, the cubic mpv curve yields exactly 0.125 gain.
+ 	const sample = int32(1000 << 8)
+ 	samples := []int32{sample, -sample}
+ 
+ 	result := applyVolume(samples, 50, false)
+ 
+-	want := int32(float64(sample) * math.Pow(0.5, 1.5))
++	want := int32(float64(sample) * math.Pow(0.5, 3))
+ 	if result[0] != want {
+ 		t.Errorf("sample 0: expected %d, got %d", want, result[0])
+ 	}
+@@ -48,7 +50,7 @@ func TestApplyVolume_PerceptualMidScale(t *testing.T) {
+ 		t.Errorf("sample 1: expected %d, got %d", -want, result[1])
+ 	}
+ 	if result[0] >= sample/2 {
+-		t.Errorf("perceptual gain at vol 50 (%d) should be quieter than linear half (%d)",
++		t.Errorf("cubic gain at vol 50 (%d) should be quieter than linear half (%d)",
+ 			result[0], sample/2)
+ 	}
+ }
+@@ -79,3 +81,17 @@ func TestApplyVolume_Clamps24Bit(t *testing.T) {
+ 		t.Errorf("min clamp: expected %d, got %d", audio.Min24Bit, result[1])
+ 	}
+ }
++
++// Keep every possible logical setting on the original mpv curve, with no
++// quantization introduced by a protocol-level inverse mapping.
++func TestMuPiBoxCurveMatchesMPVEveryLevel(t *testing.T) {
++	for level := 0; level <= 100; level++ {
++		want := math.Pow(float64(level)/100, 3)
++		if got := getVolumeMultiplier(level, false); math.Abs(got-want) > 1e-12 {
++			t.Fatalf("level %d: gain %.12f want %.12f", level, got, want)
++		}
++		if got := getVolumeMultiplier(level, true); got != 0 {
++			t.Fatalf("level %d: mute gain %f", level, got)
++		}
++	}
++}

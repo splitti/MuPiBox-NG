@@ -1,0 +1,15 @@
+[Unit]
+Description=Recover a running but unresponsive MuPiBox Sendspin player
+After=systemd-journald.service
+ConditionPathExists=/opt/mupibox-release/current/bin/sendspin-player
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/mupibox-release/current/scripts/sendspin-watchdog.py
+StateDirectory=mupibox-sendspin-watchdog
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+TimeoutStartSec=30s

@@ -1,0 +1,179 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func fakeStandbyHost(t *testing.T) (calls *[]string) {
+	t.Helper()
+	dir := t.TempDir()
+	var log []string
+	oldDropIn, oldState, oldLEDs, oldCtl, oldPS, oldBacklight, oldGov, oldIfaces, oldActive := logindDropInPath, standbyLEDState, sysClassLEDs, standbySystemctl, standbySetWiFiPS, standbyBacklight, standbyGovernor, standbyWiFiIfaces, standbyUnitActive
+	oldBlank, oldMarker := fbBlankPath, displaySignalMarker
+	// No framebuffer console unless a test creates one: never /sys here.
+	fbBlankPath = filepath.Join(dir, "fb0", "blank")
+	displaySignalMarker = filepath.Join(dir, "display-signal-off")
+	logindDropInPath = filepath.Join(dir, "logind.conf.d", "50-mupibox-standby.conf")
+	standbyLEDState = filepath.Join(dir, "standby-leds.json")
+	sysClassLEDs = filepath.Join(dir, "leds")
+	for name, trigger := range map[string]string{"ACT": "none rc-feedback [mmc0] timer", "PWR": "none [default-on] heartbeat"} {
+		if err := os.MkdirAll(filepath.Join(sysClassLEDs, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(sysClassLEDs, name, "trigger"), []byte(trigger), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(sysClassLEDs, name, "brightness"), []byte("255"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	standbySystemctl = func(_ context.Context, args ...string) error {
+		log = append(log, "systemctl "+strings.Join(args, " "))
+		return nil
+	}
+	standbySetWiFiPS = func(_ context.Context, iface string, on bool) error {
+		state := "off"
+		if on {
+			state = "on"
+		}
+		log = append(log, "power_save "+iface+" "+state)
+		return nil
+	}
+	standbyBacklight = func(power string, _ int) (displayBacklightStatus, error) {
+		log = append(log, "backlight "+power)
+		return displayBacklightStatus{}, nil
+	}
+	standbyGovernor = func(mode string) error {
+		log = append(log, "governor "+mode)
+		return nil
+	}
+	standbyWiFiIfaces = func() []string { return []string{"wlan1"} }
+	// Only the network-neighborhood daemon runs on this fake host.
+	standbyUnitActive = func(_ context.Context, unit string) bool {
+		return unit == "wsdd2.service"
+	}
+	t.Cleanup(func() {
+		logindDropInPath, standbyLEDState, sysClassLEDs, standbySystemctl, standbySetWiFiPS, standbyBacklight, standbyGovernor, standbyWiFiIfaces, standbyUnitActive = oldDropIn, oldState, oldLEDs, oldCtl, oldPS, oldBacklight, oldGov, oldIfaces, oldActive
+		fbBlankPath, displaySignalMarker = oldBlank, oldMarker
+	})
+	return &log
+}
+
+func readLED(t *testing.T, name, file string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(sysClassLEDs, name, file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestPowerKeyModeWritesTheLogindDropInOnlyOnChange(t *testing.T) {
+	calls := fakeStandbyHost(t)
+	changed, err := setPowerKeyMode(context.Background(), true)
+	if err != nil || !changed {
+		t.Fatalf("enable: changed=%t err=%v", changed, err)
+	}
+	raw, err := os.ReadFile(logindDropInPath)
+	if err != nil || !strings.Contains(string(raw), "HandlePowerKey=ignore") {
+		t.Fatalf("drop-in: %q %v", raw, err)
+	}
+	if changed, _ := setPowerKeyMode(context.Background(), true); changed {
+		t.Fatal("unchanged mode must not reload logind")
+	}
+	if changed, err := setPowerKeyMode(context.Background(), false); err != nil || !changed {
+		t.Fatalf("disable: changed=%t err=%v", changed, err)
+	}
+	if _, err := os.Stat(logindDropInPath); !os.IsNotExist(err) {
+		t.Fatal("drop-in must be removed so logind shuts down on press again")
+	}
+	reloads := 0
+	for _, call := range *calls {
+		if call == "systemctl reload systemd-logind.service" {
+			reloads++
+		}
+	}
+	if reloads != 2 {
+		t.Fatalf("%d logind reloads, want 2: %v", reloads, *calls)
+	}
+}
+
+func TestStandbyHostSwitchesOffAndRestoresEverything(t *testing.T) {
+	calls := fakeStandbyHost(t)
+	if err := setStandbyHost(context.Background(), standbyHostRequest{Active: true, DisplayBrightness: 80}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"backlight off", "systemctl freeze mupibox-ui.service", "systemctl freeze wsdd2.service", "governor powersave", "power_save wlan1 on"}
+	if !reflect.DeepEqual(*calls, want) {
+		t.Fatalf("enter: %v, want %v", *calls, want)
+	}
+	if readLED(t, "ACT", "trigger") != "none" || readLED(t, "PWR", "brightness") != "0" {
+		t.Fatal("board LEDs must be off in standby")
+	}
+	// A second enter (e.g. agent retry) must not overwrite the saved triggers.
+	if err := setStandbyHost(context.Background(), standbyHostRequest{Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	*calls = nil
+	if err := setStandbyHost(context.Background(), standbyHostRequest{Active: false, PerformanceMode: "performance", DisplayBrightness: 80, WiFiPowerSave: false}); err != nil {
+		t.Fatal(err)
+	}
+	want = []string{"governor performance", "power_save wlan1 off", "systemctl thaw wsdd2.service", "systemctl thaw mupibox-ui.service", "backlight on"}
+	if !reflect.DeepEqual(*calls, want) {
+		t.Fatalf("exit: %v, want %v", *calls, want)
+	}
+	if readLED(t, "ACT", "trigger") != "mmc0" || readLED(t, "PWR", "trigger") != "default-on" {
+		t.Fatalf("triggers not restored: %q %q", readLED(t, "ACT", "trigger"), readLED(t, "PWR", "trigger"))
+	}
+	if _, err := os.Stat(standbyLEDState); !os.IsNotExist(err) {
+		t.Fatal("LED state file must be removed after restoring")
+	}
+}
+
+func TestLEDTriggerHelpers(t *testing.T) {
+	if got := activeLEDTrigger("none rc-feedback [mmc0] timer"); got != "mmc0" {
+		t.Fatalf("%q", got)
+	}
+	if !validLEDTrigger("default-on") || validLEDTrigger("x; rm -rf") || validLEDTrigger("") {
+		t.Fatal("trigger validation")
+	}
+}
+
+// With a framebuffer console and SignalOff, standby stops the UI and powers
+// the output down instead of freezing; waking unblanks and starts the UI it
+// stopped. Without the marker (UI stopped on purpose) waking leaves it off.
+func TestStandbySignalOffStopsTheUIAndPowersTheOutputDown(t *testing.T) {
+	calls := fakeStandbyHost(t)
+	if err := os.MkdirAll(filepath.Dir(fbBlankPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fbBlankPath, []byte("0"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := setStandbyHost(context.Background(), standbyHostRequest{Active: true, SignalOff: true}); err != nil {
+		t.Fatal(err)
+	}
+	if blank, _ := os.ReadFile(fbBlankPath); string(blank) != "4" || !slices.Contains(*calls, "systemctl stop mupibox-ui.service") || slices.Contains(*calls, "systemctl freeze mupibox-ui.service") {
+		t.Fatalf("enter: blank=%q calls=%v", blank, *calls)
+	}
+	*calls = nil
+	if err := setStandbyHost(context.Background(), standbyHostRequest{Active: false}); err != nil {
+		t.Fatal(err)
+	}
+	if blank, _ := os.ReadFile(fbBlankPath); string(blank) != "0" || !slices.Contains(*calls, "systemctl start mupibox-ui.service") {
+		t.Fatalf("exit: blank=%q calls=%v", blank, *calls)
+	}
+	if _, err := os.Stat(displaySignalMarker); !os.IsNotExist(err) {
+		t.Fatalf("marker left behind: %v", err)
+	}
+	*calls = nil
+	if err := setDisplaySignal(context.Background(), true); err != nil || slices.Contains(*calls, "systemctl start mupibox-ui.service") {
+		t.Fatalf("a UI the agent did not stop must stay stopped: %v %v", err, *calls)
+	}
+}

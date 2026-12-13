@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" role="img" aria-label="Two connected puzzle pieces">
+  <path d="M5 15h5c-1.2-3.3.7-6 4-6s5.2 2.7 4 6h5v5c3.3-1.2 6 0.7 6 4s-2.7 5.2-6 4v6h-5c1.2-3.3-.7-6-4-6s-5.2 2.7-4 6H5V15Z"
+        fill="#79A9F7" stroke="#D2E3FF" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M23 15h7c-1.2-3.3.7-6 4-6s5.2 2.7 4 6h5v19h-5c1.2-3.3-.7-6-4-6s-5.2 2.7-4 6h-7v-6c3.3 1.2 6-.7 6-4s-2.7-5.2-6-4v-5Z"
+        fill="#B9CEFF" stroke="#E7F0FF" stroke-width="1.2" stroke-linejoin="round"/>
+</svg>

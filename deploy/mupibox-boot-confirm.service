@@ -1,0 +1,28 @@
+[Unit]
+Description=MuPiBox-NG INST-001 boot-time update confirmation / rollback
+# Only ever does anything while an update/rollback cycle is open --
+# ConditionPathExists reports a clean, non-failing skip on every ordinary
+# boot instead of even starting this binary. See internal/updater/
+# bootconfirm.go for the full state machine.
+ConditionPathExists=/opt/mupibox-release/state/pending.json
+After=mupibox-ng.service
+
+[Service]
+Type=oneshot
+User=root
+# Deliberately no Restart=: loop protection is the marker's own
+# boot_attempts budget (see bootconfirm.go), not systemd's restart
+# semantics. A stuck run is bounded by TimeoutStartSec, not retried here.
+RemainAfterExit=yes
+TimeoutStartSec=90
+# Installed and updated exclusively via Engine's InstallRecoveryBootstrap
+# at the stable recovery path, independent of the "current" release
+# symlink -- this binary must remain runnable even when current points
+# at a release that predates this mechanism entirely.
+ExecStart=/opt/mupibox-release/recovery/bin/mupibox-boot-confirm
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

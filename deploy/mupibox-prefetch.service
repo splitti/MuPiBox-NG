@@ -1,0 +1,23 @@
+[Unit]
+Description=MuPiBox-NG early page-cache prefetch for the touch UI
+# Boot-time hint only: replays the recorded working set of the Qt UI so the
+# cold start is not bound by random SD-card reads. Never delays or fails boot.
+DefaultDependencies=no
+RequiresMountsFor=/usr/lib /var/lib/mupibox-ng
+ConditionPathExists=/var/lib/mupibox-ng/prefetch-plan.json
+Before=mupibox-ui.service
+
+[Service]
+Type=simple
+ExecStart=/opt/mupibox-release/current/scripts/mupibox-prefetch.py run
+SuccessExitStatus=0 1
+# Lowest priority on purpose: at high I/O priority the prefetch starved
+# systemd-udevd (rule loading + vc4 module load) and delayed the display driver
+# from ~4.2 s to ~7.8 s on Pi 4. It may only use SD bandwidth nobody else wants.
+IOSchedulingClass=idle
+CPUSchedulingPolicy=idle
+
+# Not enabled by default (measured: no net gain on Pi 4 while the SD card is the
+# boot bottleneck). Enable with: systemctl enable mupibox-prefetch mupibox-prefetch-record
+[Install]
+WantedBy=sysinit.target

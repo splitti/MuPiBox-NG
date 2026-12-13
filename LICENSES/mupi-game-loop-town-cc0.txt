@@ -1,0 +1,18 @@
+MuPi & die verlorenen Noten – Level 1 background music
+
+Title: Loop Town (loopcity.ogg)
+Author: Fupi
+Original release: October 3, 2020
+Source: https://opengameart.org/content/loop-town
+Original asset: https://opengameart.org/sites/default/files/loopcity_0.ogg
+License: Creative Commons CC0 1.0 Universal
+License text: https://creativecommons.org/publicdomain/zero/1.0/
+
+MuPiBox NG packages the complete composition offline as
+assets/game-music/level-looptown-s16le-24k.pcm. The original OGG
+was converted to mono, resampled to 24 kHz signed 16-bit PCM,
+and looped in the existing 48 kHz game mixer with limited output gain.
+Original full recording: approximately 118.47 seconds. No separate
+download or Internet connection is required to play it.
+
+Credit is not legally required under CC0, but included for provenance.

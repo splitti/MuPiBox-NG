@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#000000">
+<title>MuPiBox NG · Shell</title>
+<link rel="icon" href="/assets/brand/favicon-admin-32.png">
+<link rel="stylesheet" href="/admin/vendor/xterm.css">
+<link rel="stylesheet" href="/admin/terminal.css">
+<link rel="stylesheet" href="/admin/terminal-standalone.css">
+<script src="/admin/vendor/xterm.js" defer></script>
+<script src="/admin/vendor/xterm-addon-fit.js" defer></script>
+<script src="/admin/terminal-standalone.js" defer></script>
+<script src="/admin/terminal-legacy.js" defer></script>
+</head>
+<body>
+<main id="ng-shell-main">
+<div id="ng-terminal-screen" class="ng-terminal-screen" role="region" aria-label="MuPiBox Shell" tabindex="0" hidden></div>
+<div id="ng-shell-overlay" role="status" aria-live="polite">
+ <div id="ng-shell-message">Verbinde mit MuPiBox …</div>
+ <div class="ng-shell-recovery">
+  <button id="ng-terminal-open" type="button">Erneut verbinden</button>
+  <a id="ng-shell-admin-link" href="/admin/#system/terminal">Administration</a>
+ </div>
+</div>
+<div id="ng-shell-hint" role="status" aria-live="polite" hidden></div>
+<div id="ng-shell-paste-help" role="dialog" aria-label="Einfügen" hidden>
+ <div class="ng-shell-paste-heading">Text in die Shell einfügen</div>
+ <p>Zwischenablage hier mit <kbd>Strg+V</kbd> oder Rechtsklick → Einfügen einsetzen.</p>
+ <textarea id="ng-shell-paste-input" rows="3" spellcheck="false" autocomplete="off" aria-label="Einzufügender Text"></textarea>
+ <div class="ng-shell-paste-actions"><small>Einfügen erfolgt sofort · Enter für manuelle Eingabe</small><button id="ng-shell-paste-cancel" type="button">Schließen</button></div>
+</div>
+<div id="ng-terminal-status" role="status" aria-live="polite" hidden></div>
+<div id="ng-terminal-security" role="note" hidden></div>
+<button id="ng-terminal-close" type="button" hidden disabled>Trennen</button>
+<button id="ng-terminal-clear" type="button" hidden disabled>Leeren</button>
+<select id="ng-terminal-font" aria-label="Terminal-Schrift" hidden>
+ <option value="classic">IBM Plex Mono</option>
+ <option value="modern">Noto Sans Mono</option>
+</select>
+</main>
+</body>
+</html>

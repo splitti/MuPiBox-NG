@@ -1,0 +1,3 @@
+MuPiBox Shutdown Chime (shutdown_mupibox_chime.wav)
+Original synthesized descending three-note cue created for the MuPiBox project.
+No third-party recording or sample is used. Distributed under the project license.

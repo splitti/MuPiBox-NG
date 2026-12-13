@@ -1,0 +1,12 @@
+[Unit]
+Description=Automatically keep Spotify Soloist current
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=24h
+RandomizedDelaySec=30min
+Persistent=true
+Unit=mupibox-soloist-update@auto.service
+
+[Install]
+WantedBy=timers.target

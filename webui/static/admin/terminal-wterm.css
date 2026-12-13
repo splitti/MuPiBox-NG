@@ -1,0 +1,80 @@
+/* MuPiBox shell host styles. The original wterm CSS is shipped separately. */
+@font-face{
+ font-family:"MuPi Terminal";
+ src:url("/admin/fonts/NotoSansMono-Regular.ttf") format("truetype");
+ font-style:normal;font-weight:400;font-display:block;
+}
+@font-face{
+ font-family:"MuPi Terminal Classic";
+ src:url("/admin/fonts/IBMPlexMono-Regular.ttf") format("truetype");
+ font-style:normal;font-weight:400;font-display:block;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000;color:#dedede}
+#wterm-shell-main{position:fixed;inset:0;background:#000}
+#wterm-terminal{
+ position:absolute;inset:0;width:100%;height:100%;
+ padding:5px 7px;overflow:hidden;
+ --term-bg:#000000;--term-fg:#dedede;--term-cursor:#dddddd;
+ --term-font-family:"MuPi Terminal Classic",monospace;
+ --term-font-size:14px;--term-line-height:1.17;
+ --term-color-0:#000;--term-color-1:#cd3131;--term-color-2:#0dbc79;
+ --term-color-3:#e5e510;--term-color-4:#2472c8;--term-color-5:#bc3fbc;
+ --term-color-6:#11a8cd;--term-color-7:#e5e5e5;
+}
+#wterm-terminal::selection,#wterm-terminal ::selection{background:#2f70d6!important;color:#fff!important}
+#wterm-overlay,#wterm-paste{
+ position:absolute;z-index:8;left:50%;top:50%;transform:translate(-50%,-50%);
+ width:min(460px,92vw);padding:18px;background:#161616;border:1px solid #575757;
+ border-radius:5px;box-shadow:0 14px 40px #000c;
+ font:14px/1.5 system-ui,sans-serif;color:#ededed;
+}
+#wterm-overlay[hidden],#wterm-paste[hidden],#wterm-hint[hidden]{display:none!important}
+#wterm-message{margin:0 0 12px}
+.wterm-actions{display:flex;gap:8px;flex-wrap:wrap}
+.wterm-actions>* ,#wterm-paste button{
+ background:#292929;color:#e7e7e7;border:1px solid #888;border-radius:3px;
+ padding:6px 9px;font:inherit;text-decoration:none;cursor:pointer;
+}
+#wterm-paste textarea{width:100%;margin:6px 0;padding:8px;background:#050505;color:#fff;
+ border:1px solid #777;font:13px/1.4 "MuPi Terminal Classic",monospace;resize:vertical}
+#wterm-hint{position:fixed;z-index:9;bottom:14px;right:14px;padding:7px 10px;
+ background:#222;border:1px solid #666;border-radius:3px;font:12px monospace;pointer-events:none}
+
+/* wterm's upstream stylesheet lets glyph runs overflow their fixed-width
+   cell spans. On Windows font fallback (including ACS/line drawing glyphs)
+   the resulting paint can run across later columns and visually overwrite
+   already rendered cells. Keep each run inside its allocated terminal cells.
+   Use the same measured cell metrics for text, boxes and cursor. */
+#wterm-terminal.wterm .term-row > span,
+#wterm-terminal.wterm .term-row > .term-link > span {
+  overflow: clip;
+  font-kerning: none;
+  font-variant-ligatures: none;
+  font-feature-settings: "kern" 0, "liga" 0, "calt" 0;
+  font-variant-numeric: tabular-nums;
+}
+#wterm-terminal.wterm {
+  font-family: "MuPi Terminal Classic", "Consolas", monospace;
+  font-kerning: none;
+  font-variant-ligatures: none;
+}
+
+/* Some applications (including htop selection) put inline background colors
+   on the cursor cell. Inline styles otherwise hide the focused block cursor.
+   Preserve application-requested bar/underline cursor shapes. */
+#wterm-terminal.wterm:is(.focused,:active)
+  .term-grid:not([data-cursor-shape="bar"]):not([data-cursor-shape="underline"])
+  .term-cursor {
+  background: var(--term-app-cursor,var(--term-cursor))!important;
+  color: var(--term-app-bg,var(--term-bg))!important;
+}
+
+/* Windows high-contrast/forced-colors can collapse all ANSI foregrounds to
+   CanvasText, leaving colorful TUI apps like htop monochrome. Preserve only
+   this terminal's user-visible ANSI palette; never change the Admin UI. */
+@media (forced-colors: active) {
+  #wterm-terminal.wterm {
+    forced-color-adjust: none;
+  }
+}

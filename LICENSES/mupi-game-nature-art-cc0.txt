@@ -1,0 +1,22 @@
+MuPi & die verlorenen Noten – nature artwork (mountains, tree line, trees, bushes)
+
+1. Background Elements Redux
+   Author: Kenney (www.kenney.nl)
+   Source: https://opengameart.org/content/background-elements-redux
+   Files used: PNG/Default/tree.png, treeLong.png, bush1.png, bush2.png, bush3.png
+   License: Creative Commons CC0 1.0 Universal
+   https://creativecommons.org/publicdomain/zero/1.0/
+
+2. Mountains and trees parallax background detail
+   Author: Fupi
+   Source: https://opengameart.org/content/mountains-and-trees-parallax-background-detail
+   Files used: mountainsfardetail.png, treesfardetail.png
+   License: Creative Commons CC0 1.0 Universal
+   https://creativecommons.org/publicdomain/zero/1.0/
+
+MuPiBox NG recolours, crops, arranges and procedurally details these images
+into its own pre-rendered layers (ui/qtquick/game/assets: hills, forest and
+foliage layers). The original files are not shipped and nothing is loaded
+from the Internet at runtime.
+
+Credit is not legally required under CC0, but included for provenance.

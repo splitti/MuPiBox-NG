@@ -1,0 +1,46 @@
+/* Spreadsheet-like editor is visible only in browser-local expert mode. */
+#content-bulk-open{display:none}
+html[data-admin-expert="1"] #content-bulk-open{display:inline-flex}
+html:not([data-admin-expert="1"]) #content-bulk-panel{display:none!important}
+#content-bulk-panel{border:1px solid var(--border,#4d6269);border-radius:12px;padding:16px;margin:18px 0;background:var(--panel,#172c35)}
+#content-bulk-panel[hidden]{display:none!important}
+.bulk-editor-header,.bulk-editor-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.bulk-editor-header{justify-content:space-between}
+.bulk-editor-header h2{margin:0}
+.bulk-editor-header p{margin:4px 0 0}
+.bulk-editor-toolbar .primary{margin-left:auto}
+.bulk-editor-table-wrap{overflow:auto;max-height:min(65vh,780px);border:1px solid var(--border,#536a73);border-radius:8px}
+.bulk-table{border-collapse:separate;border-spacing:0;font-size:13px;min-width:1740px;width:100%}
+.bulk-table th,.bulk-table td{padding:5px;min-width:95px;border-bottom:1px solid var(--border,#405861);border-right:1px solid var(--border,#405861);white-space:nowrap}
+.bulk-table th{position:sticky;top:0;z-index:2;background:var(--panel,#213741);text-align:left}
+.bulk-table tr.bulk-category-row td{background:rgba(84,142,173,.12)}
+.bulk-table input,.bulk-table select{box-sizing:border-box;width:100%;min-width:80px;padding:6px;font:inherit}
+.bulk-table input:focus,.bulk-table select:focus{outline:2px solid var(--accent,#4ea8d4);outline-offset:-2px}
+.bulk-table .bulk-sort-select{min-width:240px;max-width:310px}
+.bulk-table td:has(.bulk-sort-select){min-width:250px}
+.bulk-table input.bulk-source-input{min-width:220px}
+.bulk-table td:has(.bulk-source-input){min-width:240px}
+.bulk-table .bulk-remove{padding:5px 8px;font-size:12px}
+#bulk-edit-text{box-sizing:border-box;display:block;width:100%;min-height:360px;max-height:70vh;resize:vertical;padding:12px;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre;tab-size:2}
+#bulk-edit-text[hidden],#bulk-edit-table[hidden]{display:none}
+#bulk-edit-status{margin:10px 0 0;min-height:1.4em}
+#bulk-edit-status[data-state="error"]{color:var(--danger,#f49a9a)}
+#bulk-edit-count{opacity:.7}
+.bulk-editor-toolbar button[aria-pressed="true"]{outline:2px solid var(--accent,#4ea8d4)}
+.bulk-editor-file{position:relative;display:inline-flex;align-items:center}
+.bulk-editor-file input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.bulk-editor-help{margin-bottom:12px}
+@media(max-width:640px){#content-bulk-panel{padding:10px}.bulk-editor-toolbar .primary{margin-left:0}}
+
+/* Keep row controls visible while scrolling across wide Excel-like tables. */
+.bulk-table th:last-child,.bulk-table td:last-child{position:sticky;right:0;z-index:1;min-width:150px;background:var(--panel,#213741);box-shadow:-2px 0 4px rgba(0,0,0,.12)}
+.bulk-table th:last-child{z-index:3}
+.bulk-table .bulk-move,.bulk-table .bulk-remove{padding:5px 8px;margin:0 2px;font-size:12px;white-space:nowrap}
+.bulk-table td:has(select[data-key="category_id"]){min-width:210px}
+.bulk-table td:has(select[data-key="provider"]){min-width:165px}
+.bulk-table tr.bulk-category-row td:last-child{background:var(--panel,#213741)}
+
+.bulk-table tr.bulk-drop-target td{outline:2px dashed var(--accent,#4ea8d4);outline-offset:-2px}
+.bulk-drag-handle{display:inline-flex;align-items:center;padding:5px;margin-right:4px;cursor:grab;font-weight:700;user-select:none;border-radius:4px;touch-action:none}
+.bulk-drag-handle:active{cursor:grabbing}
+.bulk-drag-handle:focus-visible{outline:2px solid var(--accent,#4ea8d4)}

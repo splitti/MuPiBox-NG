@@ -1,0 +1,56 @@
+/* Shared header accessory; explicitly scoped to avoid changing player themes. */
+.mupi-system-indicators[hidden],
+.mupi-system-indicators .mupi-indicator[hidden],
+.mupi-indicator-popover[hidden]{display:none!important}
+.mupi-system-indicators{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;min-width:0}
+.mupi-system-indicators .mupi-indicator{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:36px;min-height:34px;margin:0;padding:5px 6px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--text,inherit);font:inherit;font-size:12px;line-height:1.2;box-shadow:none;cursor:pointer;white-space:nowrap}
+.mupi-system-indicators .mupi-indicator:hover,.mupi-system-indicators .mupi-indicator[aria-expanded="true"]{background:var(--panel2,#243144);border-color:var(--line,#475569);transform:none}
+.mupi-system-indicators .mupi-indicator:focus-visible,.mupi-indicator-detail-close:focus-visible{outline:2px solid var(--accent2,#72b2fa);outline-offset:2px}
+.mupi-system-indicators .mupi-indicator[data-tone="good"]{color:#58d59b}
+.mupi-system-indicators .mupi-indicator[data-tone="warning"]{color:#f4bb52}
+.mupi-system-indicators .mupi-indicator[data-tone="danger"]{color:#fb7079}
+.mupi-system-indicators .mupi-indicator[data-tone="neutral"]{color:var(--text,inherit)}
+.mupi-indicator-value{font-weight:600;font-variant-numeric:tabular-nums;color:var(--text,inherit)}
+.mupi-indicator-bars{height:19px;width:21px;display:flex;align-items:flex-end;gap:2px}
+.mupi-indicator-bars i{display:block;width:4px;height:25%;border-radius:2px 2px 0 0;background:currentColor;opacity:.27}
+.mupi-indicator-bars i:nth-child(2){height:50%}.mupi-indicator-bars i:nth-child(3){height:75%}.mupi-indicator-bars i:nth-child(4){height:100%}
+.mupi-indicator[data-level="1"] .mupi-indicator-bars i:nth-child(1),
+.mupi-indicator[data-level="2"] .mupi-indicator-bars i:nth-child(-n+2),
+.mupi-indicator[data-level="3"] .mupi-indicator-bars i:nth-child(-n+3),
+.mupi-indicator[data-level="4"] .mupi-indicator-bars i{opacity:1}
+.mupi-indicator-battery{position:relative;display:block;width:21px;height:12px;border:1.8px solid currentColor;border-radius:3px;padding:1px;box-sizing:border-box}
+.mupi-indicator-battery:after{content:"";position:absolute;left:100%;top:3px;width:3px;height:5px;border-radius:0 2px 2px 0;background:currentColor}
+.mupi-indicator-battery i{display:block;height:100%;width:var(--mupi-battery-level,0%);max-width:100%;border-radius:1px;background:currentColor}
+.mupi-indicator-battery b{display:none;position:absolute;left:4px;top:-6px;color:#fff;text-shadow:0 1px 2px #000;line-height:20px;font-size:12px}
+.mupi-indicator[data-charging="true"] .mupi-indicator-battery b{display:block}
+.mupi-indicator[data-indicator="fan"] svg{width:20px;height:20px;flex:0 0 auto}
+.mupi-indicator-popover{position:fixed;z-index:2200;box-sizing:border-box;padding:15px;border:1px solid var(--line,#334155);border-radius:14px;background:var(--panel,#151e2b);color:var(--text,#f7f9fc);box-shadow:0 18px 52px #0008;max-height:calc(100dvh - 24px);overflow:auto;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.mupi-indicator-detail-title{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--line,#334155);margin-bottom:6px}
+.mupi-indicator-detail-title strong{font-size:15px}
+.mupi-indicator-detail-close{font:inherit;font-size:22px;line-height:1;background:transparent;color:inherit;border:0;border-radius:6px;min-height:28px;min-width:28px;cursor:pointer}
+.mupi-indicator-detail-row{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding:8px 0;font-size:13px}
+.mupi-indicator-detail-row span{color:var(--muted,#9cacc3)}
+.mupi-indicator-detail-row strong{font-weight:600;font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}
+.mupi-library-public-header .mupi-system-indicators{margin-left:auto}
+.mupi-library-public-header nav{margin-left:0}
+.mupi-library-public-header{position:sticky;top:0;z-index:70}
+@media(max-width:720px){
+ .mupi-system-indicators{gap:0}
+ .mupi-system-indicators .mupi-indicator{gap:0;padding:4px;min-width:29px;min-height:32px}
+ .mupi-system-indicators .mupi-indicator-value{display:none}
+ .mupi-library-public-header{gap:5px}
+ .mupi-library-public-header .mupi-library-brand{flex:1 1 auto;min-width:0}
+ .mupi-library-public-header nav{flex-shrink:0}
+}
+
+/* Keep all three icons legible even alongside the existing mobile controls. */
+@media(max-width:520px){
+ .admin-tools-actions{gap:2px}
+ .admin-tools .admin-header-docs span{display:none}
+ .admin-tools .admin-header-docs{min-width:32px;padding:6px}
+ .admin-tools .admin-tools-language select{min-width:64px;max-width:72px}
+ .mupi-library-public-header nav label{display:none}
+ .mupi-library-public-header nav select{max-width:76px}
+ .mupi-library-public-header nav a[data-library-i18n="Administration"]{font-size:0;padding:7px}
+ .mupi-library-public-header nav a[data-library-i18n="Administration"]:after{content:"⚙";font-size:17px}
+}

@@ -1,0 +1,15 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.resolve(__dirname,'../static/admin');
+const api=fs.readFileSync(path.join(root,'admin.js'),'utf8');
+const terminal=fs.readFileSync(path.join(root,'terminal-legacy.js'),'utf8');
+const match=api.match(/async function request\(path,options=\{\}\)\{[\s\S]*?\n\}/);
+assert(match,'request function not found');
+assert(match[0].includes('skipLoginOn401'),'Request helper must allow terminal-only 401 to stay on page');
+assert(match[0].includes('!skipLoginOn401'),'Other Admin calls must still show the login');
+assert(terminal.includes("credentials:'same-origin'"),'Terminal must send its same-origin Admin session');
+assert(!terminal.includes("await request('/api/admin/system/terminal/check"),'Terminal preflight must bypass the shared login redirect');
+assert(terminal.includes("t('terminal_ready'"),'Disconnected terminal should tell users to click Open');
+console.log('Terminal 401 handling and initial status are user-friendly');

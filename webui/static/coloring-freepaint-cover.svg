@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#9BE2FF"/><stop offset="1" stop-color="#FFE4A7"/></linearGradient><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFE98A"/><stop offset="1" stop-color="#F5B95C"/></linearGradient></defs>
+<rect width="500" height="500" rx="54" fill="url(#bg)"/><rect x="52" y="340" width="396" height="116" rx="28" fill="#fff" opacity=".94"/>
+<path d="M78 390c70-35 109 55 168 8 53-43 97 20 166-12" fill="none" stroke="#FF4F9A" stroke-width="16" stroke-linecap="round"/>
+<path d="M92 425c59-36 97 34 154-4 61-40 93 23 164-10" fill="none" stroke="#4DB8FF" stroke-width="16" stroke-linecap="round"/>
+<g stroke="#E66C3E" stroke-width="6" fill="#FF9B62"><path d="M158 172c-50-16-66-46-50-62 18-18 49 10 69 37z"/><path d="M153 201c-54 4-75-17-67-37 9-20 44-10 71 8z"/><path d="M165 229c-44 22-70 13-72-7-2-20 37-30 71-17z"/><path d="M342 172c50-16 66-46 50-62-18-18-49 10-69 37z"/><path d="M347 201c54 4 75-17 67-37-9-20-44-10-71 8z"/><path d="M335 229c44 22 70 13 72-7 2-20-37-30-71-17z"/></g>
+<ellipse cx="250" cy="209" rx="96" ry="82" fill="url(#b)" stroke="#E8A04A" stroke-width="7"/><ellipse cx="250" cy="301" rx="72" ry="64" fill="url(#b)" stroke="#E8A04A" stroke-width="7"/>
+<path d="M191 159c26-45 91-52 118 0" fill="none" stroke="#572065" stroke-width="23" stroke-linecap="round"/><circle cx="183" cy="209" r="31" fill="#742783" stroke="#4C1859" stroke-width="6"/><circle cx="317" cy="209" r="31" fill="#742783" stroke="#4C1859" stroke-width="6"/>
+<ellipse cx="220" cy="214" rx="20" ry="25" fill="#28152E"/><ellipse cx="280" cy="214" rx="20" ry="25" fill="#28152E"/><circle cx="213" cy="205" r="6" fill="#fff"/><circle cx="273" cy="205" r="6" fill="#fff"/>
+<path d="M229 248c14 18 29 18 43 0" fill="none" stroke="#512238" stroke-width="8" stroke-linecap="round"/>
+<path d="M193 302c-35 18-48 42-33 56M307 302c35 18 48 42 33 56" fill="none" stroke="#E8A04A" stroke-width="23" stroke-linecap="round"/>
+<g transform="translate(138 300) rotate(-28)"><rect width="27" height="110" rx="11" fill="#FF4F9A"/><path d="M6 110h15l-7 23z" fill="#F0D0A5"/></g><g transform="translate(340 300) rotate(26)"><rect width="27" height="105" rx="11" fill="#62C95F"/><path d="M6 105h15l-7 23z" fill="#F0D0A5"/></g>
+</svg>

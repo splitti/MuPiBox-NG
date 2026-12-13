@@ -1,0 +1,31 @@
+[Unit]
+Description=MuPiBox central PipeWire audio bus
+After=mupibox-wireplumber.service sound.target
+Requires=mupibox-pipewire.service mupibox-wireplumber.service
+Before=mupibox-ng.service mupibox-spotify.service mupibox-soloist.service mupibox-sendspin.service
+
+[Service]
+Type=simple
+User=mupibox
+Group=mupibox
+SupplementaryGroups=audio bluetooth
+Environment=XDG_RUNTIME_DIR=/run/mupibox-pipewire
+Environment=PIPEWIRE_RUNTIME_DIR=/run/mupibox-pipewire
+ExecStart=/opt/mupibox-release/current/scripts/run-audio-bus.sh
+Restart=on-failure
+RestartSec=2
+# A missing output (e.g. the selected Bluetooth speaker is switched off) makes
+# the bus exit with 75. Back off up to 2 minutes instead of probing PipeWire
+# every few seconds forever; explicit restarts (Bluetooth connect, output
+# change) reset the counter and start immediately.
+RestartSteps=6
+RestartMaxDelaySec=120
+TimeoutStopSec=8
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths=-/var/lib/mupibox-ng
+
+[Install]
+WantedBy=multi-user.target

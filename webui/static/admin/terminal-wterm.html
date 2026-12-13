@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#000000">
+<title>MuPiBox NG · wterm Shell</title>
+<link rel="stylesheet" href="/admin/vendor/wterm/wterm.css">
+<link rel="stylesheet" href="/admin/terminal-wterm.css">
+<script type="module" src="/admin/terminal-wterm.js"></script>
+</head>
+<body>
+<main id="wterm-shell-main">
+ <div id="wterm-terminal" tabindex="0" aria-label="MuPiBox Shell"></div>
+ <div id="wterm-overlay" role="status" aria-live="polite">
+  <p id="wterm-message">Verbinde mit MuPiBox …</p>
+  <div class="wterm-actions">
+   <button id="wterm-reconnect" type="button" disabled>Erneut verbinden</button>
+   <a href="/admin/#system/terminal">Administration</a>
+   <a href="/admin/terminal-standalone.html">Vorheriges Terminal</a>
+  </div>
+ </div>
+ <div id="wterm-paste" role="dialog" aria-label="Text einfügen" hidden>
+  <p>Die HTTP-Verbindung erlaubt keinen direkten Zugriff auf die Zwischenablage. Text mit Strg+V einfügen:</p>
+  <textarea id="wterm-paste-input" rows="3" spellcheck="false" aria-label="Einzufügender Text"></textarea>
+  <button id="wterm-paste-cancel" type="button">Schließen</button>
+ </div>
+ <div id="wterm-hint" role="status" aria-live="polite" hidden></div>
+</main>
+</body>
+</html>

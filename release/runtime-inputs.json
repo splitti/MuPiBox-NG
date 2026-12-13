@@ -1,0 +1,1681 @@
+{
+  "files": {
+    "LICENSE": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSE"
+    },
+    "LICENSES/dietpi-gpl-2.0.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/dietpi-gpl-2.0.txt"
+    },
+    "LICENSES/font-almendra.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-almendra.txt"
+    },
+    "LICENSES/font-audiowide.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-audiowide.txt"
+    },
+    "LICENSES/font-bebasneue.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-bebasneue.txt"
+    },
+    "LICENSES/font-bubblegumsans.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-bubblegumsans.txt"
+    },
+    "LICENSES/font-caveat.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-caveat.txt"
+    },
+    "LICENSES/font-chakrapetch.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-chakrapetch.txt"
+    },
+    "LICENSES/font-comicneue.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-comicneue.txt"
+    },
+    "LICENSES/font-dancingscript.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-dancingscript.txt"
+    },
+    "LICENSES/font-fredoka.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-fredoka.txt"
+    },
+    "LICENSES/font-greatvibes.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-greatvibes.txt"
+    },
+    "LICENSES/font-ibmplexmono.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-ibmplexmono.txt"
+    },
+    "LICENSES/font-kalam.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-kalam.txt"
+    },
+    "LICENSES/font-marcellus.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-marcellus.txt"
+    },
+    "LICENSES/font-notosansmono.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-notosansmono.txt"
+    },
+    "LICENSES/font-pacifico.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-pacifico.txt"
+    },
+    "LICENSES/font-patrickhand.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-patrickhand.txt"
+    },
+    "LICENSES/font-rajdhani.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-rajdhani.txt"
+    },
+    "LICENSES/font-silkscreen.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-silkscreen.txt"
+    },
+    "LICENSES/font-sniglet.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-sniglet.txt"
+    },
+    "LICENSES/ghostty-mit.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/ghostty-mit.txt"
+    },
+    "LICENSES/go-qrcode.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/go-qrcode.txt"
+    },
+    "LICENSES/go-x-sync.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/go-x-sync.txt"
+    },
+    "LICENSES/gorilla-websocket.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/gorilla-websocket.txt"
+    },
+    "LICENSES/mupi-game-loop-town-cc0.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/mupi-game-loop-town-cc0.txt"
+    },
+    "LICENSES/mupi-game-menu-music-ccby.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/mupi-game-menu-music-ccby.txt"
+    },
+    "LICENSES/mupi-game-nature-art-cc0.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/mupi-game-nature-art-cc0.txt"
+    },
+    "LICENSES/mupi-gameover-yawn-cc0.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/mupi-gameover-yawn-cc0.txt"
+    },
+    "LICENSES/mupi-victory-fanfare-ccby.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/mupi-victory-fanfare-ccby.txt"
+    },
+    "LICENSES/notification-sounds-cc0.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/notification-sounds-cc0.txt"
+    },
+    "LICENSES/paho-mqtt-edl-1.0.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/paho-mqtt-edl-1.0.txt"
+    },
+    "LICENSES/paho-mqtt-epl-2.0.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/paho-mqtt-epl-2.0.txt"
+    },
+    "LICENSES/paho-mqtt-notice.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/paho-mqtt-notice.txt"
+    },
+    "LICENSES/press-start-2p.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/press-start-2p.txt"
+    },
+    "LICENSES/sendspin-cpp-build-recipe.txt": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/build-sendspin-cpp-bookworm.sh"
+    },
+    "LICENSES/sendspin-cpp-dependencies.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/sendspin-cpp-dependencies.txt"
+    },
+    "LICENSES/sendspin-cpp-live-volume-patch.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "patches/sendspin-cpp-cli-v1.0.1-mupibox-live-volume.patch"
+    },
+    "LICENSES/sendspin-cpp-volume-patch.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "patches/sendspin-cpp-cli-v1.0.1-mupibox-volume.patch"
+    },
+    "LICENSES/sendspin-dependencies.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/sendspin-dependencies.txt"
+    },
+    "LICENSES/sendspin-mupibox-clock-patch.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "patches/sendspin-v1.8.2-mupibox-clock.patch"
+    },
+    "LICENSES/sendspin-mupibox-dependencies-patch.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "patches/sendspin-v1.8.2-mupibox-dependencies.patch"
+    },
+    "LICENSES/sendspin-mupibox-discovery-patch.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "patches/sendspin-v1.8.2-mupibox-discovery.patch"
+    },
+    "LICENSES/sendspin-mupibox-volume-patch.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "patches/sendspin-v1.8.2-mupibox-volume.patch"
+    },
+    "LICENSES/sendspin.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/sendspin.txt"
+    },
+    "LICENSES/shutdown-mupibox-chime.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/shutdown-mupibox-chime.txt"
+    },
+    "LICENSES/wterm-apache-2.0.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/wterm-apache-2.0.txt"
+    },
+    "LICENSES/xterm-addon-fit.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/xterm-addon-fit.txt"
+    },
+    "LICENSES/xterm.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/xterm.txt"
+    },
+    "NOTICE": {
+      "input": "source",
+      "mode": 420,
+      "path": "NOTICE"
+    },
+    "THIRD_PARTY_NOTICES.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "THIRD_PARTY_NOTICES.md"
+    },
+    "assets/game-music/enemy-yawn-s16le-48k.pcm": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/game-music/enemy-yawn-s16le-48k.pcm"
+    },
+    "assets/game-music/gameover-theme2-s16le-48k.pcm": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/game-music/gameover-theme2-s16le-48k.pcm"
+    },
+    "assets/game-music/level-looptown-s16le-24k.pcm": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/game-music/level-looptown-s16le-24k.pcm"
+    },
+    "assets/game-music/menu-719854-s16le-24k.pcm": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/game-music/menu-719854-s16le-24k.pcm"
+    },
+    "assets/game-music/victory-lively-meadow-s16le-48k.pcm": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/game-music/victory-lively-meadow-s16le-48k.pcm"
+    },
+    "bin/mupi-qt-guest-runner": {
+      "input": "built-qt",
+      "mode": 493
+    },
+    "bin/mupi-update": {
+      "input": "core",
+      "mode": 493
+    },
+    "bin/mupibox": {
+      "input": "core",
+      "mode": 493
+    },
+    "bin/mupibox-boot-confirm": {
+      "input": "core",
+      "mode": 493
+    },
+    "bin/mupibox-system-agent": {
+      "input": "core",
+      "mode": 493
+    },
+    "bin/mupibox-updater": {
+      "input": "core",
+      "mode": 493
+    },
+    "bin/sendspin-cpp-player": {
+      "input": "built-cpp",
+      "mode": 493
+    },
+    "bin/sendspin-cpp-version": {
+      "input": "source",
+      "mode": 420,
+      "path": "release/versions/sendspin-cpp-version.txt"
+    },
+    "bin/sendspin-player": {
+      "input": "built-sendspin",
+      "mode": 493
+    },
+    "bin/sendspin-version": {
+      "input": "source",
+      "mode": 420,
+      "path": "release/versions/sendspin-version.txt"
+    },
+    "coloring-pages/car.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/coloring-pages/car.png"
+    },
+    "coloring-pages/dog.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/coloring-pages/dog.png"
+    },
+    "coloring-pages/house.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/coloring-pages/house.png"
+    },
+    "coloring-pages/sun.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/coloring-pages/sun.png"
+    },
+    "deploy/91-mupibox-rc522-spi.rules": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/91-mupibox-rc522-spi.rules"
+    },
+    "deploy/config.example.json": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/config.example.json"
+    },
+    "deploy/dietpi-mupibox-lan.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/dietpi-mupibox-lan.txt"
+    },
+    "deploy/dietpi-mupibox-waveshare-4.3-dsi-lan.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/dietpi-mupibox-waveshare-4.3-dsi-lan.txt"
+    },
+    "deploy/dietpi-mupibox-waveshare-4.3-dsi-wifi.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/dietpi-mupibox-waveshare-4.3-dsi-wifi.txt"
+    },
+    "deploy/dietpi-mupibox-waveshare-5-dsi-lan.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/dietpi-mupibox-waveshare-5-dsi-lan.txt"
+    },
+    "deploy/dietpi-mupibox-waveshare-5-dsi-wifi.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/dietpi-mupibox-waveshare-5-dsi-wifi.txt"
+    },
+    "deploy/dietpi-mupibox-wifi.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/dietpi-mupibox-wifi.txt"
+    },
+    "deploy/dietpi-mupibox.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/dietpi-mupibox.txt"
+    },
+    "deploy/dietpi-wifi.example.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/dietpi-wifi.example.txt"
+    },
+    "deploy/mupibox-artifact-update@.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-artifact-update@.service"
+    },
+    "deploy/mupibox-audio-bus.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-audio-bus.service"
+    },
+    "deploy/mupibox-bluetooth-after-ui.conf": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-bluetooth-after-ui.conf"
+    },
+    "deploy/mupibox-boot-confirm.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-boot-confirm.service"
+    },
+    "deploy/mupibox-dietpi-update@.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-dietpi-update@.service"
+    },
+    "deploy/mupibox-eeprom-after-ui.conf": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-eeprom-after-ui.conf"
+    },
+    "deploy/mupibox-eeprom-check.timer": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-eeprom-check.timer"
+    },
+    "deploy/mupibox-journal@.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-journal@.service"
+    },
+    "deploy/mupibox-nas-shutdown.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-nas-shutdown.service"
+    },
+    "deploy/mupibox-ng.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-ng.service"
+    },
+    "deploy/mupibox-os-package-update@.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-os-package-update@.service"
+    },
+    "deploy/mupibox-pipewire.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-pipewire.service"
+    },
+    "deploy/mupibox-plugin-camera-permissions.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-plugin-camera-permissions.service"
+    },
+    "deploy/mupibox-plugin-webengine.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-plugin-webengine.service"
+    },
+    "deploy/mupibox-prefetch-record.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-prefetch-record.service"
+    },
+    "deploy/mupibox-prefetch.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-prefetch.service"
+    },
+    "deploy/mupibox-runtime-dependencies-sync.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-runtime-dependencies-sync.service"
+    },
+    "deploy/mupibox-samba-after-ui.conf": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-samba-after-ui.conf"
+    },
+    "deploy/mupibox-sendspin-watchdog.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-sendspin-watchdog.service"
+    },
+    "deploy/mupibox-sendspin-watchdog.timer": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-sendspin-watchdog.timer"
+    },
+    "deploy/mupibox-sendspin.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-sendspin.service"
+    },
+    "deploy/mupibox-shutdown-sound.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-shutdown-sound.service"
+    },
+    "deploy/mupibox-soloist-update.timer": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-soloist-update.timer"
+    },
+    "deploy/mupibox-soloist-update@.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-soloist-update@.service"
+    },
+    "deploy/mupibox-soloist.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-soloist.service"
+    },
+    "deploy/mupibox-splash.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-splash.service"
+    },
+    "deploy/mupibox-spotify.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-spotify.service"
+    },
+    "deploy/mupibox-system-agent.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-system-agent.service"
+    },
+    "deploy/mupibox-ui-watchdog.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-ui-watchdog.service"
+    },
+    "deploy/mupibox-ui-watchdog.timer": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-ui-watchdog.timer"
+    },
+    "deploy/mupibox-ui.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-ui.service"
+    },
+    "deploy/mupibox-update-display.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-update-display.service"
+    },
+    "deploy/mupibox-update@.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-update@.service"
+    },
+    "deploy/mupibox-web-port80.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-web-port80.service"
+    },
+    "deploy/mupibox-web-port80.socket": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-web-port80.socket"
+    },
+    "deploy/mupibox-webdav-dependencies.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-webdav-dependencies.service"
+    },
+    "deploy/mupibox-wireplumber.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-wireplumber.service"
+    },
+    "deploy/mupibox-wsdd2-after-ui.conf": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-wsdd2-after-ui.conf"
+    },
+    "providers/audible/requirements.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "providers/audible/requirements.txt"
+    },
+    "providers/audible/web_bridge.py": {
+      "input": "source",
+      "mode": 493,
+      "path": "providers/audible/web_bridge.py"
+    },
+    "scripts/audio-knisterschutz.py": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/audio-knisterschutz.py"
+    },
+    "scripts/boot-acceptance.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/boot-acceptance.sh"
+    },
+    "scripts/boot-splash-handover.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/boot-splash-handover.sh"
+    },
+    "scripts/build-base-image.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/build-base-image.sh"
+    },
+    "scripts/build-output-eq.py": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/build-output-eq.py"
+    },
+    "scripts/check-wireplumber-audio.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/check-wireplumber-audio.sh"
+    },
+    "scripts/configure-eeprom-check-timer.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/configure-eeprom-check-timer.sh"
+    },
+    "scripts/configure-kms.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/configure-kms.sh"
+    },
+    "scripts/configure-quiet-boot.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/configure-quiet-boot.sh"
+    },
+    "scripts/configure-waveshare-4.3-dsi.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/configure-waveshare-4.3-dsi.sh"
+    },
+    "scripts/configure-waveshare-5-dsi.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/configure-waveshare-5-dsi.sh"
+    },
+    "scripts/diagnose-touch.py": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/diagnose-touch.py"
+    },
+    "scripts/dietpi-autoinstall.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/dietpi-autoinstall.sh"
+    },
+    "scripts/dietpi-network-preflight.sh": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/dietpi-network-preflight.sh"
+    },
+    "scripts/ensure-plugin-camera-permissions.sh": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/ensure-plugin-camera-permissions.sh"
+    },
+    "scripts/ensure-plugin-webengine.sh": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/ensure-plugin-webengine.sh"
+    },
+    "scripts/ensure-webdav-tools.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/ensure-webdav-tools.sh"
+    },
+    "scripts/equalizer_headroom.py": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/equalizer_headroom.py"
+    },
+    "scripts/install-audible-provider.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/install-audible-provider.sh"
+    },
+    "scripts/install-from-release.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/install-from-release.sh"
+    },
+    "scripts/install-go-librespot.sh": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/install-go-librespot.sh"
+    },
+    "scripts/install-piper-engine.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/install-piper-engine.sh"
+    },
+    "scripts/install-sendspin-player.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/install-sendspin-player.sh"
+    },
+    "scripts/install-shell-profile.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/install-shell-profile.sh"
+    },
+    "scripts/install-soloist.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/install-soloist.sh"
+    },
+    "scripts/install-tts-voices.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/install-tts-voices.sh"
+    },
+    "scripts/install-wpa-guard.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/install-wpa-guard.sh"
+    },
+    "scripts/mupibox-ng-shell.bash": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/mupibox-ng-shell.bash"
+    },
+    "scripts/mupibox-prefetch.py": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/mupibox-prefetch.py"
+    },
+    "scripts/persistent-journal.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/persistent-journal.sh"
+    },
+    "scripts/play-shutdown-sound.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/play-shutdown-sound.sh"
+    },
+    "scripts/resolve-update-display-orientation.py": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/resolve-update-display-orientation.py"
+    },
+    "scripts/run-artifact-update.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/run-artifact-update.sh"
+    },
+    "scripts/run-audio-bus.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/run-audio-bus.sh"
+    },
+    "scripts/run-dietpi-update.py": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/run-dietpi-update.py"
+    },
+    "scripts/run-os-package-update.py": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/run-os-package-update.py"
+    },
+    "scripts/run-post-update-sync.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/run-post-update-sync.sh"
+    },
+    "scripts/run-sendspin-cpp-lab.py": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/run-sendspin-cpp-lab.py"
+    },
+    "scripts/run-sendspin.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/run-sendspin.sh"
+    },
+    "scripts/run-soloist.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/run-soloist.sh"
+    },
+    "scripts/run-update-display.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/run-update-display.sh"
+    },
+    "scripts/select-audio-target.py": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/select-audio-target.py"
+    },
+    "scripts/sendspin-apply-startup-volume.py": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/sendspin-apply-startup-volume.py"
+    },
+    "scripts/sendspin-watchdog.py": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/sendspin-watchdog.py"
+    },
+    "scripts/sync-coloring-pages.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/sync-coloring-pages.sh"
+    },
+    "scripts/sync-runtime-dependencies.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/sync-runtime-dependencies.sh"
+    },
+    "scripts/sync-runtime-systemd.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/sync-runtime-systemd.sh"
+    },
+    "scripts/update-soloist.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/update-soloist.sh"
+    },
+    "scripts/verify-base-image.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/verify-base-image.sh"
+    },
+    "scripts/wait-backend-ready.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/wait-backend-ready.sh"
+    },
+    "scripts/wait-drm-ready.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/wait-drm-ready.sh"
+    },
+    "scripts/wait-touch-ready.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/wait-touch-ready.sh"
+    },
+    "scripts/wait-ui-ready.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/wait-ui-ready.sh"
+    },
+    "scripts/wpa_action_guard.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/wpa_action_guard.sh"
+    },
+    "system-sounds/battery_low_oyster.mp3": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/system-sounds/battery_low_oyster.mp3"
+    },
+    "system-sounds/classic_powerbutton.wav": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/system-sounds/classic_powerbutton.wav"
+    },
+    "system-sounds/notification_bubble_pop.mp3": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/system-sounds/notification_bubble_pop.mp3"
+    },
+    "system-sounds/notification_bubble_pop_2.wav": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/system-sounds/notification_bubble_pop_2.wav"
+    },
+    "system-sounds/notification_crystal.wav": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/system-sounds/notification_crystal.wav"
+    },
+    "system-sounds/notification_retro.wav": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/system-sounds/notification_retro.wav"
+    },
+    "system-sounds/notification_soft_chime.wav": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/system-sounds/notification_soft_chime.wav"
+    },
+    "system-sounds/notification_wood.wav": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/system-sounds/notification_wood.wav"
+    },
+    "system-sounds/shutdown_mupibox_chime.wav": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/system-sounds/shutdown_mupibox_chime.wav"
+    },
+    "system-sounds/startup_soft_retro.mp3": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/system-sounds/startup_soft_retro.mp3"
+    },
+    "ui/qtquick/App.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/App.qml"
+    },
+    "ui/qtquick/BackArrow.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/BackArrow.qml"
+    },
+    "ui/qtquick/CategorySymbol.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/CategorySymbol.qml"
+    },
+    "ui/qtquick/ClassicHome.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/ClassicHome.qml"
+    },
+    "ui/qtquick/ClockFormat.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/ClockFormat.js"
+    },
+    "ui/qtquick/CommunityHome.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/CommunityHome.js"
+    },
+    "ui/qtquick/CommunityThemeDecor.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/CommunityThemeDecor.qml"
+    },
+    "ui/qtquick/CoverLaunch.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/CoverLaunch.js"
+    },
+    "ui/qtquick/CoverUrl.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/CoverUrl.js"
+    },
+    "ui/qtquick/CoverflowFastScroll.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/CoverflowFastScroll.qml"
+    },
+    "ui/qtquick/CoverflowMotion.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/CoverflowMotion.js"
+    },
+    "ui/qtquick/DisplayPowerMenu.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/DisplayPowerMenu.qml"
+    },
+    "ui/qtquick/EffectCalendar.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/EffectCalendar.js"
+    },
+    "ui/qtquick/EffectEngine.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/EffectEngine.qml"
+    },
+    "ui/qtquick/FavoriteHeart.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/FavoriteHeart.qml"
+    },
+    "ui/qtquick/KenBurnsPhoto.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/KenBurnsPhoto.qml"
+    },
+    "ui/qtquick/ListeningBadge.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/ListeningBadge.qml"
+    },
+    "ui/qtquick/Main.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/Main.qml"
+    },
+    "ui/qtquick/MediaSearchOverlay.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/MediaSearchOverlay.qml"
+    },
+    "ui/qtquick/MupiKeyboard.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/MupiKeyboard.qml"
+    },
+    "ui/qtquick/MupiLoading.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/MupiLoading.qml"
+    },
+    "ui/qtquick/OutputWallpaperBlur.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/OutputWallpaperBlur.qml"
+    },
+    "ui/qtquick/PlayerVisualizer.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/PlayerVisualizer.qml"
+    },
+    "ui/qtquick/ProfileSwitcher.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/ProfileSwitcher.qml"
+    },
+    "ui/qtquick/ProgressClock.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/ProgressClock.js"
+    },
+    "ui/qtquick/ProviderLockedOverlay.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/ProviderLockedOverlay.qml"
+    },
+    "ui/qtquick/RetryCoverImage.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/RetryCoverImage.qml"
+    },
+    "ui/qtquick/ScreensaverWorm.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/ScreensaverWorm.js"
+    },
+    "ui/qtquick/SnowEffect.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/SnowEffect.qml"
+    },
+    "ui/qtquick/SourceBadge.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/SourceBadge.qml"
+    },
+    "ui/qtquick/SourceProviders.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/SourceProviders.js"
+    },
+    "ui/qtquick/StorybookCoverMask.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/StorybookCoverMask.qml"
+    },
+    "ui/qtquick/ThemeActionIcon.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/ThemeActionIcon.qml"
+    },
+    "ui/qtquick/ThemeBackdrop.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/ThemeBackdrop.qml"
+    },
+    "ui/qtquick/ThemeDefs.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/ThemeDefs.js"
+    },
+    "ui/qtquick/Tonstudio.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/Tonstudio.qml"
+    },
+    "ui/qtquick/UiStrings.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/UiStrings.js"
+    },
+    "ui/qtquick/Update.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/Update.qml"
+    },
+    "ui/qtquick/assets/PressStart2P-Regular.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/PressStart2P-Regular.ttf"
+    },
+    "ui/qtquick/assets/backgrounds/african-safari.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/african-safari.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/airplane-adventure.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/airplane-adventure.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/alphabet-world.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/alphabet-world.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/arctic-aurora.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/arctic-aurora.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/camping-night.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/camping-night.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/candy-land.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/candy-land.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/capybara-friends.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/capybara-friends.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/colorful-fish-reef.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/colorful-fish-reef.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/construction-site.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/construction-site.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/construction-vehicles.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/construction-vehicles.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/cuddly-friends.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/cuddly-friends.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/dinosaur-adventure.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/dinosaur-adventure.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/dinosaur-valley.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/dinosaur-valley.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/enchanted-forest.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/enchanted-forest.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/fantasy-cloud-kingdom.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/fantasy-cloud-kingdom.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/football-field.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/football-field.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/funfair-evening.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/funfair-evening.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/guitar-sunset.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/guitar-sunset.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/hot-air-balloons.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/hot-air-balloons.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/lcars.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/lcars.png"
+    },
+    "ui/qtquick/assets/backgrounds/letters-and-numbers.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/letters-and-numbers.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/magic-train-ride.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/magic-train-ride.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/neon-grid-classic.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/neon-grid-classic.png"
+    },
+    "ui/qtquick/assets/backgrounds/neon-grid-red.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/neon-grid-red.png"
+    },
+    "ui/qtquick/assets/backgrounds/ocean-dolphins.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/ocean-dolphins.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/penguin-family.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/penguin-family.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/piano-magic.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/piano-magic.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/piratenbucht-cover-platzhalter.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/piratenbucht-cover-platzhalter.png"
+    },
+    "ui/qtquick/assets/backgrounds/piratenbucht-cover-platzhalter.svg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/piratenbucht-cover-platzhalter.svg"
+    },
+    "ui/qtquick/assets/backgrounds/piratenbucht-maskottchen-wach.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/piratenbucht-maskottchen-wach.png"
+    },
+    "ui/qtquick/assets/backgrounds/piratenbucht-maskottchen-wach.svg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/piratenbucht-maskottchen-wach.svg"
+    },
+    "ui/qtquick/assets/backgrounds/piratenbucht-maskottchen.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/piratenbucht-maskottchen.png"
+    },
+    "ui/qtquick/assets/backgrounds/piratenbucht-maskottchen.svg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/piratenbucht-maskottchen.svg"
+    },
+    "ui/qtquick/assets/backgrounds/piratenbucht.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/piratenbucht.png"
+    },
+    "ui/qtquick/assets/backgrounds/piratenbucht.svg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/piratenbucht.svg"
+    },
+    "ui/qtquick/assets/backgrounds/planet-clouds.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/planet-clouds.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/race-car.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/race-car.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/rainbow-clouds.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/rainbow-clouds.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/rocket-galaxy.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/rocket-galaxy.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/sloth-jungle.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/sloth-jungle.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/space-adventure.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/space-adventure.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/sunny-farm.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/sunny-farm.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/treasure-beach.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/treasure-beach.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/tropical-beach.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/tropical-beach.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/trumpet-stage.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/trumpet-stage.jpg"
+    },
+    "ui/qtquick/assets/backgrounds/underwater-submarine.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/backgrounds/underwater-submarine.jpg"
+    },
+    "ui/qtquick/assets/fonts/Almendra-Bold.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/Almendra-Bold.ttf"
+    },
+    "ui/qtquick/assets/fonts/Audiowide-Regular.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/Audiowide-Regular.ttf"
+    },
+    "ui/qtquick/assets/fonts/BebasNeue-Regular.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/BebasNeue-Regular.ttf"
+    },
+    "ui/qtquick/assets/fonts/BubblegumSans-Regular.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/BubblegumSans-Regular.ttf"
+    },
+    "ui/qtquick/assets/fonts/Caveat-Variable.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/Caveat-Variable.ttf"
+    },
+    "ui/qtquick/assets/fonts/ChakraPetch-Medium.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/ChakraPetch-Medium.ttf"
+    },
+    "ui/qtquick/assets/fonts/ComicNeue-Bold.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/ComicNeue-Bold.ttf"
+    },
+    "ui/qtquick/assets/fonts/DancingScript-Variable.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/DancingScript-Variable.ttf"
+    },
+    "ui/qtquick/assets/fonts/Fredoka-Variable.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/Fredoka-Variable.ttf"
+    },
+    "ui/qtquick/assets/fonts/GreatVibes-Regular.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/GreatVibes-Regular.ttf"
+    },
+    "ui/qtquick/assets/fonts/Kalam-Bold.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/Kalam-Bold.ttf"
+    },
+    "ui/qtquick/assets/fonts/Marcellus-Regular.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/Marcellus-Regular.ttf"
+    },
+    "ui/qtquick/assets/fonts/Pacifico-Regular.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/Pacifico-Regular.ttf"
+    },
+    "ui/qtquick/assets/fonts/PatrickHand-Regular.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/PatrickHand-Regular.ttf"
+    },
+    "ui/qtquick/assets/fonts/Rajdhani-SemiBold.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/Rajdhani-SemiBold.ttf"
+    },
+    "ui/qtquick/assets/fonts/Silkscreen-Regular.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/Silkscreen-Regular.ttf"
+    },
+    "ui/qtquick/assets/fonts/Sniglet-Regular.ttf": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/fonts/Sniglet-Regular.ttf"
+    },
+    "ui/qtquick/assets/mupi-battery-empty.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupi-battery-empty.png"
+    },
+    "ui/qtquick/assets/mupi-install.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupi-install.jpg"
+    },
+    "ui/qtquick/assets/mupi-loading-mascot.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "webui/static/admin/assets/mupi-loading-mascot.png"
+    },
+    "ui/qtquick/assets/mupi-loading-wordmark.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "webui/static/admin/assets/mupi-loading-wordmark.png"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-block-world.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-block-world.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-c64.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-c64.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-classic.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-classic.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-dino.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-dino.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-dreamy-pastel.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-dreamy-pastel.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-fairy-garden.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-fairy-garden.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-football.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-football.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-kawaii-pop.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-kawaii-pop.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-lcars.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-lcars.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-magic.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-magic.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-moonwalk.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-moonwalk.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-mupi-kids.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-mupi-kids.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-neon-arcade.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-neon-arcade.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-night-guardian.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-night-guardian.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-space.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-space.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-tron.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-tron.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen-web-hero.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-startscreen-web-hero.jpg"
+    },
+    "ui/qtquick/assets/mupibox-startscreen.jpg": {
+      "input": "base64-image",
+      "mode": 420
+    },
+    "ui/qtquick/assets/mupibox-update-c64.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-update-c64.jpg"
+    },
+    "ui/qtquick/assets/mupibox-update-modern.jpg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupibox-update-modern.jpg"
+    },
+    "ui/qtquick/assets/source-badges/ard-sounds.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/source-badges/ard-sounds.png"
+    },
+    "ui/qtquick/assets/source-badges/audible.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/source-badges/audible.png"
+    },
+    "ui/qtquick/assets/source-badges/jellyfin.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/source-badges/jellyfin.png"
+    },
+    "ui/qtquick/assets/source-badges/local-media.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/source-badges/local-media.png"
+    },
+    "ui/qtquick/assets/source-badges/music-assistant.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/source-badges/music-assistant.png"
+    },
+    "ui/qtquick/assets/source-badges/nas.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/source-badges/nas.png"
+    },
+    "ui/qtquick/assets/source-badges/podcast.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/source-badges/podcast.png"
+    },
+    "ui/qtquick/assets/source-badges/radio.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/source-badges/radio.png"
+    },
+    "ui/qtquick/assets/source-badges/spotify.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/source-badges/spotify.png"
+    },
+    "ui/qtquick/assets/source-badges/tidal.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/source-badges/tidal.png"
+    },
+    "ui/qtquick/effect-art/bat.svg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/effect-art/bat.svg"
+    },
+    "ui/qtquick/effect-art/ghost.svg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/effect-art/ghost.svg"
+    },
+    "ui/qtquick/effect-art/gift.svg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/effect-art/gift.svg"
+    },
+    "ui/qtquick/effect-art/pumpkin.svg": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/effect-art/pumpkin.svg"
+    },
+    "ui/qtquick/game/CommunityQtScene.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/game/CommunityQtScene.qml"
+    },
+    "ui/qtquick/game/CommunityWebView.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/game/CommunityWebView.qml"
+    },
+    "ui/qtquick/game/RunnerGame.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/game/RunnerGame.qml"
+    },
+    "ui/qtquick/game/guest/GuestDisplay.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/game/guest/GuestDisplay.qml"
+    },
+    "ui/qtquick/game/guest/NotesGuestPage.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/game/guest/NotesGuestPage.qml"
+    },
+    "ui/qtquick/game/guest/NotesLaunchErrors.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/game/guest/NotesLaunchErrors.js"
+    },
+    "ui/qtquick/game/runner/MuPiRunNative.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/game/runner/MuPiRunNative.qml"
+    },
+    "ui/qtquick/game/runner/RunLogic.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/game/runner/RunLogic.js"
+    },
+    "ui/qtquick/game/runner/RunPoses.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/game/runner/RunPoses.js"
+    },
+    "ui/qtquick/game/runner/RunStrings.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/game/runner/RunStrings.js"
+    },
+    "ui/qtquick/game/runner/RunTiles.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/game/runner/RunTiles.js"
+    },
+    "ui/qtquick/game/runner/RunWorld.js": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/game/runner/RunWorld.js"
+    },
+    "ui/qtquick/game/runner/road.frag.qsb": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/game/runner/road.frag.qsb"
+    }
+  },
+  "schema": 2
+}

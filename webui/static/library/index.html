@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MuPiBox NG · Library / Bibliothek</title>
+<link rel="icon" href="/mupibox-logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/library/browser.css">
+<link rel="stylesheet" href="/admin/system-indicators.css">
+<script src="/library/browser.js" defer></script>
+<script src="/library/player.js" defer></script>
+<script src="/admin/system-indicators.js" defer></script>
+</head><body class="mupi-library-public">
+<header class="mupi-library-public-header"><a href="/library/" class="mupi-library-brand" aria-label="MuPiBox Bibliothek"><img src="/admin/assets/mupi-loading-wordmark.png" alt="MuPiBox" width="1009" height="175"></a><div id="mupi-system-indicators" class="mupi-system-indicators" hidden></div><nav><label for="mupi-library-language">Language / Sprache</label> <select id="mupi-library-language" aria-label="Language / Sprache"><option value="de">Deutsch</option><option value="en">English</option></select> <a href="/admin/" data-library-i18n="Administration">Administration</a></nav></header>
+<main>
+<section id="mupi-web-player" class="mupi-web-player" data-library-i18n-aria="Player der MuPiBox" aria-label="Player der MuPiBox" data-state="stopped">
+  <div class="mupi-player-topline"><span class="mupi-player-eyebrow" data-library-i18n="PLAYER · AUF DER BOX">PLAYER · AUF DER BOX</span><span id="mupi-player-state-label" class="mupi-player-state-label" data-library-i18n="Bereit">Bereit</span></div>
+  <div class="mupi-player-body">
+    <div class="mupi-player-cover"><img id="mupi-player-cover-image" alt="" hidden><span id="mupi-player-cover-fallback" aria-hidden="true">♫</span></div>
+    <div class="mupi-player-track"><strong id="mupi-player-title" data-library-i18n="Noch nichts ausgewählt">Noch nichts ausgewählt</strong><span id="mupi-player-meta" data-library-i18n="Starte Musik oder ein Hörspiel aus der Bibliothek.">Starte Musik oder ein Hörspiel aus der Bibliothek.</span><span id="mupi-player-source">MuPiBox NG</span></div>
+    <div class="mupi-player-controls" role="group" data-library-i18n-aria="Wiedergabesteuerung" aria-label="Wiedergabesteuerung">
+      <button id="mupi-player-prev" type="button" data-library-i18n-aria="Vorheriger Titel" aria-label="Vorheriger Titel" data-library-i18n-title="Vorheriger Titel" title="Vorheriger Titel" disabled><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 5h2v14H5zM19 5v14L8 12z"/></svg></button>
+      <button id="mupi-player-toggle" class="mupi-player-primary" type="button" data-library-i18n-aria="Wiedergabe starten" aria-label="Wiedergabe starten" data-library-i18n-title="Wiedergabe starten" title="Wiedergabe starten" disabled><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path id="mupi-player-toggle-shape" d="M8 5v14l11-7z"/></svg></button>
+      <button id="mupi-player-next" type="button" data-library-i18n-aria="Nächster Titel" aria-label="Nächster Titel" data-library-i18n-title="Nächster Titel" title="Nächster Titel" disabled><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 5h2v14h-2zM5 5v14l11-7z"/></svg></button>
+    </div>
+    <div class="mupi-player-volume">
+      <button id="mupi-player-mute" type="button" data-library-i18n-aria="Stummschalten" aria-label="Stummschalten" data-library-i18n-title="Stummschalten" title="Stummschalten"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path id="mupi-player-mute-shape" d="M11 5 6 9H3v6h3l5 4z M15 9a4 4 0 0 1 0 6 M18 6a8 8 0 0 1 0 12"/></svg></button>
+      <input id="mupi-player-volume" type="range" min="0" max="100" value="0" step="1" data-library-i18n-aria="Lautstärke auf der Box" aria-label="Lautstärke auf der Box" disabled>
+      <output id="mupi-player-volume-value" for="mupi-player-volume">—</output>
+    </div>
+  </div>
+  <div class="mupi-player-timeline">
+    <span id="mupi-player-position">0:00</span>
+    <input id="mupi-player-progress" type="range" min="0" max="1000" value="0" step="1" data-library-i18n-aria="Abspielposition" aria-label="Abspielposition" disabled>
+    <span id="mupi-player-duration">0:00</span>
+  </div>
+  <details id="mupi-player-tracklist" class="mupi-player-tracklist" open hidden>
+    <summary><span id="mupi-player-tracklist-count" data-library-i18n="Titelliste">Titelliste</span><span class="mupi-player-tracklist-arrow" aria-hidden="true">▾</span></summary>
+    <ol id="mupi-player-tracklist-items" aria-label="Titel auswählen" data-library-i18n-aria="Titel auswählen"></ol>
+  </details>
+  <p id="mupi-player-error" class="mupi-player-error" role="status" aria-live="polite" hidden></p>
+</section>
+<div id="public-library-browser"></div>
+</main>
+</body></html>

@@ -1,0 +1,17 @@
+[Unit]
+Description=MuPiBox-NG DietPi maintenance (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=mupibox
+ExecStart=/usr/bin/python3 /opt/mupibox-release/current/scripts/run-dietpi-update.py %i
+TimeoutStartSec=120min
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

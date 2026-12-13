@@ -1,0 +1,32 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.resolve(__dirname,'../static/admin');
+const js=fs.readFileSync(path.join(root,'admin.js'),'utf8');
+const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+const terminal=fs.readFileSync(path.join(root,'terminal.js'),'utf8');
+const wterm=fs.readFileSync(path.join(root,'terminal-wterm.js'),'utf8');
+const sidebar=fs.readFileSync(path.join(root,'classic-navigation.js'),'utf8');
+for(const id of ['ng-terminal-open','ng-terminal-close','ng-terminal-clear','ng-terminal-screen','ng-terminal-status']){
+ assert(html.includes('id="'+id+'"'),'Missing '+id);
+}
+assert(js.includes("'system/terminal'"),'Terminal must be an expert-only navigation route');
+assert(js.includes("!adminExpertMode()"),'Expert mode gating is required');
+assert(sidebar.includes("childSubview==='terminal'&&!adminExpertMode()"),'Menu must not show the terminal in normal mode');
+assert(wterm.includes("location.protocol==='https:'?'wss:':'ws:'"),'Must respect HTTPS and same-origin WebSocket');
+assert(wterm.includes("/api/admin/system/terminal?expert=1&cols="),'Must use protected terminal endpoint');
+assert(wterm.includes("'/api/admin/system/terminal/check?expert=1'"),'PTY readiness must be checked before opening');
+assert(wterm.includes('Terminal-Zugriff verweigert'),'Failures must appear in the Terminal status');
+assert(terminal.includes("ngTerminalSecurityNotice()"),'HTTP security notice must match actual connection');
+assert(wterm.includes('Verbindung beendet (Code '),'WebSocket closure reasons must remain visible');
+assert(html.includes('id="ng-terminal-security"'),'Insecure HTTP warning must be displayed');
+assert(js.includes("renderSystemSubviewHeading(selected)"),'System title must track selected page');
+assert(js.includes("!adminExpertMode()||"),'Bootloader control must be gated behind advanced mode');
+assert(html.includes('id="bootloader-settings" data-admin-expert-only="true"'),'Boot order belongs to advanced power settings');
+assert(html.includes('data-i18n="bootloader_advanced_hint"'),'Advanced boot order must explain the risk');
+assert(terminal.includes('pagehide'),'Shell must close when page exits');
+assert(terminal.includes('closeNGTerminal'),'Shell must close when route changes');
+assert(wterm.includes('current!==session'),'Stale WebSocket callbacks must be ignored');
+assert(!/\b(?:localStorage|sessionStorage)\s*[.[]/.test(terminal),'Do not persist terminal commands or credentials');
+console.log('Browser terminal: expert-only menu, connection, protected endpoint and lifecycle OK');

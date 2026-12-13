@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodically ensure mupibox-ui.service is running (SRV-002)
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+Unit=mupibox-ui-watchdog.service
+
+[Install]
+WantedBy=timers.target

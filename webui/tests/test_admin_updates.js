@@ -1,0 +1,20 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.resolve(__dirname,'../static/admin');
+const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+const js=fs.readFileSync(path.join(root,'admin.js'),'utf8');
+const sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');
+assert(html.includes('id="admin-context-docs"'));
+for(const id of ['admin-quick-docs','admin-context-gpio','admin-context-setup'])
+ assert(!html.includes('id="'+id+'"'),'redundant help: '+id);
+assert(js.includes('global.href=url'), 'Context help must route to the current page');
+assert(html.includes('id="admin-reload-update"')&&js.includes("fetch('/admin/version',{cache:'no-store'})"));
+assert(js.includes("window.location.reload()"),'One-click refresh expected');
+assert(js.includes("updateViaCache:'none'"),'Service-worker updates must bypass browser cache');
+assert(sw.includes('classic-navigation.js')&&sw.includes('classic-navigation.css'));
+assert(sw.includes("request.mode==='navigate'"),'Never substitute HTML for missing scripts');
+assert(sw.includes('ignoreSearch:true'),'Versioned paths must work offline');
+assert(sw.includes("key.startsWith('mupibox-admin-')"),'Only owned worker caches may be purged');
+console.log('Admin version updates and single contextual documentation action OK');

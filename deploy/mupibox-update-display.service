@@ -1,0 +1,26 @@
+[Unit]
+Description=MuPiBox independent install/update display
+After=local-fs.target
+Conflicts=mupibox-ui.service
+Before=mupibox-ui.service
+
+[Service]
+Type=simple
+User=mupibox
+Group=mupibox
+Environment=QML_XHR_ALLOW_FILE_READ=1
+UnsetEnvironment=QT_IM_MODULE
+ExecStart=/opt/mupibox-release/current/scripts/run-update-display.sh
+Restart=on-failure
+RestartSec=1
+TTYPath=/dev/tty1
+StandardInput=tty
+TTYReset=no
+TTYVHangup=no
+TTYVTDisallocate=no
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

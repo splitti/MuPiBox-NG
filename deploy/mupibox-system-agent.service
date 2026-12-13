@@ -1,0 +1,33 @@
+[Unit]
+Description=MuPiBox-NG restricted system agent
+Before=mupibox-ng.service
+After=local-fs.target
+
+[Service]
+Type=simple
+User=root
+Group=mupibox
+# root group (0640). Let the restricted root agent read just as root-group
+# without weakening the config file mode or exposing its secrets to mupibox.
+SupplementaryGroups=root
+ExecStart=/opt/mupibox-release/current/bin/mupibox-system-agent
+Restart=on-failure
+RestartSec=2
+RuntimeDirectory=mupibox-system-agent mupibox-qt
+RuntimeDirectoryPreserve=restart
+RuntimeDirectoryMode=0770
+# Keep a tiny recovery snapshot across unexpected reboots during standby.
+StateDirectory=mupibox-standby-bluetooth mupibox-wireguard
+StateDirectoryMode=0700
+UMask=0007
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/boot /etc/hosts /etc/network /etc/systemd/network /etc/modprobe.d /etc/modules-load.d /etc/samba /var/lib/samba /var/cache/samba -/run/samba /var/lib/mupibox-ng/updates /srv/mupibox /var/lib/mupibox-ng/mounts/nas -/etc/asound.conf -/usr/local/share/mupibox-ng/voices -/etc/systemd/logind.conf.d
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_KILL CAP_CHOWN CAP_FOWNER CAP_SYS_ADMIN
+ProtectKernelTunables=false
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

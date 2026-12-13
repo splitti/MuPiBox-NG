@@ -1,0 +1,11 @@
+[Unit]
+Description=Monitor Sendspin clock sync for stalled connections
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=15s
+AccuracySec=5s
+Unit=mupibox-sendspin-watchdog.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,39 @@
+/* Bundled SIL-OFL font: the terminal never relies on a workstation font. */
+@font-face{
+ font-family:"MuPi Terminal";
+ src:url("/admin/fonts/NotoSansMono-Regular.ttf") format("truetype");
+ font-style:normal;font-weight:400;font-display:block;
+}
+.ng-terminal-panel fieldset{min-width:0}
+.ng-terminal-screen{font-family:"MuPi Terminal Classic",monospace;height:min(57vh,520px);min-height:260px;overflow:hidden;background:#090e17;border:1px solid #394861;border-radius:11px;padding:8px;margin:14px 0}
+.ng-terminal-panel .toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.ng-terminal-panel .toolbar button{min-height:40px}
+@media(max-width:720px){.ng-terminal-screen{font-family:"MuPi Terminal Classic",monospace;height:47vh;min-height:230px}}
+
+.ng-terminal-screen[hidden]{display:none!important}
+#ng-terminal-status{min-height:1.7em;overflow-wrap:anywhere}
+#ng-terminal-security.warning-inline{margin:10px 0;padding:10px 14px;border-radius:8px;background:#3d2d16;color:#ffe3b0}
+
+/* Classic monospace, locally bundled, never loaded from a CDN. */
+@font-face{font-family:"MuPi Terminal Classic";src:url("/admin/fonts/IBMPlexMono-Regular.ttf") format("truetype");font-style:normal;font-weight:400;font-display:block}
+
+/* The fully working wterm renderer lives inside this lazy same-origin frame.
+   The frame contains ONLY the shell, without a second Admin page. */
+.ng-terminal-wterm-frame{display:block;width:100%;height:100%;border:0;
+ background:#000;border-radius:6px}
+/* Embedded terminal may be expanded without browser Fullscreen permissions. */
+html.ng-terminal-maximized,html.ng-terminal-maximized body{overflow:hidden!important}
+html.ng-terminal-maximized #ng-terminal-screen{
+ position:fixed!important;inset:0!important;z-index:99999!important;
+ width:100vw!important;height:100dvh!important;min-height:0!important;max-height:none!important;
+ margin:0!important;padding:8px!important;border:0!important;border-radius:0!important;
+ background:#090e17!important;box-shadow:none!important;
+}
+
+/* When the shell covers the full viewport, keep Restore accessible
+   even when keyboard focus remains inside the separate terminal document. */
+html.ng-terminal-maximized #ng-terminal-maximize {
+ position:fixed;top:12px;right:14px;z-index:100002;
+ background:#23364d!important;color:#fff!important;border:1px solid #88aacc;
+ box-shadow:0 5px 20px #000a;
+}

@@ -1,0 +1,284 @@
+diff --git a/src/control.h b/src/control.h
+index 3bf133b..d8ac7cd 100644
+--- a/src/control.h
++++ b/src/control.h
+@@ -78,6 +78,8 @@ enum class ControlCommand : uint8_t {
+ 
+     Tui,  ///< runs in the terminal; the daemon refuses it
+ 
++    PlayerCap,  ///< local policy ceiling; not a group/server command
++
+     /// Answered locally: this endpoint's own output delay.
+     /// Keep last: EveryCommandInTheEnumHasARow walks the enum up to here.
+     Delay,
+@@ -218,6 +220,7 @@ struct StatusSnapshot {
+ 
+     /// What the sink is really applying, from PlayerListener.
+     uint8_t player_volume{DEFAULT_SINK_VOLUME};
++    uint8_t player_cap{100};
+     bool player_muted{false};
+ 
+     VolumeSource player_volume_source{VolumeSource::SinkDefault};
+diff --git a/src/control_common.cpp b/src/control_common.cpp
+index 9c665cb..439948f 100644
+--- a/src/control_common.cpp
++++ b/src/control_common.cpp
+@@ -230,6 +230,8 @@ const std::vector<ControlSubcommand>& control_subcommands() {
+          "Set *this* player's own volume -- answered locally, published to the server, "
+          "remembered across restarts. Not the group volume"},
+         {"player-mute", ControlCommand::PlayerMute, 1, ON_OFF, "Mute or unmute this player alone"},
++        {"player-cap", ControlCommand::PlayerCap, 1, "<0-100>",
++         "Set the local software volume ceiling; never raises playback volume"},
+         {"delay", ControlCommand::Delay, 1, "<0-5000>",
+          "Tell *this* endpoint how much latency its hardware adds after the audio port -- an "
+          "amplifier, an external speaker. The player then hands audio over that much earlier, so "
+@@ -317,6 +319,7 @@ bool parse_control_request(const std::string& name, const std::vector<std::strin
+ 
+     switch (subcommand->command) {
+         case ControlCommand::Volume:
++        case ControlCommand::PlayerCap:
+         case ControlCommand::PlayerVolume: {
+             uint64_t volume = 0;
+             if (!parse_unsigned(value, 100, volume)) {
+@@ -449,6 +452,7 @@ std::optional<SendspinControllerCommand> protocol_command(const ControlRequest&
+             return std::nullopt;
+         case ControlCommand::PlayerVolume:
+         case ControlCommand::PlayerMute:
++        case ControlCommand::PlayerCap:
+             // Set on this player's own sink and role, never sent to the server as a command.
+             return std::nullopt;
+         case ControlCommand::Delay:
+diff --git a/src/main.cpp b/src/main.cpp
+index b729673..4c037a1 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -53,6 +53,7 @@
+ #include <windows.h>
+ #endif
+ 
++#include <algorithm>
+ #include <atomic>
+ #include <chrono>
+ #include <csignal>
+@@ -385,6 +386,20 @@ public:
+             return encode_control_reply(ControlStatus::Ok, "", "");
+         }
+ 
++        // A local policy change must never raise the remembered playback level.
++        // Fixed-volume mode is not used by MuPiBox.
++        if (request.command == ControlCommand::PlayerCap) {
++            if (this->opts_.fixed_volume) {
++                return encode_control_reply(ControlStatus::Usage, "fixed volume is incompatible with a live ceiling", "");
++            }
++            const auto cap = set_mupibox_volume_ceiling(request.volume.value_or(0));
++            const auto current = this->player_listener_.applied_volume();
++            if (!this->player_listener_.set_local_volume(std::min(cap, current))) {
++                return encode_control_reply(ControlStatus::Failed, "local ceiling applied; level reconciliation failed", "");
++            }
++            return encode_control_reply(ControlStatus::Ok, "", "");
++        }
++
+         // Handled locally: the listener applies, publishes and persists the level.
+         if (request.command == ControlCommand::PlayerVolume ||
+             request.command == ControlCommand::PlayerMute) {
+@@ -494,6 +509,7 @@ private:
+ 
+         // From the listener, the only thing that knows what the sink was told.
+         snapshot.player_volume = this->player_listener_.applied_volume();
++        snapshot.player_cap = mupibox_volume_ceiling();
+         snapshot.player_muted = this->player_listener_.applied_muted();
+         snapshot.player_volume_source = this->player_listener_.volume_source();
+         // From the role: `delay` changes it without invoking the listener.
+diff --git a/src/pcm_volume.cpp b/src/pcm_volume.cpp
+index c6cfa25..dc4b0c8 100644
+--- a/src/pcm_volume.cpp
++++ b/src/pcm_volume.cpp
+@@ -14,6 +14,8 @@
+ 
+ #include "pcm_volume.h"
+ 
++#include <algorithm>
++#include <atomic>
+ #include <cmath>
+ #include <cstdlib>
+ 
+@@ -31,7 +33,9 @@ constexpr uint64_t MS_PER_SECOND = 1000;
+ 
+ // MuPiBox: enforce a process-lifetime software ceiling. Invalid explicit
+ // ceilings fail silent; the launcher always supplies a validated value.
+-uint8_t mupibox_volume_ceiling() {
++namespace {
++std::atomic<uint8_t> live_ceiling{100};
++uint8_t hard_ceiling() {
+     static const uint8_t ceiling = []() -> uint8_t {
+         const char* text = std::getenv("MUPIBOX_SENDSPIN_MAX_VOLUME");
+         if (!text) return 100;
+@@ -46,6 +50,17 @@ uint8_t mupibox_volume_ceiling() {
+     }();
+     return ceiling;
+ }
++}  // namespace
++
++uint8_t mupibox_volume_ceiling() {
++    return std::min(hard_ceiling(), live_ceiling.load(std::memory_order_acquire));
++}
++
++uint8_t set_mupibox_volume_ceiling(uint8_t requested) {
++    const auto cap = std::min(hard_ceiling(), requested);
++    live_ceiling.store(cap, std::memory_order_release);
++    return cap;
++}
+ 
+ uint8_t clamp_mupibox_volume(uint8_t volume) {
+     const uint8_t cap = mupibox_volume_ceiling();
+diff --git a/src/pcm_volume.h b/src/pcm_volume.h
+index 836a938..e015595 100644
+--- a/src/pcm_volume.h
++++ b/src/pcm_volume.h
+@@ -26,6 +26,7 @@ inline constexpr uint64_t Q32_ONE = UINT64_C(1) << 32;
+ 
+ /// MuPiBox-specific software ceiling and cubic mpv gain mapping.
+ uint8_t mupibox_volume_ceiling();
++uint8_t set_mupibox_volume_ceiling(uint8_t requested);
+ uint8_t clamp_mupibox_volume(uint8_t volume);
+ /// Q32 gain for a 0-100 volume: (volume / 100)^3, capped and zero when muted.
+ uint64_t q32_gain_for(uint8_t volume, bool muted);
+diff --git a/src/pipewire_sink.cpp b/src/pipewire_sink.cpp
+index c8ce3a3..4f32fff 100644
+--- a/src/pipewire_sink.cpp
++++ b/src/pipewire_sink.cpp
+@@ -392,12 +392,9 @@ size_t PipeWireSink::write(const uint8_t* data, size_t length, uint32_t timeout_
+     if (usable == 0) {
+         return 0;
+     }
+-    const size_t frames_total = usable / bytes_per_frame;
+-
+-    // Scale the whole buffer up front; commit the ramp only by frames pushed.
+-    const uint64_t start = this->current_multiplier_;
+-    const uint64_t target = this->target_multiplier_.load(std::memory_order_relaxed);
+-    const uint8_t* src = this->stage_(data, frames_total, start, target);
++    // Keep queued PCM unscaled. Gain is applied at the consumer, so lowering
++    // the local ceiling also affects data already queued in our ring.
++    const uint8_t* src = data;
+ 
+     if (this->paused_) {
+         // A clear() still pending in the ring drops what lands before the first process().
+@@ -443,8 +440,6 @@ size_t PipeWireSink::write(const uint8_t* data, size_t length, uint32_t timeout_
+         }
+     }
+ 
+-    this->current_multiplier_ =
+-        ramped_gain(start, target, this->ramp_step_, done / bytes_per_frame);
+     return done;
+ }
+ 
+@@ -462,7 +457,7 @@ void PipeWireSink::clear() {
+     this->recovery_.forget_discarded_frames();
+     this->gap_handoff_.forget();
+ 
+-    // Do not snap current_multiplier_: process() keeps running through a flush.
++    // The consumer owns current_multiplier_ until stream disconnect.
+ 
+     if (this->stream_alive_()) {
+         // The consumer owns the read position, so it drains on its next read.
+@@ -618,6 +613,21 @@ void PipeWireSink::stream_process_cb(void* userdata) {
+     const size_t bytes = frames * stride;
+     const size_t real_bytes = self->ring_.read(dest, bytes);
+ 
++    // The consumer owns current_multiplier_. Snap DOWN immediately rather than
++    // ramping above a newly lowered ceiling. Only gain increases are ramped.
++    // No locks, allocation or filesystem access on this realtime path.
++    const uint64_t target = std::min(
++        self->target_multiplier_.load(std::memory_order_acquire),
++        q32_gain_for(mupibox_volume_ceiling(), false));
++    const uint64_t start = std::min(self->current_multiplier_, target);
++    if (start == target) {
++        if (target != Q32_ONE) apply_volume(dest, real_bytes, self->bits_ / 8U, target);
++        self->current_multiplier_ = target;
++    } else {
++        self->current_multiplier_ = apply_volume_ramp(dest, real_bytes, self->bits_ / 8U,
++                                                      self->channels_, start, target, self->ramp_step_);
++    }
++
+     // Read before queueing: `delay` is when this buffer's first frame will play.
+     pw_time time{};
+     int64_t finish_us = 0;
+@@ -725,6 +735,10 @@ bool PipeWireSink::open_stream_(uint32_t sample_rate, uint8_t channels, uint8_t
+     if (!this->device_.empty()) {
+         // The daemon resolves the node, so one appearing later needs no rescan.
+         pw_properties_set(props, PW_KEY_TARGET_OBJECT, this->device_.c_str());
++        // Never allow a missing MuPiBox virtual sink to select a physical
++        // default sink instead. Reconnection must target the same named bus.
++        pw_properties_set(props, "node.dont-fallback", "true");
++        pw_properties_set(props, "node.dont-move", "true");
+     }
+     // Ask for a quantum of a third of the ring, so RING_QUANTUM_MULTIPLE quanta fit.
+     const std::string latency = std::to_string(pipewire_ring_frames(sample_rate, this->buffer_ms_) /
+@@ -891,21 +905,9 @@ size_t PipeWireSink::ring_capacity_() const {
+     return (frames * this->bytes_per_frame_) + 1;
+ }
+ 
+-const uint8_t* PipeWireSink::stage_(const uint8_t* data, size_t frames, uint64_t start,
+-                                    uint64_t target) {
+-    if (start == target && target == Q32_ONE) {
+-        return data;  // unity, and staying there: the ring can take the caller's bytes as they are
+-    }
+-    const size_t bytes = frames * this->bytes_per_frame_;
+-    this->scratch_.assign(data, data + bytes);
+-    apply_volume_ramp(this->scratch_.data(), bytes, this->bits_ / 8U, this->channels_, start,
+-                      target, this->ramp_step_);
+-    return this->scratch_.data();
+-}
+-
+ void PipeWireSink::update_target_multiplier_() {
+     this->target_multiplier_.store(q32_gain_for(this->volume_.load(), this->muted_.load()),
+-                                   std::memory_order_relaxed);
++                                   std::memory_order_release);
+ }
+ 
+ }  // namespace sendspin_cli
+diff --git a/src/pipewire_sink.h b/src/pipewire_sink.h
+index 1b17b28..ae8e968 100644
+--- a/src/pipewire_sink.h
++++ b/src/pipewire_sink.h
+@@ -167,7 +167,6 @@ private:
+     size_t ring_capacity_() const;
+     /// Scales `frames` of `data` along a ramp, without advancing it. Caller holds mutex_.
+     /// @return scratch_ when anything was scaled, else `data`.
+-    const uint8_t* stage_(const uint8_t* data, size_t frames, uint64_t start, uint64_t target);
+     void update_target_multiplier_();
+ 
+     /// Declared first so it is destroyed last, after the stream and its loop.
+@@ -194,8 +193,6 @@ private:
+     size_t bytes_per_frame_{0};
+     /// Per-frame gain increment for this stream's rate, from volume_ramp_step().
+     uint64_t ramp_step_{0};
+-    /// Scaled copy of the caller's PCM, reused across writes.
+-    std::vector<uint8_t> scratch_;
+     /// The quantum the graph last asked for, in frames; written by process().
+     std::atomic<uint32_t> quantum_frames_{0};
+     /// Latches once the quantum is logged for this stream.
+@@ -225,9 +222,9 @@ private:
+ 
+     std::atomic<uint8_t> volume_{DEFAULT_SINK_VOLUME};
+     std::atomic<bool> muted_{false};
+-    /// Q32 gain the ramp is heading for; written by the main loop, read by write().
++    /// Q32 gain requested by the main loop, read by the process callback.
+     std::atomic<uint64_t> target_multiplier_{Q32_ONE};
+-    /// Q32 gain being applied; only touched under mutex_.
++    /// Gain owned by the process callback while a stream is connected.
+     uint64_t current_multiplier_{Q32_ONE};
+ };
+ 
+diff --git a/src/status_kv.cpp b/src/status_kv.cpp
+index 9be71b5..8b288a5 100644
+--- a/src/status_kv.cpp
++++ b/src/status_kv.cpp
+@@ -142,6 +142,7 @@ std::string format_status_kv(const StatusSnapshot& snapshot) {
+     append_kv(out, "repeat", snapshot.group_state_known ? repeat_name(snapshot.group_repeat) : "");
+     append_kv(out, "shuffle", snapshot.group_state_known ? flag(snapshot.group_shuffle) : "");
+     append_kv(out, "player_volume", number(snapshot.player_volume));
++    append_kv(out, "player_cap", number(snapshot.player_cap));
+     append_kv(out, "player_muted", flag(snapshot.player_muted));
+     append_kv(out, "player_volume_source", volume_source_name(snapshot.player_volume_source));
+     append_kv(out, "output_delay_ms", number(snapshot.output_delay_ms));

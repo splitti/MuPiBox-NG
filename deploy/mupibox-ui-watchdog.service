@@ -1,0 +1,34 @@
+[Unit]
+Description=SRV-002: recover mupibox-ui.service if its own restart backoff was ever exhausted
+# mupibox-ui.service's own Restart=/RestartSteps/StartLimit* (see that unit)
+# already recover a single crash immediately and back off a sustained crash
+# loop on their own. Once that backstop is actually exhausted, systemd does
+# not retry starting the unit again on its own, ever (verified on real
+# hardware, see SRV-002) -- it stays in a failed/failed state until
+# something else clears it. A bare `systemctl start` only works once the
+# rate-limiter's own internal window has fully decayed on its own, which is
+# not guaranteed within this timer's own period -- hardware-verified: a
+# plain `start` issued shortly after the trip still failed ("a fatal signal
+# was delivered to the control process"), while `reset-failed` + `start`
+# recovered it immediately. `systemctl reset-failed` on a unit that is not
+# currently failed is a safe, verified no-op.
+#
+# ExecCondition gates all of that on the unit actually being in systemd's
+# own "failed" ActiveState (hardware round 2): an intentional stop (admin,
+# deployment/update, shutdown) must never be resurrected by this timer. A
+# plain "not active" check would be wrong -- mupibox-ui.service's own
+# ExecCondition (wait-drm-ready.sh) legitimately leaves it
+# inactive/"condition failed" on a headless box, which must stay untouched
+# too. "failed" specifically (not "inactive") is also why
+# mupibox-ui.service now sets SuccessExitStatus=1 (see that unit): without
+# it, qmlscene's own SIGTERM exit code put even an intentional stop into
+# ActiveState=failed, indistinguishable from a real crash by this check
+# alone (hardware-verified both ways). ExecCondition exiting non-zero skips
+# ExecStart entirely without counting as a failure of this watchdog run,
+# the same convention mupibox-ui.service's own ExecCondition already uses.
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/bin/systemctl is-failed --quiet mupibox-ui.service
+ExecStart=/usr/bin/systemctl reset-failed mupibox-ui.service
+ExecStart=/usr/bin/systemctl start mupibox-ui.service

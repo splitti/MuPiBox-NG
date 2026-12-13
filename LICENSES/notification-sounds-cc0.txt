@@ -1,0 +1,32 @@
+Notification sounds — CC0 1.0 Universal
+
+This separate audio-file license applies only to these recordings bundled in
+MuPiBox NG under system-sounds/ (source: assets/system-sounds/):
+
+- notification_bubble_pop.mp3 — "Bubble_Pop" by arttim, Freesound #733264;
+  CC0 1.0 by original creator; MuPiBox's notification-ready copy
+- notification_soft_chime.wav — "MuPi Soft Chime"; original synthesized sound,
+  MuPiBox NG / Olaf Splitt
+- notification_bubble_pop_2.wav — "Bubble Pop 2.0"; original synthesized sound,
+  MuPiBox NG / Olaf Splitt
+- notification_retro.wav — "Retro 8-Bit"; original synthesized sound,
+  MuPiBox NG / Olaf Splitt
+- notification_crystal.wav — "Crystal Chime"; original synthesized sound,
+  MuPiBox NG / Olaf Splitt
+- notification_wood.wav — "Gentle Wood"; original synthesized sound,
+  MuPiBox NG / Olaf Splitt
+
+The five original synthesized recordings listed above are offered under
+Creative Commons CC0 1.0 Universal by their project copyright holder.
+The Freesound recording is separately CC0 1.0 from its original author:
+https://freesound.org/people/arttim/sounds/733264/
+
+License: https://creativecommons.org/publicdomain/zero/1.0/
+These recordings may be used, copied, adapted and redistributed for private
+or commercial purposes without asking permission or providing attribution.
+Mentioning the original creator and source is appreciated where appropriate.
+
+This dedication/license does NOT apply to the MuPiBox software, scripts,
+source code, images, trademarks, logos or the MuPi character. Those retain
+their own applicable terms. This text is a notice of the CC0 dedication,
+not a change to the license terms of the MuPiBox NG software.

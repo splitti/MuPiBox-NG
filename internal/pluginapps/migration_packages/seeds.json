@@ -1,0 +1,91 @@
+[
+  {
+    "app": {
+      "id": "official.klang-memory",
+      "name": "Klang-Memory",
+      "description": "Klang-Memory mit Soundkarten, Audioausgabe und neuem MuPi-Axolotl-Cover. MuPi-Axolotl-Cover für den Coverflow.",
+      "category": "games",
+      "author": "MuPiBox Team",
+      "version": "0.1.3",
+      "releaseTag": "v0.1.0-preview.18",
+      "asset": "klang-memory.mupiapp",
+      "sha256": "b1996a67ce6ae0570cc0c2da131579b618605aff0f3c6d67502baf1aad12e4b2",
+      "permissions": [
+        "storage",
+        "controller",
+        "audio"
+      ]
+    }
+  },
+  {
+    "app": {
+      "id": "community.mupi-klavier",
+      "name": "MuPi Klavier",
+      "description": "Freies Klavierspielen und Lieder lernen mit fallenden Noten oder Notenblatt.",
+      "category": "learning",
+      "author": "MuPiBox Community",
+      "version": "0.1.2",
+      "permissions": [
+        "audio",
+        "storage",
+        "controller"
+      ],
+      "releaseTag": "v0.1.0-preview.41",
+      "asset": "mupi-klavier.mupiapp",
+      "sha256": "417bf382ea72e235eb183e8943bbdeeaca825ff488b8769a864747a0c0e655f1"
+    }
+  },
+  {
+    "schema": 1,
+    "app": {
+      "id": "official.mupi-lost-notes",
+      "name": "MuPi und die verlorenen Noten",
+      "description": "MuPis musikalisches Jump-and-Run",
+      "category": "games",
+      "author": "MuPiBox",
+      "version": "0.1.0-alpha.10",
+      "permissions": [
+        "controller",
+        "audio",
+        "storage"
+      ],
+      "releaseTag": "v0.1.0-alpha.10",
+      "asset": "lost-notes.mupiapp",
+      "sha256": "594a21db2ba076744d26cc959bd5b36f3afa759843c7fce431f85deb1e4e4f61",
+      "icon": "examples/lost-notes/cover.jpg"
+    },
+    "signature": "nR0eWlB1zvH3snzg/FIn5lsxLrmH/IJVkhNGIpi4nripbGfWqTR/bTg8e3+jV6DmJ9soumQXHEOGaldfU30LBA=="
+  },
+  {
+    "app": {
+      "id": "official.cover-memory",
+      "name": "Cover-Memory",
+      "description": "Finde Bildpaare aus eigenen lokalen Covern oder spiele klassisches Memory mit Formen, Tieren und Zahlen.",
+      "category": "games",
+      "author": "MuPiBox Team",
+      "version": "0.1.0",
+      "permissions": [
+        "cover-art"
+      ],
+      "releaseTag": "v0.1.0-preview.68",
+      "asset": "cover-memory.mupiapp",
+      "sha256": "eee5e2bca729f8f6974f7bd88c2d366ed3dbe127a19d98f12211024dc2cd3650"
+    }
+  },
+  {
+    "app": {
+      "id": "official.mupi-malbuch",
+      "name": "MuPi Malbuch",
+      "description": "Freies Malen und Ausmalbilder, mit Stiften, Radierer und eigenen lokalen Vorlagen.",
+      "category": "creative",
+      "author": "MuPiBox Team",
+      "version": "0.1.0",
+      "permissions": [
+        "coloring-pages"
+      ],
+      "releaseTag": "v0.1.0-preview.68",
+      "asset": "mupi-malbuch.mupiapp",
+      "sha256": "48878242c71e177c95b7b16bdb1fad78fbe62910a9ac2fd10b3cecc4b55171bc"
+    }
+  }
+]

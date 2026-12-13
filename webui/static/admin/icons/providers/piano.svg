@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Piano">
+  <rect x="5" y="10" width="54" height="44" rx="7" fill="#ffffff" stroke="#23262d" stroke-width="3"/>
+  <path d="M18 11v42M31 11v42M44 11v42" stroke="#8b919c" stroke-width="2"/>
+  <path d="M14 10h8v24a4 4 0 0 1-4 4 4 4 0 0 1-4-4V10zm13 0h8v24a4 4 0 0 1-4 4 4 4 0 0 1-4-4V10zm18 0h8v24a4 4 0 0 1-4 4 4 4 0 0 1-4-4V10z" fill="#23262d"/>
+</svg>

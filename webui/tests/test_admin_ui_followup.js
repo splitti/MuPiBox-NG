@@ -1,0 +1,22 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const base=path.resolve(__dirname,'../static/admin');
+const read=p=>fs.readFileSync(path.join(base,p),'utf8');
+const html=read('index.html'),js=read('admin.js'),nav=read('classic-navigation.js'),
+      css=read('admin.css'),sidebar=read('classic-navigation.css');
+assert(html.includes('data-group="app"'),'MuPiBox App should have a dedicated main navigation link');
+assert(nav.includes('classic-app-standalone'),'MuPiBox App should have its own desktop sidebar row');
+assert(js.includes('mobile-app-entry'),'MuPiBox App should have its own mobile menu row');
+assert(!js.includes("{id:'apps',label:'nav_settings_apps'"),'App must no longer be under Settings > Apps');
+assert(js.includes("if(view==='box'&&subview==='app')return 'app'"),'App route must be separate from Settings');
+assert(js.includes("fallback:'CPU & Bootleistung'"),'Rename generic Performance section to CPU & Bootleistung');
+assert(html.includes('name="initial_turbo_seconds"'),'Boot-turbo control must remain editable');
+assert(html.includes('data-turbo-seconds="30"'),'30-second boot turbo preset required');
+assert(html.includes('id="performance-actual-values"'),'Display actual CPU and boot governor information');
+assert(js.includes("statusItem(t('performance_current_governor'"),'Show real governor values, not assumed modes');
+assert(js.includes("data-turbo-seconds"),'Boot preset control must update actual saved input');
+assert(css.includes('.mupi-loading-content{')&&css.includes('background:linear-gradient(155deg,#263954'),'Loading dialog has a solid framed background');
+assert(sidebar.includes('.classic-app-standalone')&&sidebar.includes('classic-settings-section:has('),'Navigation receives a differentiated hierarchy');
+console.log('Standalone app, boot performance, loading dialog and navigation UI OK');

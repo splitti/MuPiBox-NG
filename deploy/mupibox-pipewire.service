@@ -1,0 +1,26 @@
+[Unit]
+Description=MuPiBox PipeWire audio server
+After=sound.target
+Before=mupibox-wireplumber.service mupibox-audio-bus.service mupibox-ng.service
+
+[Service]
+Type=simple
+User=mupibox
+Group=mupibox
+SupplementaryGroups=audio
+RuntimeDirectory=mupibox-pipewire
+RuntimeDirectoryMode=0700
+Environment=XDG_RUNTIME_DIR=/run/mupibox-pipewire
+Environment=PIPEWIRE_RUNTIME_DIR=/run/mupibox-pipewire
+ExecStart=/usr/bin/pipewire
+Restart=on-failure
+RestartSec=2
+# Allow PipeWire's own audio data loops to request their default RT priority.
+# Keep the main thread under normal scheduling; bound runaway RT CPU time.
+LimitRTPRIO=88
+LimitRTTIME=1s:2s
+NoNewPrivileges=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

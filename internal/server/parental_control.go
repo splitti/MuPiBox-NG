@@ -1,0 +1,1220 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"math"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"mupibox/internal/core"
+	"mupibox/internal/store"
+)
+
+var errParentalPlaybackLocked = errors.New("parental control: playback is currently unavailable")
+
+type ParentalControlStatus struct {
+	TileRemainingSeconds             map[string]int64 `json:"tile_remaining_seconds,omitempty"`
+	LockedTileIDs                    []string         `json:"locked_tile_ids,omitempty"`
+	FavoriteScope                    string           `json:"favorite_scope"`
+	Photos                           photoStatus      `json:"photos"`
+	ProfileActive                    bool             `json:"profile_active,omitempty"`
+	ProfileListeningLimitMinutes     int              `json:"profile_listening_limit_minutes,omitempty"`
+	ProfileListeningSecondsToday     int64            `json:"profile_listening_seconds_today,omitempty"`
+	ProfileListeningRemainingSeconds int64            `json:"profile_listening_remaining_seconds,omitempty"`
+	ProfileGameLimitMinutes          int              `json:"profile_game_limit_minutes,omitempty"`
+	ProfileGameSecondsToday          int64            `json:"profile_game_seconds_today,omitempty"`
+	ProfileGameRemainingSeconds      int64            `json:"profile_game_remaining_seconds,omitempty"`
+	InQuietWindow                    bool             `json:"in_quiet_window,omitempty"`
+	Enabled                          bool             `json:"enabled"`
+	ScheduleEnabled                  bool             `json:"schedule_enabled"`
+	Locked                           bool             `json:"locked"`
+	Reason                           string           `json:"reason,omitempty"`
+	AllowedStart                     string           `json:"allowed_start"`
+	AllowedEnd                       string           `json:"allowed_end"`
+	NextChange                       string           `json:"next_change,omitempty"`
+	ActiveQuietWindow                string           `json:"active_quiet_window,omitempty"`
+	BlockedProviders                 []string         `json:"blocked_providers,omitempty"`
+	BlockOutputSelection             bool             `json:"block_output_selection"`
+	BlockChildOfflineChanges         bool             `json:"block_child_offline_changes"`
+	DailyLimitsEnabled               bool             `json:"daily_limits_enabled"`
+	DailyLimitMinutes                int              `json:"daily_limit_minutes"`
+	GameLimitsEnabled                bool             `json:"game_limits_enabled"`
+	GameLimitMinutes                 int              `json:"game_limit_minutes"`
+	GameExtensionMinutes             int              `json:"game_extension_minutes"`
+	GameSecondsToday                 int64            `json:"game_seconds_today"`
+	GameRemainingSeconds             int64            `json:"game_remaining_seconds_today"`
+	DailyExtensionMinutes            int              `json:"daily_extension_minutes"`
+	ListeningSecondsToday            int64            `json:"listening_seconds_today"`
+	RemainingSecondsToday            int64            `json:"remaining_seconds_today"`
+	QuietNow                         bool             `json:"quiet_now"`
+	QuietUntil                       string           `json:"quiet_until,omitempty"`
+	AllowUntil                       string           `json:"allow_until,omitempty"`
+	SleepTimerEndsAt                 string           `json:"sleep_timer_ends_at,omitempty"`
+	SleepReleaseAt                   string           `json:"sleep_release_at,omitempty"`
+	SleepTimerRemaining              int64            `json:"sleep_timer_remaining_seconds"`
+	FadeOutSeconds                   int              `json:"fade_out_seconds"`
+}
+
+type ParentalHistoryDay struct {
+	Date                 string `json:"date"`
+	ListeningSeconds     int64  `json:"listening_seconds"`
+	LimitMinutes         int    `json:"limit_minutes"`
+	ExtensionMinutes     int    `json:"extension_minutes"`
+	GameSeconds          int64  `json:"game_seconds"`
+	GameLimitMinutes     int    `json:"game_limit_minutes"`
+	GameExtensionMinutes int    `json:"game_extension_minutes"`
+}
+
+type ParentalParentStatus struct {
+	ProfileName string `json:"profile_name,omitempty"`
+	ParentalControlStatus
+	SleepRelease store.SleepReleaseSettings  `json:"sleep_release"`
+	QuietWindows []store.ParentalQuietWindow `json:"quiet_windows,omitempty"`
+	DailyLimits  map[string]int              `json:"daily_limits_minutes,omitempty"`
+	History      []ParentalHistoryDay        `json:"history"`
+}
+
+var parentalWeekdayKeys = []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}
+
+func parentalWeekdayKey(value time.Time) string {
+	return parentalWeekdayKeys[int(value.Weekday())]
+}
+
+func parentalDayKey(value time.Time) string {
+	return value.Format("2006-01-02")
+}
+
+func parentalClockMinutes(value string) (int, bool) {
+	var hour, minute int
+	if _, err := fmt.Sscanf(strings.TrimSpace(value), "%d:%d", &hour, &minute); err != nil {
+		return 0, false
+	}
+	if hour < 0 || hour > 23 || minute < 0 || minute > 59 {
+		return 0, false
+	}
+	return hour*60 + minute, true
+}
+
+func parentalScheduleStatus(settings store.ParentalControlSettings, now time.Time) ParentalControlStatus {
+	status := ParentalControlStatus{
+		Enabled:                  settings.Enabled,
+		ScheduleEnabled:          settings.ScheduleEnabled,
+		AllowedStart:             settings.AllowedStart,
+		AllowedEnd:               settings.AllowedEnd,
+		BlockedProviders:         append([]string(nil), settings.BlockedProviders...),
+		BlockOutputSelection:     settings.BlockOutputSelection,
+		BlockChildOfflineChanges: settings.BlockChildOfflineChanges,
+		DailyLimitsEnabled:       settings.DailyLimitsEnabled,
+		FadeOutSeconds:           settings.FadeOutSeconds,
+	}
+	if !settings.Enabled || !settings.ScheduleEnabled {
+		return status
+	}
+
+	start, okStart := parentalClockMinutes(settings.AllowedStart)
+	end, okEnd := parentalClockMinutes(settings.AllowedEnd)
+	if !okStart || !okEnd || start == end {
+		return status
+	}
+	nowMinute := now.Hour()*60 + now.Minute()
+	allowed := false
+	if start < end {
+		allowed = nowMinute >= start && nowMinute < end
+	} else {
+		allowed = nowMinute >= start || nowMinute < end
+	}
+	status.Locked = !allowed
+	if status.Locked {
+		status.Reason = "outside_allowed_hours"
+	}
+
+	location := now.Location()
+	atMinute := func(day time.Time, minute int) time.Time {
+		return time.Date(day.Year(), day.Month(), day.Day(), minute/60, minute%60, 0, 0, location)
+	}
+	var next time.Time
+	if start < end {
+		switch {
+		case allowed:
+			next = atMinute(now, end)
+		case nowMinute < start:
+			next = atMinute(now, start)
+		default:
+			next = atMinute(now.AddDate(0, 0, 1), start)
+		}
+	} else {
+		switch {
+		case allowed && nowMinute >= start:
+			next = atMinute(now.AddDate(0, 0, 1), end)
+		case allowed:
+			next = atMinute(now, end)
+		default:
+			next = atMinute(now, start)
+		}
+	}
+	status.NextChange = next.Format(time.RFC3339)
+	return status
+}
+
+func parentalTimeAfter(raw string, now time.Time) (time.Time, bool) {
+	value, err := time.Parse(time.RFC3339, strings.TrimSpace(raw))
+	if err != nil {
+		return time.Time{}, false
+	}
+	return value, value.After(now)
+}
+
+func parentalDaySelected(days []string, key string) bool {
+	for _, day := range days {
+		if day == key {
+			return true
+		}
+	}
+	return false
+}
+
+func parentalQuietWindowAt(settings store.ParentalControlSettings, now time.Time) string {
+	minute := now.Hour()*60 + now.Minute()
+	today := parentalWeekdayKey(now)
+	yesterday := parentalWeekdayKey(now.AddDate(0, 0, -1))
+	for _, window := range settings.QuietWindows {
+		if !window.Enabled {
+			continue
+		}
+		start, okStart := parentalClockMinutes(window.Start)
+		end, okEnd := parentalClockMinutes(window.End)
+		if !okStart || !okEnd || start == end {
+			continue
+		}
+		active := false
+		if start < end {
+			active = parentalDaySelected(window.Weekdays, today) && minute >= start && minute < end
+		} else {
+			active = (parentalDaySelected(window.Weekdays, today) && minute >= start) ||
+				(parentalDaySelected(window.Weekdays, yesterday) && minute < end)
+		}
+		if active {
+			return window.Name
+		}
+	}
+	return ""
+}
+
+// Resolve a local clock once per timer start. Prefer the later repeated
+// DST minute, and the first valid minute after a skipped clock time.
+func parentalSleepReleaseAt(settings store.SleepReleaseSettings, ends time.Time) time.Time {
+	if settings.Validate() != nil {
+		return time.Time{}
+	}
+	if settings.Mode == "duration" {
+		return ends.Add(time.Duration(settings.Hours) * time.Hour)
+	}
+	if settings.Mode != "clock" && settings.Mode != "weekday" {
+		return time.Time{}
+	}
+	for offset := 0; offset < 3; offset++ {
+		day := ends.AddDate(0, 0, offset)
+		clock := settings.Clock
+		if settings.Mode == "weekday" {
+			clock = settings.Weekdays[parentalWeekdayKey(day)]
+		}
+		target, ok := parentalClockMinutes(clock)
+		if !ok {
+			return time.Time{}
+		}
+		noon := time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, day.Location())
+		var exact, following time.Time
+		for cursor := noon.Add(-16 * time.Hour); !cursor.After(noon.Add(16 * time.Hour)); cursor = cursor.Add(time.Minute) {
+			if parentalDayKey(cursor) != parentalDayKey(day) {
+				continue
+			}
+			minute := cursor.Hour()*60 + cursor.Minute()
+			if minute == target {
+				exact = cursor
+			} else if minute > target && following.IsZero() {
+				following = cursor
+			}
+		}
+		candidate := exact
+		if candidate.IsZero() {
+			candidate = following
+		}
+		if candidate.After(ends) {
+			return candidate
+		}
+	}
+	return time.Time{}
+}
+
+func parentalSleepLocked(runtime store.ParentalRuntimeState, now time.Time) bool {
+	ends, err := time.Parse(time.RFC3339, runtime.SleepTimerEndsAt)
+	if err != nil || ends.After(now) {
+		return false
+	}
+	release, err := time.Parse(time.RFC3339, runtime.SleepReleaseAt)
+	return err != nil || !release.After(ends) || release.After(now)
+}
+
+func parentalBaseLockReason(settings store.ParentalControlSettings, runtime store.ParentalRuntimeState, now time.Time) (string, string) {
+	reason, name := parentalGlobalLockReason(settings, runtime, now)
+	if reason != "" || !settings.Enabled {
+		return reason, name
+	}
+	if _, ok := parentalTimeAfter(runtime.AllowUntil, now); ok {
+		return "", ""
+	}
+	if runtime.ActiveProfile != "" {
+		if _, ok := runtime.CurrentProfile(); !ok {
+			return "daily_limit", ""
+		}
+	}
+	limit, used, ext := profileListeningLimit(runtime, now)
+	if limit > 0 && used >= int64(limit+ext)*60 {
+		return "daily_limit", ""
+	}
+	return "", ""
+}
+func parentalGlobalLockReason(settings store.ParentalControlSettings, runtime store.ParentalRuntimeState, now time.Time) (string, string) {
+	if !settings.Enabled {
+		return "", ""
+	}
+	if runtime.QuietNow {
+		if runtime.QuietUntil == "" {
+			return "quiet_now", ""
+		}
+		if until, ok := parentalTimeAfter(runtime.QuietUntil, now); ok && until.After(now) {
+			return "quiet_now", ""
+		}
+	}
+	if parentalSleepLocked(runtime, now) {
+		return "sleep_timer", ""
+	}
+
+	allowOverride := false
+	if _, ok := parentalTimeAfter(runtime.AllowUntil, now); ok {
+		allowOverride = true
+	}
+	if allowOverride {
+		return "", ""
+	}
+
+	if settings.ScheduleEnabled {
+		if scheduled := parentalScheduleStatus(settings, now); scheduled.Locked {
+			return "outside_allowed_hours", ""
+		}
+	}
+	if name := effectiveParentalQuietWindow(settings, runtime, now); name != "" {
+		return "quiet_window", name
+	}
+	if settings.DailyLimitsEnabled {
+		day := parentalDayKey(now)
+		limitMinutes := settings.DailyLimitsMinutes[parentalWeekdayKey(now)]
+		if limitMinutes > 0 {
+			limitSeconds := int64((limitMinutes + runtime.DailyExtensionMinutes[day]) * 60)
+			if runtime.ListeningSeconds[day] >= limitSeconds {
+				return "daily_limit", ""
+			}
+		}
+	}
+	return "", ""
+}
+
+func parentalRuntimeClone(value store.ParentalRuntimeState) store.ParentalRuntimeState {
+	out := value
+	out.Tiles = store.CloneTileBudgets(value.Tiles)
+	out.Photos = value.Photos.Clone()
+	out.Profiles = map[string]store.ParentalProfile{}
+	for id, p := range value.Profiles {
+		out.Profiles[id] = store.CloneParentalProfile(p)
+	}
+	out.DailyExtensionMinutes = map[string]int{}
+	for key, minutes := range value.DailyExtensionMinutes {
+		out.DailyExtensionMinutes[key] = minutes
+	}
+	out.GameSeconds = map[string]int64{}
+	for key, seconds := range value.GameSeconds {
+		out.GameSeconds[key] = seconds
+	}
+	out.GameExtensionMinutes = map[string]int{}
+	for key, minutes := range value.GameExtensionMinutes {
+		out.GameExtensionMinutes[key] = minutes
+	}
+	out.ListeningSeconds = map[string]int64{}
+	for key, seconds := range value.ListeningSeconds {
+		out.ListeningSeconds[key] = seconds
+	}
+	return out
+}
+
+func (a *API) loadParentalRuntimeLocked() store.ParentalRuntimeState {
+	if a.parentalRuntimeLoaded {
+		return a.parentalRuntime
+	}
+	value := store.NormalizeParentalRuntime(store.ParentalRuntimeState{})
+	if a.Store != nil {
+		if loaded, err := a.Store.LoadParentalRuntime(); err == nil {
+			value = loaded
+		}
+	}
+	a.parentalRuntime = value
+	a.parentalRuntimeLoaded = true
+	return value
+}
+
+func (a *API) parentalRuntimeSnapshot() store.ParentalRuntimeState {
+	if a == nil {
+		return store.NormalizeParentalRuntime(store.ParentalRuntimeState{})
+	}
+	a.parentalRuntimeMu.Lock()
+	defer a.parentalRuntimeMu.Unlock()
+	snapshot := parentalRuntimeClone(a.loadParentalRuntimeLocked())
+	// Card awards are immutable journal entries, not writes into the
+	// periodically flushed parental.runtime JSON. Enrich only this clone;
+	// mutating the cached runtime would double-credit on subsequent reads.
+	if a.Store != nil {
+		if daily, err := a.Store.RFIDRewardDailyTotals(); err == nil {
+			for day, minutes := range daily {
+				snapshot.DailyExtensionMinutes[day] += minutes
+			}
+		} else {
+			// Fail closed: without a readable ledger, reward minutes are
+			// unavailable, never fabricated from an in-memory scan.
+			log.Printf("parental control: RFID reward ledger unavailable: %v", err)
+		}
+	}
+	return snapshot
+}
+
+func (a *API) mutateParentalRuntime(persist bool, fn func(*store.ParentalRuntimeState)) store.ParentalRuntimeState {
+	if a == nil {
+		return store.NormalizeParentalRuntime(store.ParentalRuntimeState{})
+	}
+	a.parentalRuntimeMu.Lock()
+	defer a.parentalRuntimeMu.Unlock()
+	value := a.loadParentalRuntimeLocked()
+	fn(&value)
+	value = store.NormalizeParentalRuntime(value)
+	a.parentalRuntime = value
+	if persist && a.Store != nil {
+		_ = a.Store.SaveParentalRuntime(value)
+	}
+	return parentalRuntimeClone(value)
+}
+
+func (a *API) flushParentalRuntime() {
+	if a == nil || a.Store == nil {
+		return
+	}
+	a.parentalRuntimeMu.Lock()
+	defer a.parentalRuntimeMu.Unlock()
+	if !a.parentalRuntimeLoaded {
+		return
+	}
+	_ = a.Store.SaveParentalRuntime(a.parentalRuntime)
+}
+
+func (a *API) parentalSettings() store.ParentalControlSettings {
+	if a == nil || a.Store == nil {
+		return store.ParentalControlSettings{}
+	}
+	settings, ok, err := a.Store.LoadBoxSettings()
+	if err != nil || !ok {
+		return store.ParentalControlSettings{}
+	}
+	return settings.ParentalControl
+}
+
+func parentalNextTransition(settings store.ParentalControlSettings, runtime store.ParentalRuntimeState, now time.Time, currentLocked bool) time.Time {
+	var candidates []time.Time
+	for _, raw := range []string{runtime.QuietUntil, runtime.AllowUntil, runtime.SleepTimerEndsAt, runtime.SleepReleaseAt} {
+		if value, ok := parentalTimeAfter(raw, now); ok {
+			candidates = append(candidates, value)
+		}
+	}
+	cursor := now.Truncate(time.Minute).Add(time.Minute)
+	end := now.Add(8 * 24 * time.Hour)
+	for !cursor.After(end) {
+		reason, _ := parentalBaseLockReason(settings, runtime, cursor)
+		if (reason != "") != currentLocked {
+			candidates = append(candidates, cursor)
+			break
+		}
+		cursor = cursor.Add(time.Minute)
+	}
+	if len(candidates) == 0 {
+		return time.Time{}
+	}
+	sort.Slice(candidates, func(i, j int) bool { return candidates[i].Before(candidates[j]) })
+	return candidates[0]
+}
+
+func parentalPolicyStatus(settings store.ParentalControlSettings, runtime store.ParentalRuntimeState, now time.Time) ParentalControlStatus {
+	status := ParentalControlStatus{
+		Enabled:                  settings.Enabled,
+		ScheduleEnabled:          settings.ScheduleEnabled,
+		AllowedStart:             settings.AllowedStart,
+		AllowedEnd:               settings.AllowedEnd,
+		BlockedProviders:         append([]string(nil), settings.BlockedProviders...),
+		BlockOutputSelection:     settings.BlockOutputSelection,
+		BlockChildOfflineChanges: settings.BlockChildOfflineChanges,
+		DailyLimitsEnabled:       settings.DailyLimitsEnabled,
+		FadeOutSeconds:           settings.FadeOutSeconds,
+	}
+	day := parentalDayKey(now)
+	status.GameLimitsEnabled = settings.GameLimitsEnabled
+	status.GameLimitMinutes = settings.GameLimitsMinutes[parentalWeekdayKey(now)]
+	status.GameExtensionMinutes = runtime.GameExtensionMinutes[day]
+	status.GameSecondsToday = runtime.GameSeconds[day]
+	if settings.Enabled && status.GameLimitsEnabled && status.GameLimitMinutes > 0 {
+		status.GameRemainingSeconds = max(0, int64(status.GameLimitMinutes+status.GameExtensionMinutes)*60-status.GameSecondsToday)
+	}
+	status.DailyLimitMinutes = settings.DailyLimitsMinutes[parentalWeekdayKey(now)]
+	status.DailyExtensionMinutes = runtime.DailyExtensionMinutes[day]
+	status.ListeningSecondsToday = runtime.ListeningSeconds[day]
+	if status.DailyLimitMinutes > 0 {
+		total := int64((status.DailyLimitMinutes + status.DailyExtensionMinutes) * 60)
+		status.RemainingSecondsToday = max(0, total-status.ListeningSecondsToday)
+	}
+	if runtime.QuietNow {
+		if runtime.QuietUntil == "" {
+			status.QuietNow = true
+		} else if _, ok := parentalTimeAfter(runtime.QuietUntil, now); ok {
+			status.QuietNow = true
+			status.QuietUntil = runtime.QuietUntil
+		}
+	}
+	if _, ok := parentalTimeAfter(runtime.AllowUntil, now); ok {
+		status.AllowUntil = runtime.AllowUntil
+	}
+	if release, ok := parentalTimeAfter(runtime.SleepReleaseAt, now); ok && runtime.SleepTimerEndsAt != "" {
+		status.SleepReleaseAt = release.Format(time.RFC3339)
+	}
+	if sleepAt, err := time.Parse(time.RFC3339, runtime.SleepTimerEndsAt); err == nil {
+		if sleepAt.After(now) {
+			status.SleepTimerEndsAt = runtime.SleepTimerEndsAt
+			status.SleepTimerRemaining = int64(math.Ceil(sleepAt.Sub(now).Seconds()))
+		} else if parentalSleepLocked(runtime, now) {
+			status.SleepTimerEndsAt = runtime.SleepTimerEndsAt
+		}
+	}
+	applyProfileStatus(&status, settings, runtime, now)
+	status.Photos = photoPolicy(settings, runtime, now)
+	status.FavoriteScope = favoriteScope(runtime.ActiveProfile)
+	if settings.Enabled {
+		status.TileRemainingSeconds = effectiveTileRemaining(runtime, now)
+		for id, left := range status.TileRemainingSeconds {
+			if left == 0 {
+				status.LockedTileIDs = append(status.LockedTileIDs, id)
+			}
+		}
+		sort.Strings(status.LockedTileIDs)
+	}
+
+	status.InQuietWindow = settings.Enabled && effectiveParentalQuietWindow(settings, runtime, now) != ""
+	status.Reason, status.ActiveQuietWindow = parentalBaseLockReason(settings, runtime, now)
+	status.Locked = status.Reason != ""
+	if settings.Enabled {
+		if next := parentalNextTransition(settings, runtime, now, status.Locked); !next.IsZero() {
+			status.NextChange = next.Format(time.RFC3339)
+		}
+	}
+	return status
+}
+
+func (a *API) parentalStatusAt(now time.Time) ParentalControlStatus {
+	return parentalPolicyStatus(a.parentalSettings(), a.parentalRuntimeSnapshot(), now)
+}
+
+func (a *API) parentalParentStatusAt(now time.Time) ParentalParentStatus {
+	settings := a.parentalSettings()
+	runtime := a.parentalRuntimeSnapshot()
+	status := parentalPolicyStatus(settings, runtime, now)
+	profile, profileActive := runtime.CurrentProfile()
+	history := make([]ParentalHistoryDay, 0, 7)
+	for offset := 6; offset >= 0; offset-- {
+		dayTime := now.AddDate(0, 0, -offset)
+		day := parentalDayKey(dayTime)
+		if profileActive {
+			history = append(history, ParentalHistoryDay{Date: day, ListeningSeconds: profile.ListeningSeconds[day], LimitMinutes: profile.ListeningLimits[parentalWeekdayKey(dayTime)], ExtensionMinutes: profile.ListeningExtensions[day], GameSeconds: profile.GameSeconds[day], GameLimitMinutes: profile.GameLimits[parentalWeekdayKey(dayTime)], GameExtensionMinutes: profile.GameExtensions[day]})
+			continue
+		}
+		history = append(history, ParentalHistoryDay{
+			Date:                 day,
+			ListeningSeconds:     runtime.ListeningSeconds[day],
+			LimitMinutes:         settings.DailyLimitsMinutes[parentalWeekdayKey(dayTime)],
+			ExtensionMinutes:     runtime.DailyExtensionMinutes[day],
+			GameSeconds:          runtime.GameSeconds[day],
+			GameLimitMinutes:     settings.GameLimitsMinutes[parentalWeekdayKey(dayTime)],
+			GameExtensionMinutes: runtime.GameExtensionMinutes[day],
+		})
+	}
+	return ParentalParentStatus{
+		ParentalControlStatus: status,
+		ProfileName:           profile.Name,
+		SleepRelease:          settings.SleepRelease,
+		QuietWindows:          append([]store.ParentalQuietWindow(nil), settings.QuietWindows...),
+		DailyLimits:           settings.DailyLimitsMinutes,
+		History:               history,
+	}
+}
+
+func parentalProviderBlocked(settings store.ParentalControlSettings, provider string) bool {
+	if !settings.Enabled {
+		return false
+	}
+	provider = strings.TrimSpace(provider)
+	for _, blocked := range settings.BlockedProviders {
+		if blocked == provider {
+			return true
+		}
+	}
+	return false
+}
+
+// parentalFilterItems drops items whose own provider is blocked. Rows such as
+// Resume can mix several providers, so row-level blocking is not enough. It
+// filters in place and is shared by Home() and the collection endpoint.
+func parentalFilterItems(settings store.ParentalControlSettings, items []HomeItem) []HomeItem {
+	if !settings.Enabled || len(settings.BlockedProviders) == 0 || len(items) == 0 {
+		return items
+	}
+	filtered := items[:0]
+	for _, item := range items {
+		if !parentalProviderBlocked(settings, item.Provider) {
+			filtered = append(filtered, item)
+		}
+	}
+	return filtered
+}
+
+func (a *API) parentalOfflineChangesBlocked() bool {
+	settings := a.parentalSettings()
+	return settings.Enabled && settings.BlockChildOfflineChanges
+}
+
+func (a *API) parentalPlaybackAllowed(provider string) error {
+	settings := a.parentalSettings()
+	if !settings.Enabled {
+		return nil
+	}
+	if provider == "games" {
+		return a.parentalGameAllowed("")
+	}
+	if a.parentalStatusAt(time.Now()).Locked {
+		return errParentalPlaybackLocked
+	}
+	if provider != "" && parentalProviderBlocked(settings, provider) {
+		return fmt.Errorf("parental control: provider %s is blocked", provider)
+	}
+	return nil
+}
+
+func parentalProviderForTarget(target PlaybackTarget) string {
+	if target.Resume != nil {
+		switch target.Resume.Provider {
+		case "local", "nas":
+			return "local-library"
+		default:
+			return target.Resume.Provider
+		}
+	}
+	if target.Provider != "" {
+		switch target.Provider {
+		case "local", "nas", "local-library", "nas-library":
+			return "local-library"
+		case "collection":
+			return ""
+		default:
+			return target.Provider
+		}
+	}
+	switch {
+	case strings.HasPrefix(target.Type, "spotify-"):
+		return "spotify"
+	case strings.HasPrefix(target.Type, "ard-sounds-"):
+		return "ard-sounds"
+	case strings.HasPrefix(target.Type, "podcast-"):
+		return "podcast"
+	case strings.HasPrefix(target.Type, "audible-"):
+		return "audible"
+	case target.Type == "radio-station":
+		return "radio"
+	case target.Type == "local-folder" || target.Type == "local-track" || target.Type == "local-playlist":
+		return "local-library"
+	default:
+		return ""
+	}
+}
+
+func parentalProviderForCommand(cmd core.Command) string {
+	switch cmd.Action {
+	case "folder", "play", "resume":
+		return "local-library"
+	case "radio":
+		return "radio"
+	case "podcast":
+		return "podcast"
+	case "audible":
+		return "audible"
+	case "jellyfin":
+		return "jellyfin"
+	case "tidal":
+		return "tidal"
+	default:
+		return ""
+	}
+}
+
+func (a *API) parentalCommandAllowed(cmd core.Command) error {
+	settings := a.parentalSettings()
+	if !settings.Enabled {
+		return nil
+	}
+	if provider := parentalProviderForCommand(cmd); provider != "" && parentalProviderBlocked(settings, provider) {
+		return fmt.Errorf("parental control: provider %s is blocked", provider)
+	}
+	switch cmd.Action {
+	case "folder", "single", "resume":
+		if cmd.FolderID != "" {
+			if err := a.checkTargetTiles(PlaybackTarget{Type: "local-folder", ID: cmd.FolderID}); err != nil {
+				return err
+			}
+		} else if err := a.checkCurrentTiles(); err != nil {
+			return err
+		}
+	case "radio":
+		if err := a.checkTileKeys(a.mediaTileKeys("radio", "", cmd.TrackID), time.Now()); err != nil {
+			return err
+		}
+	case "play", "next", "previous":
+		if err := a.checkCurrentTiles(); err != nil {
+			return err
+		}
+	case "toggle":
+		if !a.parentalPlaybackActive() {
+			if err := a.checkCurrentTiles(); err != nil {
+				return err
+			}
+		}
+	}
+
+	if !a.parentalStatusAt(time.Now()).Locked {
+		return nil
+	}
+	if cmd.Action == "pause" || cmd.Action == "volume" || cmd.Action == "volume_delta" || cmd.Action == "seek" {
+		return nil
+	}
+	if cmd.Action == "toggle" {
+		if a.spotifyActive() {
+			if a.Spotify.Status().Playing() {
+				return nil
+			}
+		} else if a.Player != nil && a.Player.Status().State == "playing" {
+			return nil
+		}
+	}
+	if localPlaybackActions[cmd.Action] || cmd.Action == "toggle" {
+		return errParentalPlaybackLocked
+	}
+	return nil
+}
+
+func parentalProviderForPath(path string) string {
+	switch {
+	case strings.HasPrefix(path, "/api/spotify/"):
+		return "spotify"
+	case strings.HasPrefix(path, "/api/audible/"):
+		return "audible"
+	case strings.HasPrefix(path, "/api/podcast/"), strings.HasPrefix(path, "/api/apple-podcasts/"):
+		return "podcast"
+	case strings.HasPrefix(path, "/api/ard-sounds/"):
+		return "ard-sounds"
+	case strings.HasPrefix(path, "/api/radio/"):
+		return "radio"
+	case strings.HasPrefix(path, "/api/external/music-assistant/"):
+		return "music-assistant"
+	case strings.HasPrefix(path, "/api/external/jellyfin/"):
+		return "jellyfin"
+	case path == "/api/piano/prepare", path == "/api/piano/note":
+		return "piano"
+	case path == "/api/games/prepare", path == "/api/games/note":
+		return "games"
+	case strings.HasPrefix(path, "/api/coloring-book/"):
+		return "coloring-book"
+	case strings.HasPrefix(path, "/api/gallery/"):
+		return "gallery"
+	default:
+		return ""
+	}
+}
+
+func parentalPathStartsPlayback(path string) bool {
+	if path == "/api/spotify/command" || path == "/api/audible/play" || path == "/api/podcast/play" || path == "/api/ard-sounds/play" || path == "/api/piano/note" || path == "/api/games/note" {
+		return true
+	}
+	return strings.HasPrefix(path, "/api/external/") && strings.HasSuffix(path, "/play")
+}
+
+func parentalPathChangesOffline(path string) bool {
+	return path == "/api/podcast/offline/download" ||
+		path == "/api/podcast/offline/delete" ||
+		path == "/api/ard-sounds/offline/download" ||
+		path == "/api/ard-sounds/offline/delete"
+}
+
+func (a *API) parentalRequestAllowed(w http.ResponseWriter, r *http.Request) bool {
+	if a == nil || strings.HasPrefix(r.URL.Path, "/api/admin/") {
+		return true
+	}
+	settings := a.parentalSettings()
+	if !settings.Enabled {
+		return true
+	}
+	if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/gallery/") && !a.adminAuthenticated(r) && !photoPolicy(settings, a.parentalRuntimeSnapshot(), time.Now()).Allowed {
+		problem(w, http.StatusForbidden, errors.New("parental control: gallery locked"))
+		return false
+	}
+	if settings.BlockOutputSelection && r.Method == http.MethodPost && r.URL.Path == "/api/output-targets/select" {
+		problem(w, http.StatusForbidden, errors.New("parental control: output selection is blocked"))
+		return false
+	}
+	if settings.BlockChildOfflineChanges && r.Method == http.MethodPost && parentalPathChangesOffline(r.URL.Path) {
+		problem(w, http.StatusForbidden, errors.New("parental control: offline changes are blocked"))
+		return false
+	}
+	if r.Method == http.MethodPost {
+		if provider := parentalProviderForPath(r.URL.Path); provider != "" && parentalProviderBlocked(settings, provider) {
+			problem(w, http.StatusForbidden, fmt.Errorf("parental control: provider %s is blocked", provider))
+			return false
+		}
+		if parentalPathStartsPlayback(r.URL.Path) && parentalProviderForPath(r.URL.Path) == "games" && settings.GameLimitsEnabled {
+			if err := a.parentalGameAllowed(""); err != nil {
+				problem(w, http.StatusForbidden, err)
+				return false
+			}
+		} else if parentalPathStartsPlayback(r.URL.Path) && a.parentalStatusAt(time.Now()).Locked {
+			problem(w, http.StatusForbidden, errParentalPlaybackLocked)
+			return false
+		}
+	}
+	return true
+}
+
+func (a *API) currentLocalProvider() string {
+	if a == nil || a.Player == nil {
+		return "local-library"
+	}
+	status := a.Player.Status()
+	if status.Index < 0 || status.Index >= len(status.Queue) {
+		return "local-library"
+	}
+	switch provider := strings.TrimSpace(status.Queue[status.Index].Provider); provider {
+	case "", "local":
+		return "local-library"
+	case "radio", "podcast", "audible", "ard-sounds", "jellyfin":
+		return provider
+	default:
+		return "local-library"
+	}
+}
+
+func (a *API) parentalPlaybackActive() bool {
+	if a == nil {
+		return false
+	}
+	if a.Spotify != nil && a.Spotify.Status().Playing() {
+		return true
+	}
+	if a.Player != nil && a.Player.Status().State == "playing" {
+		return true
+	}
+	state, _, active := a.sendspinPlaybackSnapshot()
+	return active && (state == "playing" || state == "buffering")
+}
+
+func (a *API) enforceParentalControl(ctx context.Context) {
+	settings := a.parentalSettings()
+	if !settings.Enabled {
+		return
+	}
+	locked := a.parentalStatusAt(time.Now()).Locked
+	if a.Spotify != nil && a.Spotify.Status().Playing() && (locked || parentalProviderBlocked(settings, "spotify")) {
+		pauseCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		_ = a.Spotify.Client().Pause(pauseCtx)
+		cancel()
+	}
+	if a.Player != nil && a.Player.Status().State == "playing" {
+		provider := a.currentLocalProvider()
+		if locked || parentalProviderBlocked(settings, provider) {
+			_ = a.Player.Execute(core.Command{Action: "pause"})
+		}
+	}
+	if state, _, active := a.sendspinPlaybackSnapshot(); active && (state == "playing" || state == "buffering") && (locked || parentalProviderBlocked(settings, "music-assistant")) {
+		pauseCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		_ = a.controlLocalMusicAssistant(pauseCtx, "pause")
+		cancel()
+	}
+}
+
+func (a *API) parentalSetFadeVolume(ctx context.Context, volume int) {
+	volume = a.clampBoxVolume(volume)
+	if a.Player != nil {
+		_ = a.Player.Execute(core.Command{Action: "volume", Value: float64(volume)})
+	}
+	if a.Spotify != nil && a.Spotify.Status().Playing() {
+		volumeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		_ = a.Spotify.Client().SetVolume(volumeCtx, volume)
+		cancel()
+	}
+}
+
+func parentalSecondsUntilLock(status ParentalControlStatus, settings store.ParentalControlSettings, runtime store.ParentalRuntimeState, now time.Time) int64 {
+	if status.Locked {
+		return 0
+	}
+	var candidates []int64
+	if status.DailyLimitsEnabled && status.DailyLimitMinutes > 0 {
+		candidates = append(candidates, status.RemainingSecondsToday)
+	}
+	if status.NextChange != "" {
+		if next, err := time.Parse(time.RFC3339, status.NextChange); err == nil && next.After(now) {
+			if reason, _ := parentalBaseLockReason(settings, runtime, next.Add(time.Second)); reason != "" {
+				candidates = append(candidates, int64(math.Ceil(next.Sub(now).Seconds())))
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		return -1
+	}
+	result := candidates[0]
+	for _, candidate := range candidates[1:] {
+		if candidate < result {
+			result = candidate
+		}
+	}
+	return max(0, result)
+}
+
+func (a *API) normalizeParentalRuntimeNow(now time.Time) bool {
+	changed := false
+	a.mutateParentalRuntime(false, func(runtime *store.ParentalRuntimeState) {
+		if runtime.QuietNow && runtime.QuietUntil != "" {
+			if until, err := time.Parse(time.RFC3339, runtime.QuietUntil); err == nil && !until.After(now) {
+				runtime.QuietNow = false
+				runtime.QuietUntil = ""
+				changed = true
+			}
+		}
+		if runtime.AllowUntil != "" {
+			if until, err := time.Parse(time.RFC3339, runtime.AllowUntil); err == nil && !until.After(now) {
+				runtime.AllowUntil = ""
+				changed = true
+			}
+		}
+		if runtime.SleepTimerEndsAt != "" {
+			if ends, err := time.Parse(time.RFC3339, runtime.SleepTimerEndsAt); err == nil && !ends.After(now) {
+				release, err := time.Parse(time.RFC3339, runtime.SleepReleaseAt)
+				if err != nil || !release.After(ends) {
+					runtime.SleepTimerEndsAt = ""
+					runtime.SleepReleaseAt = ""
+					runtime.QuietNow = true
+					runtime.QuietUntil = ""
+					changed = true
+				} else if !release.After(now) {
+					// Never lift an independent quiet lock.
+					runtime.SleepTimerEndsAt = ""
+					runtime.SleepReleaseAt = ""
+					changed = true
+				}
+			}
+		}
+		keepFrom := parentalDayKey(now.AddDate(0, 0, -8))
+		trimmed := store.TrimParentalRuntime(*runtime, keepFrom)
+		if len(trimmed.ListeningSeconds) != len(runtime.ListeningSeconds) || len(trimmed.DailyExtensionMinutes) != len(runtime.DailyExtensionMinutes) || len(trimmed.GameSeconds) != len(runtime.GameSeconds) || len(trimmed.GameExtensionMinutes) != len(runtime.GameExtensionMinutes) {
+			*runtime = trimmed
+			changed = true
+		}
+	})
+	if changed {
+		a.flushParentalRuntime()
+	}
+	return changed
+}
+
+// StartParentalControlMonitor owns the listening counter and makes every
+// wall-clock rule authoritative even when no UI is currently polling the box.
+func (a *API) StartParentalControlMonitor(ctx context.Context) {
+	if a == nil || a.Store == nil {
+		return
+	}
+	go func() {
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		lastTick := time.Now()
+		lastPersist := lastTick
+		fadeActive := false
+		fadeOriginalVolume := 0
+
+		tick := func(now time.Time) {
+			settings := a.parentalSettings()
+			a.normalizeParentalRuntimeNow(now)
+			elapsed := now.Sub(lastTick)
+			lastTick = now
+			if elapsed < 0 || elapsed > 10*time.Second {
+				elapsed = 2 * time.Second
+			}
+			if settings.Enabled {
+				audio := a.parentalPlaybackActive()
+				seconds := int64(math.Max(1, math.Round(elapsed.Seconds())))
+				a.recordCombinedListening(now, seconds, audio)
+				if audio {
+					a.recordSmartListening(now, seconds)
+					a.accountAndEnforceTiles(ctx, now, seconds)
+				}
+			}
+			if now.Sub(lastPersist) >= 30*time.Second {
+				a.flushParentalRuntime()
+				a.flushSmartListening(now)
+				lastPersist = now
+			}
+
+			runtime := a.parentalRuntimeSnapshot()
+			status := parentalPolicyStatus(settings, runtime, now)
+			active := a.parentalPlaybackActive()
+
+			if status.Locked {
+				a.enforceParentalControl(ctx)
+				if fadeActive {
+					a.parentalSetFadeVolume(ctx, fadeOriginalVolume)
+					fadeActive = false
+				}
+				return
+			}
+			if !active || settings.FadeOutSeconds <= 0 {
+				if fadeActive {
+					a.parentalSetFadeVolume(ctx, fadeOriginalVolume)
+					fadeActive = false
+				}
+				return
+			}
+			remaining := parentalSecondsUntilLock(status, settings, runtime, now)
+			fadeSeconds := int64(settings.FadeOutSeconds)
+			if remaining < 0 || remaining > fadeSeconds {
+				if fadeActive {
+					a.parentalSetFadeVolume(ctx, fadeOriginalVolume)
+					fadeActive = false
+				}
+				return
+			}
+			if !fadeActive {
+				if a.Player != nil {
+					fadeOriginalVolume = a.Player.Status().Volume
+				} else if a.Spotify != nil {
+					fadeOriginalVolume = a.Spotify.Status().Volume
+				}
+				fadeActive = true
+			}
+			target := int(math.Round(float64(fadeOriginalVolume) * float64(remaining) / float64(max(int64(1), fadeSeconds))))
+			a.parentalSetFadeVolume(ctx, target)
+		}
+
+		a.enforceParentalControl(ctx)
+		for {
+			select {
+			case <-ctx.Done():
+				a.flushParentalRuntime()
+				a.flushSmartListening(time.Now())
+				return
+			case now := <-ticker.C:
+				tick(now)
+			}
+		}
+	}()
+}
+
+func (a *API) parentActionAuthorized(r *http.Request) bool {
+	if a == nil || r == nil {
+		return false
+	}
+	if a.appBearerHasScope(r, "parent") {
+		return true
+	}
+	_, protected, err := a.adminPasswordHash()
+	return err == nil && protected && a.adminAuthenticated(r)
+}
+
+func (a *API) registerParentalControlRoutes(mux *http.ServeMux) {
+	a.registerParentalGameActivityRoutes(mux)
+	a.registerParentProfileRoutes(mux)
+	a.registerPhotoBudgetRoutes(mux)
+	a.registerTileRoutes(mux)
+	mux.HandleFunc("GET /api/parental-control", func(w http.ResponseWriter, r *http.Request) {
+		jsonResponse(w, http.StatusOK, a.parentalStatusAt(time.Now()))
+	})
+	mux.HandleFunc("GET /api/parental-control/parent", func(w http.ResponseWriter, r *http.Request) {
+		if !a.parentActionAuthorized(r) {
+			problem(w, http.StatusForbidden, errors.New("parent scope required"))
+			return
+		}
+		jsonResponse(w, http.StatusOK, a.parentalParentStatusAt(time.Now()))
+	})
+	mux.HandleFunc("POST /api/parental-control/action", func(w http.ResponseWriter, r *http.Request) {
+		if !a.parentActionAuthorized(r) {
+			problem(w, http.StatusForbidden, errors.New("parent scope required"))
+			return
+		}
+		a.smartHomeParentAction(w, r)
+	})
+}
+
+func (a *API) smartHomeParentAction(w http.ResponseWriter, r *http.Request) {
+	if a.Store == nil {
+		haV1Error(w, 503, "unavailable", "Parent controls unavailable")
+		return
+	}
+	var request struct {
+		Action       string                      `json:"action"`
+		Minutes      int                         `json:"minutes,omitempty"`
+		SleepRelease *store.SleepReleaseSettings `json:"sleep_release,omitempty"`
+	}
+	if err := decode(w, r, &request); err != nil {
+		problem(w, http.StatusBadRequest, err)
+		return
+	}
+	now := time.Now()
+	day := parentalDayKey(now)
+	switch request.Action {
+	case "quiet_now":
+		if request.Minutes < 0 || request.Minutes > 24*60 {
+			problem(w, http.StatusBadRequest, errors.New("minutes must be 0..1440"))
+			return
+		}
+		a.mutateParentalRuntime(true, func(runtime *store.ParentalRuntimeState) {
+			runtime.QuietNow = true
+			runtime.AllowUntil = ""
+			runtime.SleepTimerEndsAt = ""
+			runtime.SleepReleaseAt = ""
+			if request.Minutes > 0 {
+				runtime.QuietUntil = now.Add(time.Duration(request.Minutes) * time.Minute).Format(time.RFC3339)
+			} else {
+				runtime.QuietUntil = ""
+			}
+		})
+		a.enforceParentalControl(r.Context())
+	case "resume_now":
+		a.mutateParentalRuntime(true, func(runtime *store.ParentalRuntimeState) {
+			runtime.QuietNow = false
+			runtime.QuietUntil = ""
+			runtime.SleepTimerEndsAt = ""
+			runtime.SleepReleaseAt = ""
+		})
+	case "extend_today":
+		if request.Minutes < 1 || request.Minutes > 240 {
+			problem(w, http.StatusBadRequest, errors.New("minutes must be 1..240"))
+			return
+		}
+		a.mutateParentalRuntime(true, func(runtime *store.ParentalRuntimeState) {
+			if !profileChangeBudget(runtime, day, request.Minutes, false, false) {
+				runtime.DailyExtensionMinutes[day] += request.Minutes
+			}
+		})
+	case "extend_games_today", "reset_games_today":
+		if err := a.applyParentalAppTimeAction(request.Action, request.Minutes, now); err != nil {
+			problem(w, http.StatusBadRequest, err)
+			return
+		}
+	case "allow_override":
+		if request.Minutes < 1 || request.Minutes > 24*60 {
+			problem(w, http.StatusBadRequest, errors.New("minutes must be 1..1440"))
+			return
+		}
+		a.mutateParentalRuntime(true, func(runtime *store.ParentalRuntimeState) {
+			runtime.AllowUntil = now.Add(time.Duration(request.Minutes) * time.Minute).Format(time.RFC3339)
+		})
+	case "cancel_override":
+		a.mutateParentalRuntime(true, func(runtime *store.ParentalRuntimeState) {
+			runtime.AllowUntil = ""
+		})
+	case "sleep_timer":
+		if request.Minutes < 1 || request.Minutes > 12*60 {
+			problem(w, http.StatusBadRequest, errors.New("minutes must be 1..720"))
+			return
+		}
+		policy := a.parentalSettings().SleepRelease
+		if request.SleepRelease != nil {
+			policy = *request.SleepRelease
+		}
+		if err := policy.Validate(); err != nil {
+			problem(w, http.StatusBadRequest, err)
+			return
+		}
+		ends := now.Add(time.Duration(request.Minutes) * time.Minute)
+		release := parentalSleepReleaseAt(policy, ends)
+		if policy.Mode != "" && policy.Mode != "manual" && release.IsZero() {
+			problem(w, http.StatusBadRequest, errors.New("cannot resolve sleep release time"))
+			return
+		}
+		a.mutateParentalRuntime(true, func(runtime *store.ParentalRuntimeState) {
+			runtime.SleepTimerEndsAt = ends.Format(time.RFC3339)
+			runtime.SleepReleaseAt = ""
+			if !release.IsZero() {
+				runtime.SleepReleaseAt = release.Format(time.RFC3339)
+			}
+		})
+	case "cancel_sleep_timer":
+		a.mutateParentalRuntime(true, func(runtime *store.ParentalRuntimeState) {
+			runtime.SleepTimerEndsAt = ""
+			runtime.SleepReleaseAt = ""
+		})
+	case "reset_today":
+		a.mutateParentalRuntime(true, func(runtime *store.ParentalRuntimeState) {
+			if !profileChangeBudget(runtime, day, 0, false, true) {
+				delete(runtime.ListeningSeconds, day)
+				delete(runtime.DailyExtensionMinutes, day)
+			}
+		})
+	default:
+		problem(w, http.StatusBadRequest, fmt.Errorf("unsupported parental action %q", request.Action))
+		return
+	}
+	jsonResponse(w, http.StatusOK, a.parentalParentStatusAt(time.Now()))
+}
+
+// Account audio and shared photo activity as a union, never double-charge
+// simultaneous listening and viewing. A missing viewer heartbeat expires.
+func (a *API) recordCombinedListening(now time.Time, seconds int64, audio bool) {
+	if seconds <= 0 || seconds > 10 {
+		return
+	}
+	a.photoActivityMu.Lock()
+	defer a.photoActivityMu.Unlock()
+	photo := a.photoActivityActive && !a.photoActivityAt.IsZero() && !now.Before(a.photoActivityAt) && now.Sub(a.photoActivityAt) <= 5*time.Second
+	if !photo && !audio {
+		return
+	}
+	a.mutateParentalRuntime(false, func(r *store.ParentalRuntimeState) {
+		day := parentalDayKey(now)
+		if audio || photo && r.Photos.Shared && !r.Photos.Independent {
+			r.ListeningSeconds[day] += seconds
+		}
+		if p, ok := r.CurrentProfile(); ok && (audio || photo && p.Photos.Shared && !p.Photos.Independent) {
+			p.ListeningSeconds[day] += seconds
+			r.Profiles[r.ActiveProfile] = p
+		}
+	})
+}
+
+func effectiveParentalQuietWindow(settings store.ParentalControlSettings, r store.ParentalRuntimeState, now time.Time) string {
+	if name := parentalQuietWindowAt(settings, now); name != "" {
+		return name
+	}
+	if p, ok := r.CurrentProfile(); ok {
+		return parentalQuietWindowAt(store.ParentalControlSettings{QuietWindows: p.QuietWindows}, now)
+	}
+	return ""
+}

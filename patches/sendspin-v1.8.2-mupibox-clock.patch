@@ -1,0 +1,223 @@
+diff --git a/pkg/sendspin/receiver.go b/pkg/sendspin/receiver.go
+index 3143860..2cc1cc8 100644
+--- a/pkg/sendspin/receiver.go
++++ b/pkg/sendspin/receiver.go
+@@ -190,11 +190,9 @@ func (r *Receiver) Connect() error {
+ 			BufferCapacity:    r.config.BufferCapacity,
+ 			SupportedCommands: []string{"volume", "mute"},
+ 		},
+-		ArtworkV1Support: &protocol.ArtworkV1Support{
+-			Channels: []protocol.ArtworkChannel{
+-				{Source: "album", Format: "jpeg", MediaWidth: 600, MediaHeight: 600},
+-			},
+-		},
++		// Binary artwork has no consumer in Receiver. Advertising it can
++		// fill ArtworkChunks and block the shared websocket reader,
++		// including audio and server/time. Metadata artwork URLs still work.
+ 	}
+ 
+ 	r.client = protocol.NewClient(clientConfig)
+@@ -651,7 +649,7 @@ drainLoop:
+ 	)
+ 
+ 	for i := 0; i < size; i++ {
+-		t1 := time.Now().UnixMicro()
++		t1 := r.clockSync.ClientMicrosNow()
+ 		if err := r.client.SendTimeSync(t1); err != nil {
+ 			log.Printf("Burst send %d/%d failed: %v", i+1, size, err)
+ 			continue
+@@ -659,8 +657,13 @@ drainLoop:
+ 
+ 		select {
+ 		case resp := <-r.client.TimeSyncResp:
+-			t4 := time.Now().UnixMicro()
++			t4 := r.clockSync.ClientMicrosNow()
+ 			rtt := (t4 - resp.ClientTransmitted) - (resp.ServerTransmitted - resp.ServerReceived)
++			// A delayed response to an earlier request is not a measurement
++			// for this one. Reject impossible RTTs and reversed server timestamps.
++			if resp.ClientTransmitted != t1 || resp.ServerTransmitted < resp.ServerReceived || rtt < 0 {
++				continue
++			}
+ 			if rtt < bestRTT {
+ 				bestRTT = rtt
+ 				bestT1 = resp.ClientTransmitted
+diff --git a/pkg/sendspin/receiver_hello_integration_test.go b/pkg/sendspin/receiver_hello_integration_test.go
+index 42539ee..8614c1f 100644
+--- a/pkg/sendspin/receiver_hello_integration_test.go
++++ b/pkg/sendspin/receiver_hello_integration_test.go
+@@ -75,6 +75,9 @@ func TestReceiver_DoesNotAdvertiseVisualizer(t *testing.T) {
+ 		if role == "player@v1" || strings.HasPrefix(role, "player@") {
+ 			hasPlayer = true
+ 		}
++		if strings.HasPrefix(role, "artwork@") {
++			t.Errorf("receiver advertised unconsumed binary artwork role %q", role)
++		}
+ 		if role == "visualizer@v1" || strings.HasPrefix(role, "visualizer@") {
+ 			t.Errorf("receiver advertised %q; the visualizer role must not be advertised "+
+ 				"(no visualizer support is implemented and it breaks the MA 2.9.0 handshake). roles=%v",
+diff --git a/pkg/sendspin/scheduler.go b/pkg/sendspin/scheduler.go
+index 2133d11..a80bb13 100644
+--- a/pkg/sendspin/scheduler.go
++++ b/pkg/sendspin/scheduler.go
+@@ -120,7 +120,10 @@ func (s *Scheduler) processQueue() {
+ 	s.bufferMu.Lock()
+ 
+ 	if s.buffering {
+-		if s.bufferQ.Len() >= s.bufferTarget {
++		// The server controls how far ahead chunks arrive. Do not wait
++		// for an unattainable startup target past the first playback deadline.
++		if s.bufferQ.Len() >= s.bufferTarget ||
++			(s.bufferQ.Len() > 0 && time.Until(s.bufferQ.Peek().PlayAt) <= 0) {
+ 			log.Printf("Startup buffering complete: %d chunks ready", s.bufferQ.Len())
+ 			s.buffering = false
+ 		} else {
+diff --git a/pkg/sendspin/scheduler_test.go b/pkg/sendspin/scheduler_test.go
+index 875c800..7caeb6f 100644
+--- a/pkg/sendspin/scheduler_test.go
++++ b/pkg/sendspin/scheduler_test.go
+@@ -97,3 +97,17 @@ func TestScheduler_StaticDelayClamped(t *testing.T) {
+ 		})
+ 	}
+ }
++
++func TestSchedulerStartupTargetCannotDelayDueAudio(t *testing.T) {
++	cs := sync.NewClockSync()
++	sched := NewScheduler(cs, 2000, 0)
++	defer sched.Stop()
++	sched.Schedule(audio.Buffer{Timestamp: time.Now().Add(-5 * time.Millisecond).UnixMicro()})
++	sched.processQueue()
++	if stats := sched.Stats(); stats.Played != 1 || stats.Dropped != 0 {
++		t.Fatalf("due audio held behind startup target: %+v", stats)
++	}
++	if sched.buffering {
++		t.Fatal("scheduler still waiting for full startup buffer")
++	}
++}
+diff --git a/pkg/sync/clock.go b/pkg/sync/clock.go
+index 64f1234..acb4edb 100644
+--- a/pkg/sync/clock.go
++++ b/pkg/sync/clock.go
+@@ -10,12 +10,14 @@ import (
+ 
+ // ClockSync manages clock synchronization using a Kalman time filter.
+ type ClockSync struct {
+-	mu          sync.RWMutex
+-	filter      *TimeFilter
+-	rtt         int64
+-	quality     Quality
+-	lastSync    time.Time
+-	sampleCount int
++	mu           sync.RWMutex
++	filter       *TimeFilter
++	rtt          int64
++	quality      Quality
++	lastSync     time.Time
++	sampleCount  int
++	anchor       time.Time
++	anchorMicros int64
+ }
+ 
+ type Quality int
+@@ -52,15 +54,25 @@ func NewClockSync() *ClockSync {
+ 
+ // NewClockSyncWithConfig creates a ClockSync with a custom filter configuration.
+ func NewClockSyncWithConfig(cfg TimeFilterConfig) *ClockSync {
++	anchor := time.Now()
+ 	return &ClockSync{
+-		filter:  NewTimeFilter(cfg),
+-		quality: QualityLost,
++		anchor:       anchor,
++		anchorMicros: anchor.UnixMicro(),
++		filter:       NewTimeFilter(cfg),
++		quality:      QualityLost,
+ 	}
+ }
+ 
++// ClientMicrosNow uses a fixed Unix-like epoch and monotonic elapsed time.
++// The wire protocol only needs a consistent local timebase, not UTC.
++// Neither a forward nor backward NTP step can corrupt the drift filter.
++func (cs *ClockSync) ClientMicrosNow() int64 {
++	return cs.anchorMicros + time.Since(cs.anchor).Microseconds()
++}
++
+ // ProcessSyncResponse processes a server/time response.
+-// t1: client send (Unix µs), t2: server receive (server µs),
+-// t3: server send (server µs), t4: client receive (Unix µs)
++// t1: client send (monotonic µs), t2: server receive (server µs),
++// t3: server send (server µs), t4: client receive (monotonic µs)
+ func (cs *ClockSync) ProcessSyncResponse(t1, t2, t3, t4 int64) {
+ 	rtt := (t4 - t1) - (t3 - t2)
+ 
+@@ -79,7 +91,7 @@ func (cs *ClockSync) ProcessSyncResponse(t1, t2, t3, t4 int64) {
+ 
+ 	cs.sampleCount++
+ 
+-	if cs.sampleCount <= 5 {
++	if cs.sampleCount <= 5 || cs.sampleCount%6 == 0 {
+ 		filterErr := cs.filter.GetError()
+ 		log.Printf("Sync #%d: rtt=%dμs, offset=%dμs, error=%dμs",
+ 			cs.sampleCount, rtt, measurement, filterErr)
+@@ -104,7 +116,7 @@ func (cs *ClockSync) CheckQuality() Quality {
+ 	return cs.quality
+ }
+ 
+-// ServerToLocalTime converts server timestamp (µs) to local wall clock time.
++// ServerToLocalTime converts a server timestamp into a monotonic local deadline.
+ func (cs *ClockSync) ServerToLocalTime(serverTime int64) time.Time {
+ 	cs.mu.RLock()
+ 	defer cs.mu.RUnlock()
+@@ -113,9 +125,9 @@ func (cs *ClockSync) ServerToLocalTime(serverTime int64) time.Time {
+ 		return time.Unix(0, serverTime*1000)
+ 	}
+ 
+-	// server→client conversion gives us client Unix µs
++	// Reconstruct from the same anchor, retaining Go's monotonic reading.
+ 	clientMicros := cs.filter.ComputeClientTime(serverTime)
+-	return time.UnixMicro(clientMicros)
++	return cs.anchor.Add(time.Duration(clientMicros-cs.anchorMicros) * time.Microsecond)
+ }
+ 
+ // ServerMicrosNow returns current time in server's reference frame (us).
+@@ -125,8 +137,8 @@ func (cs *ClockSync) ServerMicrosNow() int64 {
+ 	defer cs.mu.RUnlock()
+ 
+ 	if !cs.filter.Synced() {
+-		return time.Now().UnixMicro()
++		return cs.ClientMicrosNow()
+ 	}
+ 
+-	return cs.filter.ComputeServerTime(time.Now().UnixMicro())
++	return cs.filter.ComputeServerTime(cs.ClientMicrosNow())
+ }
+diff --git a/pkg/sync/clock_test.go b/pkg/sync/clock_test.go
+index 86e3102..b01b3aa 100644
+--- a/pkg/sync/clock_test.go
++++ b/pkg/sync/clock_test.go
+@@ -196,3 +196,27 @@ func TestConcurrentAccess(t *testing.T) {
+ 		t.Error("unexpected QualityLost after concurrent access")
+ 	}
+ }
++
++// Emulate a client whose initial wall-clock epoch differs from the current
++// wall clock by the reported 82.5s. Neither wire elapsed time nor deadlines
++// may depend on that difference. Exercise both directions without changing
++// the operating system clock.
++func TestMonotonicClockEpochIndependent(t *testing.T) {
++	for _, step := range []time.Duration{-82500 * time.Millisecond, 82500 * time.Millisecond} {
++		cs := NewClockSync()
++		cs.anchorMicros += step.Microseconds()
++		start := cs.ClientMicrosNow()
++		const server = int64(5000000)
++		cs.ProcessSyncResponse(start-1000, server-500, server-400, start)
++		deadline := cs.ServerToLocalTime(server + 200000)
++		if deadline == deadline.Round(0) {
++			t.Fatal("deadline lost monotonic clock reading")
++		}
++		if remaining := time.Until(deadline); remaining < 150*time.Millisecond || remaining > 250*time.Millisecond {
++			t.Fatalf("step %v: deadline %v from now", step, remaining)
++		}
++		if now := cs.ServerMicrosNow(); now < server-50000 || now > server+50000 {
++			t.Fatalf("step %v: server clock %d", step, now)
++		}
++	}
++}

@@ -1,0 +1,18 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.resolve(__dirname,'../static/admin');
+const terminal=fs.readFileSync(path.join(root,'terminal-legacy.js'),'utf8');
+const css=fs.readFileSync(path.join(root,'terminal-standalone.css'),'utf8');
+const selection=terminal.match(/theme:window.NG_TERMINAL_STANDALONE\s*\?\{([^}]+)\}/);
+assert(selection,'Standalone terminal theme missing');
+const active=selection[1].match(/selectionBackground:'(#[0-9a-fA-F]{6})'/)?.[1];
+const inactive=selection[1].match(/selectionInactiveBackground:'(#[0-9a-fA-F]{6})'/)?.[1];
+const foreground=selection[1].match(/selectionForeground:'(#[0-9a-fA-F]{6})'/)?.[1];
+assert.equal(active,'#2f70d6','Selection must be visibly blue, not muted gray');
+assert.equal(inactive,active,'Selection must remain the same blue when xterm loses focus during clipboard copy');
+assert.equal(foreground,'#ffffff','Selected text must be white for readability');
+assert(css.includes('background-color:#2f70d6!important'),'DOM selection needs a high-contrast fallback');
+assert(css.includes('opacity:1!important'),'DOM selection must not fade');
+console.log('PuTTY selection contrast and post-copy persistence validated');

@@ -1,0 +1,6 @@
+{
+  "listen": "0.0.0.0:8090",
+  "database_path": "/var/lib/mupibox-ng/mupibox.db",
+  "music_dir": "/srv/mupibox/music",
+  "backend": "mpv"
+}

@@ -1,0 +1,17 @@
+{
+  "private": true,
+  "name": "mupibox-wterm-static-build",
+  "description": "Build-time only: bundles wterm for NG without a server-side Node process",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild index.js --bundle --splitting --format=esm --platform=browser --target=es2022 --minify --outdir=../static/admin/vendor/wterm --entry-names=wterm --chunk-names=chunk-[hash] --legal-comments=external"
+  },
+  "dependencies": {
+    "@wterm/dom": "0.5.5",
+    "@wterm/ghostty": "0.5.5"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

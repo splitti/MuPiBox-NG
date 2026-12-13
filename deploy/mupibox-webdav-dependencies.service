@@ -1,0 +1,13 @@
+[Unit]
+Description=MuPiBox-NG install WebDAV (rclone/FUSE3) dependencies on demand
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/bin/bash /opt/mupibox-release/current/scripts/ensure-webdav-tools.sh
+TimeoutStartSec=15min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true

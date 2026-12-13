@@ -1,0 +1,588 @@
+/* Desktop: Classic-inspired left accordion. Mobile keeps its existing navigation. */
+.classic-sidebar{display:none}
+@media(min-width:900px){
+ #admin-nav{top:0;width:266px;padding:12px 12px;background:#192131;box-shadow:6px 0 24px #0002}
+ #admin-main{margin-left:266px;padding:26px 30px}
+ #admin-group-nav{display:none!important}
+ #admin-nav>button[data-group],#admin-nav>.admin-quick-links{display:none!important}
+ .classic-sidebar{display:flex;flex-direction:column;gap:5px;width:100%;padding-bottom:24px}
+ #admin-nav .classic-sidebar button{width:100%;display:flex;gap:13px;align-items:center;min-height:44px;padding:10px 13px;border-radius:13px;border:0;background:transparent;color:#c5cfdf;box-shadow:none;text-align:left;font-size:15px;font-weight:500;transition:background .15s,color .15s}
+ #admin-nav .classic-sidebar button:hover{background:#273753;color:#f2f7ff}
+ #admin-nav .classic-sidebar button.active,#admin-nav .classic-sidebar button.selected{background:#223958;color:#c1e7ff}
+ .classic-sidebar svg{width:21px;height:21px;flex:0 0 21px}
+ /* One consistent chevron, rotated for opened sections. No font glyphs. */
+ .classic-sidebar-label{flex:1;min-width:0}
+ .classic-sidebar svg.classic-chevron{width:16px;height:16px;flex:0 0 16px;stroke-width:2;opacity:.75;transition:transform .18s ease,opacity .18s ease}
+ .classic-sidebar [aria-expanded="true"]>svg.classic-chevron{transform:rotate(90deg);opacity:1}
+ /* Connector junctions belong to the actual link row, not its outer
+    entry (which may contain a whole expanded submenu). Centering on that
+    outer entry would put the junction halfway down the entire subtree. */
+ .classic-sidebar-children{display:flex;flex-direction:column;gap:1px;position:relative;margin:4px 0 9px 19px;padding:0 0 0 8px}
+ .classic-sidebar-entry{position:relative;min-width:0}
+ .classic-sidebar-parent{display:flex;align-items:stretch;min-width:0;gap:0}
+ #admin-nav .classic-sidebar-child{position:relative;min-width:0;flex:1;font-size:13px;min-height:36px;padding:7px 7px 7px 12px;gap:0;line-height:1.3}
+ #admin-nav .classic-sidebar-child.nested{min-height:34px;padding:6px 6px 6px 12px}
+ #admin-nav .classic-nested-toggle{width:28px;flex:0 0 28px;min-height:36px;padding:6px;border-radius:9px;justify-content:center}
+ .classic-sidebar-subtree{display:flex;flex-direction:column;gap:1px;position:relative;margin:0 0 3px 11px;padding:0 0 0 7px}
+ .classic-sidebar-subtree[hidden]{display:none!important}
+ /* Full-height segments connect adjacent rows; the final row is drawn
+    separately to stop exactly at its own center, even for wrapped labels. */
+ .classic-sidebar-entry::after{content:"";position:absolute;top:0;bottom:-1px;left:-8px;width:1px;background:#5a6e8940;pointer-events:none}
+ .classic-sidebar-entry:last-child::after{content:none}
+ .classic-sidebar-child::before{content:"";position:absolute;top:50%;left:-8px;width:8px;border-top:1px solid #5a6e8940;transform:translateY(-50%);pointer-events:none}
+ .classic-sidebar-entry:last-child > .classic-sidebar-child::after,
+ .classic-sidebar-entry:last-child > .classic-sidebar-parent > .classic-sidebar-child::after{content:"";position:absolute;top:0;left:-8px;width:1px;height:50%;background:#5a6e8940;pointer-events:none}
+ .classic-sidebar-subtree .classic-sidebar-entry::after{left:-7px;background:#5a6e8938}
+ .classic-sidebar-subtree .classic-sidebar-child::before{left:-7px;width:7px;border-top-color:#5a6e8938}
+ .classic-sidebar-subtree .classic-sidebar-entry:last-child > .classic-sidebar-child::after{left:-7px;background:#5a6e8938}
+ @media(prefers-reduced-motion:reduce){.classic-sidebar svg.classic-chevron{transition:none}}
+ #admin-nav .classic-start{font-weight:700;margin-bottom:12px}
+ #settings-form,#admin-main>section[data-admin-view]{max-width:1300px}
+}
+/* Cards are a two-column layout on WLAN; all controls keep their existing IDs. */
+@media(min-width:1180px){
+ #network-view[data-active-subview="wifi"]:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"title title" "guide guide" "help help" "connection add" "saved add" "adapter adapter";gap:12px 18px;align-items:start}
+ #network-view[data-active-subview="wifi"]>.section-head{grid-area:title}
+ #network-view[data-active-subview="wifi"]>.guide{grid-area:guide}
+ #network-view[data-active-subview="wifi"]>.admin-inline-help{grid-area:help}
+ #network-view[data-active-subview="wifi"]>.admin-overview-grid{display:none!important}
+ #network-view[data-active-subview="wifi"]>fieldset:nth-of-type(1){grid-area:connection}
+ #network-view[data-active-subview="wifi"]>fieldset:nth-of-type(2){grid-area:adapter}
+ #network-view[data-active-subview="wifi"]>fieldset:nth-of-type(3){grid-area:saved}
+ #network-view[data-active-subview="wifi"]>fieldset:nth-of-type(4){grid-area:add}
+ #network-view[data-active-subview="wifi"]>fieldset[hidden]{display:none!important}
+}
+/* A flat, bounded shortcut list: even the API's 24 favorites cannot
+   expand the entire navigation to an unusable height. */
+@media(min-width:900px){
+ #admin-nav .classic-favorites-group{margin:-5px 0 6px}
+ #admin-nav .classic-favorites-heading{font-weight:650}
+ #admin-nav .classic-favorites-count{flex:0 0 auto;min-width:21px;padding:2px 5px;border-radius:8px;background:#6489ae27;color:#b2c5da;text-align:center;font-size:11px;font-variant-numeric:tabular-nums}
+ #admin-nav .classic-favorites-list{max-height:min(300px,38vh);min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#69829b60 transparent;padding-right:5px}
+ #admin-nav .classic-favorites-list[hidden]{display:none!important}
+ #admin-nav .classic-favorites-list .classic-sidebar-entry{flex:none}
+ #admin-nav .classic-favorites-list .classic-sidebar-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #admin-nav .classic-favorites-empty{margin:4px 3px 8px;padding:8px 6px;color:var(--muted,#a8b1bf);font-size:12px;line-height:1.45}
+ #admin-nav .classic-sidebar .classic-favorites-add{min-height:32px;margin:5px 0 2px;padding:5px 10px;border:1px dashed #6489ae70;border-radius:9px;font-size:12px;color:#bcd4e9}
+ #admin-nav .classic-favorites-list:focus-visible{outline:2px solid var(--accent,#69b4eb);outline-offset:2px}
+}
+@media(max-width:899px){.classic-sidebar{display:none!important}}
+/* Dirty bar is a fixed bottom save dock and appears only after an actual edit. */
+.admin-save-bar[hidden],.admin-unsaved-dialog[hidden]{display:none!important}
+.admin-save-bar{position:fixed;right:clamp(18px,3vw,42px);bottom:calc(20px + env(safe-area-inset-bottom));z-index:65;display:flex;align-items:center;justify-content:space-between;gap:12px;width:min(540px,calc(100vw - 300px));min-height:65px;border:1px solid #6f87a7;border-radius:14px;background:color-mix(in srgb,var(--panel,#1c293a) 95%,transparent);padding:11px 13px 11px 17px;margin:0;box-shadow:0 14px 46px #0008;backdrop-filter:blur(14px)}
+.admin-save-state{display:flex;flex-direction:column;gap:3px}
+.admin-save-state strong{font-size:14px}
+.admin-save-state small{color:var(--muted)}
+.admin-save-actions{display:flex;align-items:center;gap:8px}
+.admin-save-actions button{margin:0}
+.admin-unsaved-dialog{max-width:min(440px,calc(100vw - 28px));width:100%;border:1px solid var(--line);border-radius:18px;background:var(--panel,#1c293a);color:var(--text);padding:24px;box-shadow:0 28px 100px #0009}
+.admin-unsaved-dialog::backdrop{background:#070e19bc}
+.admin-unsaved-dialog h2{margin:0 0 12px;font-size:20px}
+.admin-unsaved-dialog p{line-height:1.5}
+.admin-unsaved-actions{display:grid;gap:9px;margin-top:22px}
+.admin-unsaved-actions button{width:100%;margin:0;min-height:44px}
+@media(min-width:721px) and (max-width:899px){.admin-save-bar{width:min(540px,calc(100vw - 40px))}}
+@media(max-width:720px){.admin-save-bar{left:12px;right:12px;bottom:calc(82px + env(safe-area-inset-bottom));z-index:65;width:auto;min-height:60px;padding:10px 12px;gap:9px;flex-wrap:wrap}.admin-save-state{flex:1 1 100%}.admin-save-actions{width:100%}.admin-save-actions button{flex:1;min-height:43px}}
+
+.admin-page-outline{display:none}
+@media(min-width:1620px){
+ #admin-main{padding-right:210px}
+ .admin-page-outline:not([hidden]){position:fixed;top:84px;right:18px;width:170px;display:flex;flex-direction:column;align-items:stretch;gap:4px;border-left:2px solid var(--line);padding:2px 0 4px 13px;z-index:10}
+ .admin-page-outline strong{color:var(--muted);font-size:12px;margin-bottom:10px}
+ .admin-page-outline button{border:0;border-radius:5px;box-shadow:none;background:transparent;text-align:left;color:var(--muted);padding:6px;font-size:12px;white-space:normal}
+ .admin-page-outline button:hover{background:var(--panel2);color:var(--accent2)}
+}
+#network-view[data-active-subview="wifi"]>fieldset{scroll-margin-top:85px}
+
+@media(min-width:900px){
+ .classic-sidebar-brand{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;padding:8px 12px 18px;min-height:100px}
+ .classic-sidebar-brand img{display:block;width:100%;max-width:216px;height:auto;max-height:45px;object-fit:contain;object-position:center}
+ /* A restrained warm-gold release label balances the cool dark sidebar. */
+ #admin-nav .classic-sidebar .classic-version-link{display:flex;align-items:center;justify-content:center;gap:8px;width:auto;max-width:100%;min-height:35px;margin:0;padding:5px 11px;border:1px solid #dfb16b70;border-radius:11px;background:linear-gradient(110deg,#efc2781a,#efc27809);color:#f1ce91;box-shadow:none;font-size:12px;font-weight:600;line-height:1.2;text-align:left}
+ #admin-nav .classic-sidebar .classic-version-link:hover,#admin-nav .classic-sidebar .classic-version-link:focus-visible{background:#efc2782d;border-color:#efc278b0;color:#ffe0a5}
+ .classic-version-tag{font-size:10px;font-weight:800;letter-spacing:.11em;color:#f2c47d}
+ .classic-version-text{display:flex;flex-direction:column;min-width:0;max-width:168px;gap:2px}
+ .classic-version-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+ .classic-version-build{font-size:10px;font-weight:600;letter-spacing:.025em;color:#cbb28c}
+ /* Only verified new releases attract attention; no flashing on errors or while checking. */
+ #admin-nav .classic-sidebar .classic-version-link[data-update-state="available"]{background:#e7a84c33;border-color:#f4ba67;color:#ffe0a1;animation:classic-release-pulse 2.8s ease-in-out infinite}
+ #admin-nav .classic-sidebar .classic-version-link[data-update-state="available"] .classic-version-build{color:#ffdb98}
+ @keyframes classic-release-pulse{0%,100%{box-shadow:0 0 0 0 #efb25100;border-color:#f4ba6799}50%{box-shadow:0 0 0 4px #efb25128;border-color:#ffd391}}
+ @media(prefers-reduced-motion:reduce){#admin-nav .classic-sidebar .classic-version-link[data-update-state="available"]{animation:none;border-color:#f4ba67}}
+ .classic-version-build[hidden]{display:none}
+ .classic-version-arrow{font-size:14px;opacity:.8}
+
+}
+
+#admin-nav[hidden],#admin-main[hidden],#admin-group-nav[hidden],section[data-admin-view][hidden]{display:none!important}
+/* Light appearance retains contrast despite the Classic dark default. */
+@media(min-width:900px){
+ html[data-admin-appearance="light"] #admin-nav{background:linear-gradient(180deg,#ffffff,#edf4fb)}
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar button{color:#29425c}
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar button:hover{background:#dceaf6;color:#183451}
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar button.active,
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar button.selected{background:#d0e5f8;color:#085588}
+ html[data-admin-appearance="light"] .classic-sidebar-child::before{border-top-color:#9ab2c9a0}
+ html[data-admin-appearance="light"] .classic-sidebar-entry::after,
+ html[data-admin-appearance="light"] .classic-sidebar-child::after{background:#9ab2c9a0}
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar .classic-version-link{background:#fff3dc;border-color:#bd8a3f99;color:#77501c}
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar .classic-version-link:hover,
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar .classic-version-link:focus-visible{background:#f9e3ba;color:#654111;border-color:#a7762c}
+ html[data-admin-appearance="light"] .classic-version-tag{color:#875b20}
+ html[data-admin-appearance="light"] .classic-version-build{color:#795d39}
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar .classic-version-link[data-update-state="available"]{background:#fff0cb;border-color:#b67d23;color:#6a4415}
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar .classic-version-link[data-update-state="available"] .classic-version-build{color:#87510f}
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar-brand{color:#193652}
+}
+
+/* Classic follow-up: no global header. Tools live in the right content area. */
+.admin-tools{position:sticky;top:0;z-index:38;display:flex;justify-content:flex-end;align-items:center;min-height:58px;margin:-18px 0 18px;pointer-events:none}
+.admin-tools-actions{pointer-events:auto;display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:6px 9px;background:color-mix(in srgb,var(--panel) 94%,transparent);border:1px solid var(--line);border-radius:13px;box-shadow:0 10px 24px #0003;backdrop-filter:blur(13px)}
+.admin-tools .admin-tools-language{display:flex;align-items:center;min-width:0}
+.admin-tools .admin-tools-language label{display:flex;align-items:center;gap:9px;margin:0;font-size:12px;color:var(--muted)}
+.admin-tools .admin-tools-language select{min-width:100px;width:auto;max-width:146px;padding:7px 28px 7px 10px;border-radius:9px;font-size:13px}
+.admin-tools .admin-header-docs{display:inline-flex;align-items:center;justify-content:center;min-height:36px;gap:5px;border:1px solid var(--line);border-radius:9px;padding:6px 11px;background:var(--panel2);color:var(--text);text-decoration:none;font-size:13px;white-space:nowrap}
+.admin-tools .admin-header-docs:hover{border-color:var(--accent2);color:var(--accent2)}
+.admin-tools .admin-header-docs[hidden]{display:none!important}
+.admin-tools .admin-appearance-toggle{margin:0}
+.admin-tools #state{display:inline-flex;align-items:center;min-height:34px;max-width:158px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px 8px;color:var(--muted);font-size:11px}
+#admin-nav{top:0}
+.admin-save-bar{scroll-margin-bottom:110px}
+@media(min-width:721px) and (max-width:899px){#admin-nav{top:0}#admin-group-nav{top:0}}
+@media(max-width:720px){
+ #admin-nav{top:0}
+ #admin-group-nav{top:56px}
+ .admin-tools{margin:-9px 0 14px;min-height:48px}
+ .admin-tools-actions{gap:4px;padding:4px 5px;max-width:100%}
+ .admin-tools .admin-tools-language label>span{display:none}
+ .admin-tools .admin-tools-language select{min-width:76px;max-width:90px;padding:6px;font-size:12px}
+ .admin-tools .admin-header-docs{padding:6px 8px;font-size:12px}
+ .admin-tools #admin-context-setup,.admin-tools #admin-context-gpio,.admin-tools #state{display:none!important}
+ /* Bottom dock follows the phone navigation; no sticky top override. */
+}
+
+/* Operational backend detail remains available to scripts, not as permanent UI. */
+.admin-tools #state{display:none!important}
+.admin-tools .admin-tools-logout{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:7px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--text);font-size:13px;white-space:nowrap}
+.admin-tools .admin-tools-logout:hover{border-color:var(--accent2);color:var(--accent2)}
+.admin-tools .admin-tools-logout[hidden]{display:none!important}
+@media(max-width:720px){.admin-tools .admin-tools-logout{min-height:34px;padding:6px 8px;font-size:12px}}
+
+/* New-build notification: no forced reload while fields may be unsaved. */
+.admin-tools .admin-reload-update{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:7px 12px;border:1px solid var(--accent2);border-radius:9px;background:var(--panel2);color:var(--accent2);font-size:13px;white-space:nowrap}
+.admin-tools .admin-reload-update[hidden]{display:none!important}
+@media(max-width:720px){.admin-tools .admin-reload-update{font-size:11px;min-height:34px;padding:6px}}
+
+.random-provider-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:8px 16px;margin:10px 0 16px}
+.random-provider-grid .toggle{margin:0}
+
+/* Surprise Play rows are launchers, not editable media references. */
+.random-media-summary{grid-column:1/-1;display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:15px;margin:12px 0 4px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+.random-media-summary>strong{font-size:14px}
+.random-media-summary .hint{margin:0;color:var(--muted)}
+.random-media-chips{display:flex;flex-wrap:wrap;gap:8px}
+.random-media-chip{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;background:var(--panel);padding:7px 12px;font-size:13px;color:var(--text)}
+.random-media-edit{margin:2px 0 0;border:1px solid var(--accent2);border-radius:9px;background:transparent;color:var(--accent2);padding:9px 14px;font-size:13px;font-weight:600}
+.random-media-edit:hover{background:var(--panel)}
+.random-provider-scope{margin:10px 0 12px}
+
+/* NG identifier lives directly below the version badge, even though the navigation
+   styling was inspired by Classic. Never imply that this is Classic software. */
+
+/* Compact 3-level Settings navigation.
+ * Category + arrow are ONE control. A short, quiet inset rule only marks
+ * actual child links; no full-width separators or disconnected chevrons. */
+@media(min-width:900px){
+ #admin-nav .classic-settings-group>.classic-sidebar-children{
+  margin:5px 0 11px;padding:0 2px;gap:3px;
+ }
+ #admin-nav .classic-settings-section{
+  display:flex;flex-direction:column;min-width:0;gap:0;margin:0;
+ }
+ #admin-nav .classic-sidebar .classic-settings-category{
+  display:flex;align-items:center;justify-content:flex-start;gap:10px;
+  position:relative;width:100%;min-height:42px;padding:9px 10px;
+  border-radius:10px;font-size:13px;font-weight:640;line-height:1.35;
+  color:#c4cfe0;background:transparent;letter-spacing:0;
+ }
+ #admin-nav .classic-sidebar .classic-settings-category:hover{
+  background:#273752;color:#f1f6ff;
+ }
+ #admin-nav .classic-sidebar .classic-settings-category.active{
+  background:#273b568f;color:#bde3fc;
+ }
+ #admin-nav .classic-settings-category-icon{
+  flex:0 0 17px;width:17px;height:17px;opacity:.77;
+ }
+ #admin-nav .classic-settings-category-label{
+  flex:1;min-width:0;overflow-wrap:anywhere;
+ }
+ #admin-nav .classic-settings-category .classic-chevron{
+  margin-left:auto;width:15px;height:15px;opacity:.7;flex:0 0 15px;
+ }
+ #admin-nav .classic-settings-section .classic-settings-subtree{
+  margin:3px 0 6px 18px;padding:1px 0 2px 10px;
+  border-left:1px solid #667b9b52;border-radius:0;background:none;
+  gap:1px;
+ }
+ #admin-nav .classic-settings-section .classic-sidebar-entry::after,
+ #admin-nav .classic-settings-section .classic-sidebar-child::before,
+ #admin-nav .classic-settings-section .classic-sidebar-child::after{
+  content:none!important;
+ }
+ #admin-nav .classic-settings-section .classic-sidebar-child{
+  display:flex;align-items:center;width:100%;min-height:35px;
+  padding:7px 10px;gap:0;border-radius:8px;
+  font-size:12.5px;font-weight:480;line-height:1.3;color:#afbdd1;
+  background:transparent;
+ }
+ #admin-nav .classic-settings-section .classic-sidebar-child:hover{
+  background:#2a3c58;color:#f1f6ff;
+ }
+ #admin-nav .classic-settings-section .classic-sidebar-child.active{
+  background:#304b70;color:#d5eeff;font-weight:650;
+  box-shadow:inset 3px 0 0 #83c7f4;
+ }
+ #admin-nav .classic-settings-category:focus-visible,
+ #admin-nav .classic-settings-section .classic-sidebar-child:focus-visible{
+  outline:2px solid #8bd0ff;outline-offset:-2px;
+ }
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar .classic-settings-category{color:#30455f}
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar .classic-settings-category:hover{color:#153858;background:#e2edf7}
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar .classic-settings-category.active{color:#0d5185;background:#d3e8fa}
+ html[data-admin-appearance="light"] #admin-nav .classic-settings-section .classic-settings-subtree{border-left-color:#c3d4e7}
+ html[data-admin-appearance="light"] #admin-nav .classic-settings-section .classic-sidebar-child{color:#425975}
+ html[data-admin-appearance="light"] #admin-nav .classic-settings-section .classic-sidebar-child:hover{color:#133a5d;background:#e2edf7}
+ html[data-admin-appearance="light"] #admin-nav .classic-settings-section .classic-sidebar-child.active{background:#d3e8fa;color:#09517d;box-shadow:inset 3px 0 0 #318ac5}
+}
+.admin-breadcrumb{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 10px;color:var(--muted);font-size:13px}
+.admin-breadcrumb button{border:0;background:none;padding:4px;color:var(--muted);font-size:inherit}
+.admin-breadcrumb button:hover{color:var(--accent2);text-decoration:underline}
+.admin-breadcrumb [aria-current="page"]{color:var(--text);font-weight:700}
+.admin-breadcrumb-separator{opacity:.65}
+.admin-route-pin{display:flex;justify-content:flex-end;margin:-8px 0 16px}
+.admin-route-pin button{font-size:13px;padding:7px 12px;border-radius:9px}
+.admin-route-pin button[aria-pressed="true"]{color:var(--accent2)}
+.admin-settings-home-heading{margin:0 0 20px}
+.admin-settings-home-heading h1{margin:0;font-size:26px}
+.admin-settings-categories{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:13px}
+.admin-settings-tile{display:flex;align-items:flex-start;flex-direction:column;gap:7px;position:relative;min-height:110px;text-align:left;padding:18px 48px 16px 17px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.admin-settings-tile strong{font-size:16px}
+.admin-settings-tile span{font-size:12px;color:var(--muted)}
+.admin-settings-tile span:last-child{position:absolute;right:17px;top:15px;font-size:24px}
+.admin-settings-tile:hover{border-color:var(--accent2)}
+.admin-dashboard-favorites{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:17px;margin:12px 0 20px}
+.admin-dashboard-favorites-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.admin-dashboard-favorites h2{margin:0;font-size:18px}
+.admin-dashboard-favorites p{margin:7px 0 12px;color:var(--muted);font-size:13px}
+.admin-dashboard-pins{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));gap:10px}
+.admin-dashboard-pin{display:flex;align-items:stretch;background:var(--panel2);border:1px solid var(--line);border-radius:12px;min-height:78px;overflow:hidden}
+.admin-dashboard-pin-open{flex:1;display:flex;flex-direction:column;gap:5px;text-align:left;border:0;background:transparent;padding:12px;min-width:0}
+.admin-dashboard-pin-open strong{font-size:14px}
+.admin-dashboard-pin-open small{font-size:11px;color:var(--muted)}
+.admin-dashboard-pin-remove{border:0;border-left:1px solid var(--line);border-radius:0;background:transparent;width:36px;padding:0;font-size:21px}
+.mobile-settings-category{display:block;margin:11px 3px 4px;padding:8px;border-bottom:1px solid var(--line);font-size:13px;color:var(--accent2)}
+@media(max-width:720px){.admin-breadcrumb{margin-top:6px}.admin-route-pin{margin-top:0}.admin-dashboard-favorites-header>button{width:100%}}
+.admin-breadcrumb[hidden],.admin-route-pin[hidden],.admin-dashboard-favorites[hidden],
+.admin-settings-home[hidden]{display:none!important}
+@media(min-width:721px) and (max-width:899px){
+ #admin-nav>button[data-group]{display:flex;align-items:center;gap:8px}
+}
+
+
+@media(min-width:900px){#admin-nav .classic-sidebar .classic-dashboard-entry{margin:-14px 0 10px 26px;width:calc(100% - 26px);min-height:32px;font-size:13px;font-weight:650;padding:6px 12px}}
+
+/* TTS is a submenu in Box & Bedienung, not four flat items. */
+@media(min-width:900px){
+ #admin-nav .classic-settings-tts-toggle{display:flex;align-items:center;gap:7px;min-height:34px;padding:6px 9px;border-radius:8px;font-size:12.5px;font-weight:650}
+ #admin-nav .classic-settings-tts-toggle>.classic-sidebar-label{flex:1}
+ #admin-nav .classic-settings-tts-toggle>.classic-chevron{width:14px;height:14px;flex:0 0 14px}
+ #admin-nav .classic-settings-tts-subtree{margin:1px 0 5px 11px;padding:0 0 0 8px;border-left:1px solid #667b9b52}
+ #admin-nav .classic-settings-tts-subtree[hidden]{display:none!important}
+ #admin-nav .classic-settings-tts-subtree .classic-sidebar-child{font-size:12px}
+}
+.admin-settings-tts-group{grid-column:1/-1;border:1px solid var(--line);border-radius:12px;padding:12px}
+.admin-settings-tts-group summary{cursor:pointer;font-weight:700;margin:2px 0 10px}
+.admin-settings-tts-group>.admin-settings-tile{margin:8px 0;width:100%;min-height:66px}
+
+/* Dedicated MuPiBox App destination and quieter Classic-inspired hierarchy. */
+@media(min-width:900px){
+ #admin-nav{background:linear-gradient(180deg,#1b2538 0%,#151d2d 100%);border-right:1px solid #41516a45}
+ .classic-sidebar{gap:5px}
+ .classic-sidebar-brand{border-bottom:1px solid #7083a02a;margin-bottom:6px}
+ #admin-nav .classic-sidebar-heading{min-height:42px;font-weight:690;border-radius:11px}
+ #admin-nav .classic-sidebar-heading.selected{background:#2b4564;color:#c8e9ff}
+ #admin-nav .classic-sidebar .classic-settings-category{margin-top:2px}
+ #admin-nav .classic-settings-section:has(.classic-settings-category[aria-expanded="true"]){
+  border-radius:11px;background:#202d4166
+ }
+ #admin-nav .classic-settings-section .classic-settings-subtree{padding-bottom:7px}
+ #admin-nav .classic-settings-section .classic-sidebar-child.active{
+  background:linear-gradient(90deg,#395c82,#29425f);
+  color:#e9f6ff;box-shadow:inset 3px 0 0 #78c7f5;
+ }
+ #admin-nav .classic-app-standalone{
+  display:flex;align-items:center;gap:12px;margin:12px 0 0;
+  border:1px solid #506b8a60;border-radius:12px;
+  background:linear-gradient(105deg,#273a54,#233049);font-weight:700;
+  min-height:48px;color:#d6e9fb;
+ }
+ #admin-nav .classic-app-standalone:hover{background:#345071;border-color:#6d96bf}
+ #admin-nav .classic-app-standalone.active{background:#345777;color:#fff;box-shadow:inset 3px 0 0 #80d0fa}
+ #admin-nav .classic-app-standalone svg{width:19px;height:19px;flex:0 0 19px}
+ html[data-admin-appearance="light"] #admin-nav .classic-settings-section:has(.classic-settings-category[aria-expanded="true"]){background:#e4f0fa}
+ html[data-admin-appearance="light"] #admin-nav .classic-app-standalone{background:#e4effb;border-color:#b9d0e6;color:#1d4a6e}
+}
+.mobile-app-entry{margin-top:10px;border-top:1px solid var(--line);font-weight:700}
+
+/* Restore the actual tree: one vertical trunk, horizontal joints into each
+   row, and the last vertical segment ending at the final row's midpoint.
+   The old compact-sidebar rules disabled all junction pseudo-elements. */
+@media(min-width:900px){
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree{
+  border-left:0;position:relative;padding-left:10px;margin-left:18px;
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-sidebar-entry{
+  position:relative;
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-sidebar-entry::after{
+  content:""!important;display:block!important;position:absolute;left:-11px;top:0;
+  height:100%;width:1px;background:#6e89a867;pointer-events:none;z-index:0;
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-sidebar-entry:last-child::after{
+  height:50%;
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-sidebar-entry > :is(.classic-sidebar-child,.classic-settings-tts-toggle)::before{
+  content:""!important;display:block!important;position:absolute;left:-11px;
+  top:50%;width:11px;height:1px;background:#6e89a867;pointer-events:none;z-index:0;
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-sidebar-entry > .classic-settings-tts-toggle{
+  position:relative;
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-tts-subtree{border-left:0;position:relative}
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-tts-subtree > .classic-sidebar-entry::after{
+  content:""!important;display:block!important;position:absolute;left:-9px;top:0;
+  height:100%;width:1px;background:#708aab52;pointer-events:none;
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-tts-subtree > .classic-sidebar-entry:last-child::after{height:50%}
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-tts-subtree > .classic-sidebar-entry > .classic-sidebar-child::before{
+  content:""!important;display:block!important;position:absolute;left:-9px;top:50%;
+  width:9px;height:1px;border:0;transform:none;background:#708aab52;pointer-events:none;
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-sidebar-entry > .classic-sidebar-child::after,
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-tts-subtree > .classic-sidebar-entry > .classic-sidebar-child::after{content:none!important}
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-sidebar-entry::after,
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-sidebar-entry > :is(.classic-sidebar-child,.classic-settings-tts-toggle)::before{background:#8ba7c4b3}
+}
+
+
+/* Settings tree: continuous rails, clear branch levels and no dangling line
+   beside an expanded last child (e.g. Text-to-Speech with its own subpages).
+   Opaque colours plus overlapping segments avoid hairline seams at row gaps. */
+@media(min-width:900px){
+ #admin-nav .classic-settings-group > .classic-sidebar-children{
+  position:relative;padding-left:19px;
+  --settings-rail:#718ead;
+  --settings-rail-sub:#607f9f;
+ }
+ #admin-nav .classic-settings-group > .classic-sidebar-children > .classic-settings-section{
+  position:relative;
+ }
+ /* Level 1: the rail stays aligned behind expanded category panels. */
+ #admin-nav .classic-settings-group > .classic-sidebar-children > .classic-settings-section::before{
+  content:"";position:absolute;left:-13px;top:-9px;bottom:-9px;
+  width:2px;background:var(--settings-rail);pointer-events:none;
+ }
+ #admin-nav .classic-settings-group > .classic-sidebar-children > .classic-settings-section:first-child::before{top:0}
+ #admin-nav .classic-settings-group > .classic-sidebar-children > .classic-settings-section:last-child::before{
+  bottom:auto;height:32px;
+ }
+ #admin-nav .classic-settings-group > .classic-sidebar-children > .classic-settings-section::after{
+  content:"";position:absolute;left:-13px;top:23px;
+  width:19px;height:2px;background:var(--settings-rail);pointer-events:none;
+ }
+ /* Level 2: both rail and page labels move inwards together. */
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree{
+  margin-left:33px;padding-left:15px;
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-sidebar-entry::after{
+  top:-3px;bottom:-3px;height:auto;width:2px;background:var(--settings-rail);
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-sidebar-entry:last-child::after{
+  bottom:auto;height:calc(50% + 3px);
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-sidebar-entry > :is(.classic-sidebar-child,.classic-settings-tts-toggle)::before{
+  height:2px;width:12px;background:var(--settings-rail);
+ }
+ /* A parent with a nested list is taller than its clickable heading.
+    End the outer rail at the HEADING center, not halfway down the nested list. */
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-settings-tts-group:last-child::after{
+  display:none!important;
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-settings-tts-group:last-child > .classic-settings-tts-toggle::after{
+  content:"";display:block;position:absolute;left:-11px;top:-3px;
+  width:2px;height:calc(50% + 3px);background:var(--settings-rail);pointer-events:none;
+ }
+ /* Level 3: inset TTS branch, ending at the last leaf. */
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-tts-subtree{
+  margin-left:16px;padding-left:12px;
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-tts-subtree > .classic-sidebar-entry::after{
+  top:-2px;bottom:-2px;height:auto;width:2px;background:var(--settings-rail-sub);
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-tts-subtree > .classic-sidebar-entry:last-child::after{
+  bottom:auto;height:calc(50% + 2px);
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-tts-subtree > .classic-sidebar-entry > .classic-sidebar-child::before{
+  height:2px;width:10px;background:var(--settings-rail-sub);
+ }
+ html[data-admin-appearance="light"] #admin-nav .classic-settings-group > .classic-sidebar-children{
+  --settings-rail:#819db9;--settings-rail-sub:#96aec5;
+ }
+}
+
+/* Start is the customizable dashboard. Inline editors are not visible until
+   explicitly enabled and do not cover working player or power controls. */
+.admin-dashboard-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.admin-dashboard-actions button{min-height:37px;padding:8px 12px;border-radius:9px}
+#dashboard-customize-toggle[aria-pressed="true"]{background:var(--panel2);border-color:var(--accent2);color:var(--accent2)}
+.dashboard-add-picker,.dashboard-layout-editor{
+ margin:12px 0;padding:14px;border:1px solid var(--line);
+ border-radius:12px;background:var(--panel2)
+}
+.dashboard-add-picker[hidden],.dashboard-layout-editor[hidden],
+.dashboard-widget-toolbar[hidden]{display:none!important}
+.dashboard-add-picker label,.dashboard-layout-editor strong{display:block;font-size:13px;font-weight:700;margin-bottom:9px}
+.dashboard-add-picker input{width:100%;min-height:41px;padding:8px 11px;border-radius:9px}
+.dashboard-add-results{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(185px,100%),1fr));gap:6px;max-height:280px;overflow:auto;margin-top:10px}
+.dashboard-add-results button{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;min-height:51px;padding:9px 11px;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:9px;font-size:12px}
+.dashboard-add-results button:hover{border-color:var(--accent2)}
+.dashboard-add-results small{font-size:10px;color:var(--muted)}
+.dashboard-layout-editor p{margin:0 0 10px!important;font-size:12px}
+.dashboard-hidden-widgets{display:flex;gap:7px;flex-wrap:wrap}
+.dashboard-hidden-widgets button{padding:7px 10px;font-size:12px}
+.admin-dashboard-pin{position:relative;min-width:0}
+.dashboard-pin-edit{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-left:1px solid var(--line)}
+.dashboard-pin-edit button{padding:0;min-height:24px;min-width:29px;border:0;border-radius:5px;background:none;font-size:15px}
+.dashboard-pin-edit button:disabled{opacity:.35}
+.dashboard-grip{display:grid;place-items:center;width:29px;height:25px;cursor:grab;touch-action:none;font-size:18px;color:var(--muted)}
+.admin-dashboard-pin.is-dragging,.mobile-control-card.is-dragging,.quick-health-card.is-dragging{opacity:.5}
+.admin-dashboard-pin[draggable]:hover,.admin-dashboard-pin:has(.dashboard-pin-edit):hover{border-color:var(--accent2)}
+.dashboard-widget-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:5px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--line);order:-1}
+.dashboard-widget-toolbar button{display:grid;place-items:center;width:31px;min-height:29px;padding:2px 5px;font-size:15px;border-radius:7px}
+.dashboard-widget-grip{margin-right:auto;cursor:grab;touch-action:none;color:var(--muted);padding:3px 10px;font-size:19px;line-height:23px}
+[data-dashboard-removed="true"],.dashboard-group-empty{display:none!important}
+@media(max-width:720px){
+ .admin-dashboard-actions{width:100%}
+ .admin-dashboard-actions button{flex:1}
+ .admin-dashboard-favorites{padding:13px}
+ .dashboard-pin-edit{flex-direction:row;padding:0 5px}
+ .dashboard-grip{order:-1}
+ .dashboard-add-results{grid-template-columns:repeat(auto-fill,minmax(min(155px,100%),1fr))}
+}
+
+/* Settings use the same typography, row heights and line weight as the
+   Content/Providers tree. The expanded category is not a background card.
+   Opaque 1px rails and overlapping joints avoid intermittent gaps. */
+@media(min-width:900px){
+ #admin-nav .classic-settings-group > .classic-sidebar-children{
+  margin:4px 0 9px 19px;
+  padding:0 0 0 8px;
+  gap:0;
+  --settings-rail:#53647d;
+  --settings-rail-sub:#53647d;
+ }
+ #admin-nav .classic-sidebar .classic-settings-section,
+ #admin-nav .classic-sidebar .classic-settings-section:has(.classic-settings-category[aria-expanded="true"]){
+  margin:0;gap:0;border:0;border-radius:0;background:transparent;
+ }
+ #admin-nav .classic-sidebar .classic-settings-category,
+ #admin-nav .classic-sidebar .classic-settings-tts-toggle,
+ #admin-nav .classic-sidebar .classic-settings-section .classic-sidebar-child{
+  min-height:36px;
+  padding:7px 7px 7px 12px;
+  gap:6px;
+  border-radius:9px;
+  background:transparent;
+  color:#c5cfdf;
+  font-size:13px;
+  font-weight:500;
+  line-height:1.3;
+ }
+ #admin-nav .classic-sidebar .classic-settings-category.active{
+  background:transparent;color:#d2dfee;box-shadow:none;font-weight:500;
+ }
+ #admin-nav .classic-sidebar .classic-settings-category:hover,
+ #admin-nav .classic-sidebar .classic-settings-tts-toggle:hover,
+ #admin-nav .classic-sidebar .classic-settings-section .classic-sidebar-child:hover{
+  background:#273753;color:#f2f7ff;
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-sidebar-child.active{
+  background:#223958;color:#c1e7ff;font-weight:500;box-shadow:none;
+ }
+ #admin-nav .classic-settings-category-icon{display:none}
+ /* First rail: one shared x coordinate, with segment overlap even when a
+    category is opened/closed or the text wraps to two lines. */
+ #admin-nav .classic-settings-group > .classic-sidebar-children > .classic-settings-section::before{
+  left:-8px;top:-3px;bottom:-3px;width:1px;
+  background:var(--settings-rail);
+ }
+ #admin-nav .classic-settings-group > .classic-sidebar-children > .classic-settings-section:first-child::before{top:0}
+ #admin-nav .classic-settings-group > .classic-sidebar-children > .classic-settings-section:last-child::before{
+  height:calc(50% + 2px);bottom:auto;
+ }
+ #admin-nav .classic-settings-group > .classic-sidebar-children > .classic-settings-section:last-child:has(.classic-settings-subtree:not([hidden]))::before{
+  /* The open category contains its descendants. End at the CATEGORY row. */
+  height:20px;
+ }
+ #admin-nav .classic-settings-group > .classic-sidebar-children > .classic-settings-section::after{
+  left:-8px;top:18px;width:8px;height:1px;background:var(--settings-rail);
+ }
+ /* Children are indented exactly like the provider nested pages. */
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree{
+  margin:1px 0 4px 11px;padding:0 0 0 7px;
+  gap:0;border:0;background:transparent;
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-sidebar-entry::after{
+  left:-8px;top:-3px;bottom:-3px;width:1px;height:auto;
+  background:var(--settings-rail);
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-sidebar-entry:last-child::after{
+  bottom:auto;height:calc(50% + 3px);
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-sidebar-entry > :is(.classic-sidebar-child,.classic-settings-tts-toggle)::before{
+  left:-8px;top:50%;width:8px;height:1px;background:var(--settings-rail);
+ }
+ /* Text-to-Speech opens another level, without turning the parent into a
+    tall category card or drawing a line behind its children. */
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-tts-subtree{
+  margin:1px 0 3px 11px;padding:0 0 0 7px;
+  gap:0;border:0;background:transparent;
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-tts-subtree > .classic-sidebar-entry::after{
+  left:-7px;top:-3px;bottom:-3px;width:1px;height:auto;
+  background:var(--settings-rail-sub);
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-tts-subtree > .classic-sidebar-entry:last-child::after{
+  bottom:auto;height:calc(50% + 3px);
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-tts-subtree > .classic-sidebar-entry > .classic-sidebar-child::before{
+  left:-7px;width:7px;height:1px;background:var(--settings-rail-sub);
+ }
+ #admin-nav .classic-sidebar .classic-settings-section .classic-settings-subtree > .classic-settings-tts-group:last-child > .classic-settings-tts-toggle::after{
+  left:-8px;top:-3px;width:1px;height:calc(50% + 3px);
+  background:var(--settings-rail);
+ }
+ html[data-admin-appearance="light"] #admin-nav .classic-settings-group > .classic-sidebar-children{
+  --settings-rail:#9ab2c9;--settings-rail-sub:#9ab2c9;
+ }
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar .classic-settings-category.active{
+  color:#29425c;background:transparent;
+ }
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar .classic-settings-section:has(.classic-settings-category[aria-expanded="true"]){
+  background:transparent;
+ }
+ html[data-admin-appearance="light"] #admin-nav .classic-sidebar .classic-settings-section .classic-sidebar-child.active{
+  background:#d0e5f8;color:#085588;box-shadow:none;
+ }
+}

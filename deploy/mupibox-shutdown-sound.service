@@ -1,0 +1,26 @@
+[Unit]
+Description=MuPiBox shutdown/reboot sound guard
+# Keep the backend and the complete PipeWire graph alive until ExecStop has
+# returned. systemd reverses After= ordering while stopping units, so this
+# guard stops (and waits for the sound) before the services below are stopped.
+# dbus.service must be in that list too: the guard script runs unprivileged and
+# asks systemd whether the machine is stopping over the system bus. Without the
+# ordering, D-Bus is already gone during a reboot, systemctl fails, and the guard
+# silently skips the sound (observed on the Pi 4 test box).
+After=mupibox-ng.service mupibox-audio-bus.service mupibox-wireplumber.service mupibox-pipewire.service dbus.service
+Wants=mupibox-ng.service mupibox-audio-bus.service
+
+[Service]
+Type=oneshot
+User=mupibox
+Group=mupibox
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/opt/mupibox-release/current/scripts/play-shutdown-sound.sh
+TimeoutStopSec=30
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=false
+
+[Install]
+WantedBy=multi-user.target

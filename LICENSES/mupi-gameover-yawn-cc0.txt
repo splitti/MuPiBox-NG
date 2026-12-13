@@ -1,0 +1,29 @@
+MuPi & die verlorenen Noten – Game Over and stunned-enemy samples
+
+1. GAME OVER THEME II, v2
+   Composer: Cleyton Kauffman
+   Source: https://opengameart.org/content/game-over-theme-ii
+   Original archive:
+   https://opengameart.org/sites/default/files/Game%20Over%20Theme%20II.zip
+   Archive recording: Game Over Theme II/Game Over II ~ v2.ogg
+   License: Creative Commons CC0 1.0 Universal
+   https://creativecommons.org/publicdomain/zero/1.0/
+   MuPi asset: assets/game-music/gameover-theme2-s16le-48k.pcm
+   Processing: mono, resampled to 48kHz 16-bit PCM. Original duration
+   about 8.57 seconds. No extra online download at game runtime.
+
+2. YAWN / SLEEPY ENEMY
+   Source game: Never Heard From Ever Again (NHFEA)
+   Original publisher: Roars Games
+   Source: https://opengameart.org/content/nhfea-sound
+   Original archive: https://opengameart.org/sites/default/files/sound.zip
+   Original recording: sound/as_d_yawn.wav
+   License: Creative Commons CC0 1.0 Universal
+   https://creativecommons.org/publicdomain/zero/1.0/
+   MuPi asset: assets/game-music/enemy-yawn-s16le-48k.pcm
+   Processing: 2.8s excerpt; fade in and fade out, mono,
+   resampled to 48kHz signed 16-bit PCM. Emitted once per full
+   enemy stun, not looped constantly.
+
+Both items are CC0 and usable in open-source distributions without
+mandatory attribution; credits retained to document provenance.

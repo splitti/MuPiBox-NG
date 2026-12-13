@@ -1,0 +1,24 @@
+MuPi & die verlorenen Noten – level victory fanfare
+
+Track: Lively Meadow Victory Fanfare
+Composer: Matthew Pablo
+Original source: https://opengameart.org/content/lively-meadow-victory-fanfare-and-song
+Original archive:
+https://opengameart.org/sites/default/files/Lively%20Meadow%20Collection_0.zip
+Source file in archive: Lively Meadow Collection/Lively Meadow Victory Fanfare.mp3
+
+License: Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+License text: https://creativecommons.org/licenses/by/3.0/
+
+In the MuPiBox NG runtime the music is included at:
+assets/game-music/victory-lively-meadow-s16le-48k.pcm
+
+Transformations:
+- Decoded to mono signed 16-bit PCM at 48 kHz
+- Approximately 7.5 seconds of the standalone Victory Fanfare
+- Short fade-in and fade-out for click-free playback
+- Volume controlled by the existing PipeWire game audio mixer
+- No Internet access or new audio player process needed at runtime
+
+Attribution to Matthew Pablo (and CC BY 3.0 license link) is required on
+redistribution of this track. MuPiBox NG does not claim authorship.

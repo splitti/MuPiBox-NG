@@ -1,0 +1,150 @@
+# Developing MuPiBox NG
+
+MuPiBox NG uses a Go backend with SQLite, a Qt Quick touchscreen, and
+browser-based administration. The source repository is separate from the
+official device-release service. User and hardware documentation is maintained
+at [docs.mupibox.de](https://docs.mupibox.de/ng/en/).
+
+## Build the core executables
+
+Use a Linux development environment, Git, Bash, GNU core utilities, a C
+compiler, and the Go toolchain declared in `go.mod`. The current snapshot
+requires Go 1.26.12. For an ARM64 cross-build on an AMD64 Debian/Ubuntu
+development system, install the `gcc-aarch64-linux-gnu` cross-compiler and
+its ARM64 libc development headers. No production credentials are needed.
+
+Run from the repository root:
+
+```sh
+go mod download
+go mod verify
+scripts/build-source.sh amd64 ./build-amd64
+scripts/build-source.sh arm64 ./build-arm64
+```
+
+The output path must not already exist. These commands produce the five
+core Go executables, source identity where available, and SHA-256 checksums.
+They do not install services, modify the host, create a complete DietPi
+image, or sign a release. A cross-built ARM64 executable must be tested on
+appropriate ARM64 hardware before use.
+
+The native Community Qt runner has its own CMake project under
+`tools/mupi-notes-qt-community/guest-runner/`. Building it requires CMake
+3.22 or newer, a C++17 compiler and Qt 6 Core, Gui, Qml and Quick
+development packages:
+
+```sh
+cmake -S tools/mupi-notes-qt-community/guest-runner -B ./build-qt
+cmake --build ./build-qt
+```
+
+Do not enable test-only runner hooks for production builds.
+
+## Validation
+
+```sh
+go build ./cmd/...
+go vet ./...
+go test -run '^$' ./...
+go test -short ./internal/server ./internal/discovery ./internal/connectivity ./internal/themepacks -run 'Test(GetHostnameEndpoint|PutHostname.*|NativePowerCapability|UnprotectedAdminAPIRejectsCredentialWrites|SafeInstanceName|SetHostname.*|SyntheticSDKFixtureParity|ImportSyntheticSDKFixtureAndReexport)$'
+node --check webui/static/admin/admin.js
+```
+
+The compile-only test command checks all packages; it does not execute the
+test suite. Some additional tests require runtime packaging scripts, Linux
+services, real hardware or external provider access. Those are not
+validated by the initial source CI. Use synthetic data, not production
+devices or accounts, in development and tests.
+
+## Official installation and updates
+
+Follow the [installation documentation](https://docs.mupibox.de/ng/en/installation/)
+for a supported device release. This source snapshot does not contain the
+complete official device provisioning, signing or publishing infrastructure.
+A locally compiled binary is not an official signed update. Do not copy
+credentials, signing keys, personal logs or device configuration into this
+repository. See [SECURITY.md](SECURITY.md) for private vulnerability reports.
+
+
+The included DietPi profiles are first-boot configuration templates, not a
+complete image-building system. DHCP is enabled by default; static network
+values are documentation examples that must be replaced if static addressing
+is enabled. The public initial password and Dropbear settings are retained
+for compatibility. See [SECURITY.md](SECURITY.md). Do not use the installation
+scripts on a production device for development testing.
+
+
+## Development and release separation
+
+The main and develop branches contain the reviewed product source.
+Use short-lived feature and fix branches for normal development. Experimental
+provider implementations must remain separately reviewed and must not enter
+a released runtime without security, licensing and device acceptance.
+The official signing credentials and publication infrastructure are never
+part of this repository. A successful local build or source commit does
+not by itself publish a device release.
+
+## Independent ARM64 device package
+
+The runtime inventory in `release/runtime-inputs.json` defines the complete
+device package. No historical release archive or private development
+repository is required. All five core programs, both Sendspin executables
+and the isolated Qt guest runner are built from source.
+
+Build the C++ receiver and Qt runner in a Debian 12 native ARM64 or AMD64
+cross-build environment. For an AMD64 cross build, install the Debian 12
+cross compilers, CMake, Make, Patch, Git, pkg-config, ARM64 PipeWire and
+DNS-SD development packages (including libavahi-compat-libdnssd-dev), SSL
+development headers, ARM64 Qt6 base/declarative development libraries and
+native Qt6 host tools. Keep these build dependencies separate from device
+runtime installations. The C++ recipe rejects a missing DNS-SD backend,
+and both recipes reject an unsupported ARM64/glibc ABI.
+
+Use a clean checkout and new output directories outside it:
+
+```sh
+scripts/build-source.sh arm64 ../ng-core-arm64
+mkdir ../ng-sendspin
+scripts/build-sendspin-player.sh ../ng-sendspin/sendspin-player ../ng-sendspin/sendspin-dependencies.txt
+# Run these two recipes in the Debian 12 build environment:
+scripts/build-sendspin-cpp-bookworm.sh ../ng-cpp
+scripts/build-qt-guest-runner.sh ../ng-qt
+# Inspect the actual build outputs against their exact source inputs:
+python3 scripts/runtime-build-receipt.py cpp --source-dir . --output-dir ../ng-cpp
+python3 scripts/runtime-build-receipt.py qt --source-dir . --output-dir ../ng-qt
+python3 scripts/package-device-test.py \
+  --core-dir ../ng-core-arm64 --sendspin-dir ../ng-sendspin \
+  --cpp-dir ../ng-cpp --qt-dir ../ng-qt --out ../ng-device
+python3 scripts/verify-device-package.py \
+  ../ng-device/mupibox-ng-$(cat VERSION)-linux-arm64.tar.gz \
+  ../ng-device/BUILD-PROVENANCE.json
+```
+
+If the C++/Qt builds run from a source archive in the isolated environment,
+record receipts against that exact archive, then transfer the output
+directories and receipts to the clean checkout. The assembler validates
+recipe hashes, upstream revisions, notices, ARM64 ELF metadata and output
+hashes. These local integrity records are not cryptographic signatures or
+a substitute for a trusted build machine.
+
+The package is unsigned. The official signing and publication process
+remains separate and private. Use `--stable-build` only for an unsigned
+numeric stable version after release acceptance. Never upload local
+unapproved artifacts to official update channels.
+
+### GitHub dependency graph
+
+GitHub may retain obsolete module versions from historical Go checksums.
+Use the actual selected module graph, never dismiss alerts merely because
+a new version appears in go.mod. On a clean checkout of the exact current
+remote default branch, after `go mod verify` and vulnerability analysis:
+
+```sh
+test "$(git rev-parse HEAD)" = "$(git ls-remote --heads origin main | cut -f1)"
+python3 scripts/dependency-snapshot.py > ../go-dependency-snapshot.json
+gh api --method POST repos/splitti/MuPiBox-NG/dependency-graph/snapshots \
+  --input ../go-dependency-snapshot.json
+```
+
+Check the resulting dependency graph and alert state. This manual maintainer
+operation deliberately does not grant write credentials to pull request CI.

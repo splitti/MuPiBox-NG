@@ -1,0 +1,176 @@
+package updater
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+)
+
+func TestSystemctlServicesStopsCriticalAndOptionalUnitsTogether(t *testing.T) {
+	var calls [][]string
+	s := SystemctlServices{
+		Units:         []string{"mupibox-ng.service", "mupibox-system-agent.service"},
+		OptionalUnits: []string{"mupibox-ui.service"},
+		run: func(_ context.Context, args ...string) error {
+			calls = append(calls, append([]string{}, args...))
+			return nil
+		},
+	}
+	if err := s.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{"stop", "mupibox-ng.service", "mupibox-system-agent.service", "mupibox-ui.service"}}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("calls=%v want=%v", calls, want)
+	}
+}
+
+func TestSystemctlServicesOptionalStartFailureIsNonFatal(t *testing.T) {
+	var calls [][]string
+	s := SystemctlServices{
+		Units:         []string{"mupibox-ng.service", "mupibox-system-agent.service"},
+		OptionalUnits: []string{"mupibox-ui.service"},
+		run: func(_ context.Context, args ...string) error {
+			calls = append(calls, append([]string{}, args...))
+			if len(args) > 1 && args[1] == "mupibox-ui.service" {
+				return errors.New("display unavailable")
+			}
+			return nil
+		},
+	}
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatalf("optional unit failure must not fail update: %v", err)
+	}
+	want := [][]string{
+		{"start", "mupibox-ng.service", "mupibox-system-agent.service"},
+		{"start", "mupibox-ui.service"},
+	}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("calls=%v want=%v", calls, want)
+	}
+}
+
+func TestSystemctlServicesCriticalStartFailureIsFatal(t *testing.T) {
+	criticalErr := errors.New("backend failed")
+	var calls [][]string
+	s := SystemctlServices{
+		Units:         []string{"mupibox-ng.service"},
+		OptionalUnits: []string{"mupibox-ui.service"},
+		run: func(_ context.Context, args ...string) error {
+			calls = append(calls, append([]string{}, args...))
+			return criticalErr
+		},
+	}
+	if err := s.Start(context.Background()); !errors.Is(err, criticalErr) {
+		t.Fatalf("expected critical error, got %v", err)
+	}
+	want := [][]string{{"start", "mupibox-ng.service"}}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("optional units must not start after critical failure: calls=%v", calls)
+	}
+}
+
+func TestSystemctlServicesQuiescesPort80BeforeBackingUpAndRestoresIt(t *testing.T) {
+	var calls [][]string
+	active := map[string]bool{"mupibox-web-port80.socket": true, "mupibox-web-port80.service": true}
+	s := &SystemctlServices{
+		Units:          []string{"mupibox-ng.service", "mupibox-system-agent.service"},
+		OptionalUnits:  []string{"mupibox-spotify.service"},
+		SocketUnits:    []string{"mupibox-web-port80.socket"},
+		DependentUnits: []string{"mupibox-web-port80.service"},
+		run: func(_ context.Context, args ...string) error {
+			calls = append(calls, append([]string{}, args...))
+			switch args[0] {
+			case "is-active":
+				if active[args[2]] {
+					return nil
+				}
+				return errors.New("inactive or not installed")
+			case "stop":
+				for _, unit := range args[1:] {
+					active[unit] = false
+				}
+			case "start":
+				for _, unit := range args[1:] {
+					active[unit] = true
+				}
+			}
+			return nil
+		},
+	}
+	if err := s.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{
+		{"is-active", "--quiet", "mupibox-web-port80.socket"},
+		{"stop", "mupibox-web-port80.socket"},
+		{"is-active", "--quiet", "mupibox-web-port80.socket"},
+		{"is-active", "--quiet", "mupibox-web-port80.service"},
+		{"stop", "mupibox-web-port80.service"},
+		{"stop", "mupibox-ng.service", "mupibox-system-agent.service", "mupibox-spotify.service"},
+		{"start", "mupibox-ng.service", "mupibox-system-agent.service"},
+		{"start", "mupibox-spotify.service"},
+		{"start", "mupibox-web-port80.socket"},
+	}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("calls=%v want=%v", calls, want)
+	}
+}
+
+func TestSystemctlServicesDoesNotEnableInactiveSocket(t *testing.T) {
+	var calls [][]string
+	s := &SystemctlServices{
+		Units: []string{"mupibox-ng.service"},
+		SocketUnits: []string{"mupibox-web-port80.socket"},
+		DependentUnits: []string{"mupibox-web-port80.service"},
+		run: func(_ context.Context, args ...string) error {
+			calls = append(calls, append([]string{}, args...))
+			if args[0] == "is-active" {
+				return errors.New("inactive or missing")
+			}
+			return nil
+		},
+	}
+	if err := s.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{
+		{"is-active", "--quiet", "mupibox-web-port80.socket"},
+		{"is-active", "--quiet", "mupibox-web-port80.service"},
+		{"stop", "mupibox-ng.service"},
+		{"start", "mupibox-ng.service"},
+	}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("inactive port80 socket must remain inactive: calls=%v want=%v", calls, want)
+	}
+}
+
+func TestSystemctlServicesRefusesToStopBackendIfListenerRemainsActive(t *testing.T) {
+	var calls [][]string
+	s := &SystemctlServices{
+		Units: []string{"mupibox-ng.service"},
+		SocketUnits: []string{"mupibox-web-port80.socket"},
+		run: func(_ context.Context, args ...string) error {
+			calls = append(calls, append([]string{}, args...))
+			return nil // socket remains active despite a successful stop job
+		},
+	}
+	if err := s.Stop(context.Background()); err == nil {
+		t.Fatal("must refuse backup if the socket is still active")
+	}
+	want := [][]string{
+		{"is-active", "--quiet", "mupibox-web-port80.socket"},
+		{"stop", "mupibox-web-port80.socket"},
+		{"is-active", "--quiet", "mupibox-web-port80.socket"},
+	}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("must not stop backend after listener failure: calls=%v want=%v", calls, want)
+	}
+}

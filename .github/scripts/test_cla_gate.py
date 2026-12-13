@@ -1,0 +1,25 @@
+import hashlib
+import unittest
+from cla_gate import evaluate
+class Tests(unittest.TestCase):
+    def setUp(self):
+        self.owner=1
+        self.a={"id":2,"type":"User"}
+        self.b={"id":3,"type":"User"}
+        self.sha="a"*40
+        self.doc=b"approved fixture agreement"
+        self.policy={"active":True,"version":"1.0","agreement_sha256":hashlib.sha256(self.doc).hexdigest()}
+    def check(self,users,signers=(),policy=None,coauthor=False):
+        pr={"head":{"sha":self.sha},"commits":len(users),"user":users[0]}
+        commits=[{"author":u,"commit":{"message":"test"+("\nCo-authored-by: fixture" if coauthor else "")}} for u in users]
+        phrase=f'I accept MuPiBox NG CLA 1.0 ({self.policy["agreement_sha256"]}) for revision {self.sha}.'
+        comments=[{"user":u,"body":phrase,"created_at":"t","updated_at":"t"} for u in signers]
+        return evaluate(pr,commits,comments,self.owner,policy or self.policy,self.doc)[0]
+    def test_owner(self):self.assertTrue(self.check([{"id":1,"type":"User"}]))
+    def test_draft_blocks(self):self.assertFalse(self.check([self.a],[self.a],{"active":False}))
+    def test_acceptance(self):self.assertTrue(self.check([self.a],[self.a]))
+    def test_all_authors(self):self.assertFalse(self.check([self.a,self.b],[self.a]));self.assertTrue(self.check([self.a,self.b],[self.a,self.b]))
+    def test_coauthor(self):self.assertFalse(self.check([self.a],[self.a],coauthor=True))
+    def test_invalid_hash(self):self.assertFalse(self.check([self.a],[self.a],{**self.policy,"agreement_sha256":"0"*64}))
+    def test_bot(self):self.assertTrue(self.check([{"id":49699333,"type":"Bot","login":"dependabot[bot]"}]));self.assertFalse(self.check([{"id":4,"type":"Bot","login":"other"}]))
+if __name__=="__main__":unittest.main()

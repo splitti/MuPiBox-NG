@@ -1,0 +1,3 @@
+# Only SPI0 CE0/CE1 are made available to the mupibox service via spi group.
+# SPI remains disabled until an administrator explicitly sets dtparam=spi=on.
+SUBSYSTEM=="spidev", KERNEL=="spidev0.[01]", GROUP="spi", MODE="0660"

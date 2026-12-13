@@ -1,0 +1,428 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"mupibox/internal/core"
+	"mupibox/internal/store"
+	"net/http"
+	"time"
+)
+
+const sendspinVolumeRefreshInterval = 4 * time.Second
+
+// MA controls the Sendspin player separately from mpv. Locate only the
+// Sendspin identity that physically belongs to this box. A remote target
+// selected in MA must never have its volume changed by local +/- controls.
+func (a *API) localMusicAssistantVolume(ctx context.Context) (string, int, error) {
+	if a.Store == nil {
+		return "", 0, errors.New("settings unavailable")
+	}
+	settings, ok, err := a.Store.LoadBoxSettings()
+	if err != nil {
+		return "", 0, err
+	}
+	if !ok || !settings.Services.Sendspin.Enabled || !settings.Providers.MusicAssistant.Enabled {
+		return "", 0, errors.New("local Sendspin player is disabled")
+	}
+	players, err := a.musicAssistantPlayers(ctx)
+	if err != nil {
+		return "", 0, err
+	}
+	for _, p := range players {
+		local, _ := p["local"].(bool)
+		id, _ := p["id"].(string)
+		if !local || id == "" {
+			continue
+		}
+		if available, ok := p["available"].(bool); ok && !available {
+			continue
+		}
+		vol, ok := p["volume_level"].(float64)
+		if !ok {
+			return "", 0, errors.New("Music Assistant did not report local Sendspin volume")
+		}
+		return id, clampVolumePercent(int(vol + 0.5)), nil
+	}
+	return "", 0, errors.New("local Music Assistant Sendspin player is not available")
+}
+
+func (a *API) maMaxVolume() int {
+	settings, err := a.currentSettings()
+	if err != nil {
+		return 60
+	}
+	if settings.Audio.MaxVolume > 0 {
+		return store.EffectiveOutputMaxVolume(settings)
+	}
+	return 60
+}
+
+func (a *API) setLocalMusicAssistantVolume(ctx context.Context, id string, vol int) (int, error) {
+	if id == "" {
+		return 0, errors.New("local Sendspin player is not selected")
+	}
+	vol = min(clampVolumePercent(vol), a.maMaxVolume())
+	if a.cppLabSelected() {
+		// Local controls must never change MA group volume.
+		currentID, err := a.resolveLocalMusicAssistantPlayerID(ctx)
+		if err != nil || currentID != id {
+			return 0, errors.New("C++ local receiver identity changed")
+		}
+		// Respect the currently acknowledged ceiling, including a temporary
+		// zero cap during an output transition. Do not raise policy here.
+		before, err := readCppLabStatus(ctx)
+		if err != nil {
+			return 0, err
+		}
+		if before.Cap >= 0 {
+			vol = min(vol, before.Cap)
+		}
+		if vol == 0 {
+			if _, err := cppLabCommand(ctx, "player-mute", "on"); err != nil {
+				return 0, err
+			}
+		}
+		if _, err := cppLabCommand(ctx, "player-vol", fmt.Sprint(vol)); err != nil {
+			return 0, err
+		}
+		if vol != 0 {
+			if _, err := cppLabCommand(ctx, "player-mute", "off"); err != nil {
+				return 0, err
+			}
+		}
+		status, err := readCppLabStatus(ctx)
+		if err != nil || !status.Connected || !status.Paired || cppEffectiveVolume(status) != vol {
+			return 0, errors.New("C++ local volume readback mismatch")
+		}
+		a.maVolumeMu.Lock()
+		a.maVolumeUpdated, a.maVolumeValue, a.maVolumeKnown = time.Now(), vol, true
+		a.maVolumeMu.Unlock()
+		return vol, nil
+	}
+	cfg, token, err := a.externalProviderConfig("music-assistant")
+	if err != nil {
+		return 0, err
+	}
+	if err = maCall(ctx, cfg.ServerURL, token, "players/cmd/volume_set", map[string]any{
+		"player_id": id, "volume_level": vol,
+	}, nil); err != nil {
+		return 0, err
+	}
+	a.maVolumeMu.Lock()
+	a.maVolumeUpdated = time.Now()
+	a.maVolumeValue = vol
+	a.maVolumeKnown = true
+	a.maVolumeMu.Unlock()
+	return vol, nil
+}
+
+// Verify actual MA readback, not the optimistic volume-set cache.
+func (a *API) confirmLocalMAMute(ctx context.Context, expectedID string) error {
+	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	for {
+		id, volume, err := a.localMusicAssistantVolume(ctx)
+		if err == nil && id == expectedID && volume == 0 {
+			return nil
+		}
+		if err == nil && id != expectedID {
+			return errors.New("Music Assistant local player changed during mute confirmation")
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("Music Assistant did not confirm zero volume; playback not started")
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func (a *API) musicAssistantAdjustVolume(ctx context.Context, step int) error {
+	_, err := a.setSendspinBoxVolume(ctx, step, true)
+	return err
+}
+
+// setSendspinBoxVolume moves the real local Sendspin output and the shared
+// MuPiBox volume together. Never control the configured MA remote player.
+func (a *API) setSendspinBoxVolume(ctx context.Context, requested int, relative bool) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	id, current, err := a.localMusicAssistantVolume(ctx)
+	if err != nil {
+		return 0, err
+	}
+	target := requested
+	if relative {
+		target = current + requested
+	}
+	target = min(clampVolumePercent(target), a.maMaxVolume())
+	if a.Player != nil {
+		target = a.clampBoxVolume(target)
+	}
+	volume, err := a.setLocalMusicAssistantVolume(ctx, id, target)
+	if err != nil {
+		return 0, err
+	}
+	if a.Player != nil {
+		if err := a.Player.Execute(core.Command{Action: "volume", Value: float64(volume)}); err != nil {
+			return volume, fmt.Errorf("Music Assistant volume changed but box volume sync failed: %w", err)
+		}
+	}
+	return volume, nil
+}
+
+func (a *API) controlSendspinPlayback(ctx context.Context, command TransportCommand) error {
+	action := map[TransportCommand]string{CommandNext: "next", CommandPrevious: "previous"}[command]
+	if command == CommandPlayPause {
+		state, _, active := a.sendspinPlaybackSnapshot()
+		if !active {
+			return errors.New("no active local Music Assistant queue")
+		}
+		action = "pause"
+		if state == "paused" {
+			action = "play"
+		}
+	}
+	return a.controlLocalMusicAssistant(ctx, action)
+}
+
+// All local MA controls share the same pause intent and source validation.
+func (a *API) controlLocalMusicAssistant(ctx context.Context, action string) error {
+	if action == "stop" || action == "next" || action == "previous" {
+		a.cancelMAAlbumStop()
+	}
+	command := map[string]string{"pause": "player_queues/pause", "play": "player_queues/play", "stop": "player_queues/stop", "next": "player_queues/next", "previous": "player_queues/previous"}[action]
+	if command == "" {
+		return errors.New("unsupported Music Assistant control")
+	}
+	if action != "pause" && action != "stop" {
+		if err := a.parentalPlaybackAllowed("music-assistant"); err != nil {
+			return err
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	// Serialize transport with the shared probe and local source handoff.
+	// Readers never take the refresh mutex, so UI polling stays responsive.
+	a.sendspinProbeRefreshMu.Lock()
+	defer a.sendspinProbeRefreshMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	a.sendspinProbeMu.Lock()
+	a.sendspinControlPending = a.sendspinProbePlaying && !a.sendspinProbeAt.IsZero() &&
+		time.Since(a.sendspinProbeAt) < 3*sendspinProbeCacheDuration
+	a.sendspinProbeMu.Unlock()
+	defer func() {
+		a.sendspinProbeMu.Lock()
+		a.sendspinControlPending = false
+		a.sendspinProbeMu.Unlock()
+	}()
+	state, player, err := a.musicAssistantLocalPlayback(ctx)
+	if err != nil {
+		return err
+	}
+	if paused, ok := a.pausedSendspinPlayer(state, player); ok {
+		state, player = maText(paused["state"]), paused
+	}
+	id := maText(player["id"])
+	if id == "" || (state != "playing" && state != "paused" && state != "buffering") {
+		return errors.New("no active local Music Assistant queue to control")
+	}
+	if action == "pause" && state == "paused" {
+		a.noteSendspinPause(player)
+		return nil
+	}
+	if action == "play" && state == "playing" {
+		// A stale playing response can arrive after a successful pause.
+		// Honor the explicit resume of the verified same paused queue.
+		if _, paused := a.pausedSendspinPlayer("paused", player); !paused {
+			return nil
+		}
+	}
+	cfg, token, err := a.externalProviderConfig("music-assistant")
+	if err != nil {
+		return err
+	}
+	if err = maCall(ctx, cfg.ServerURL, token, command, map[string]any{"queue_id": id}, nil); err != nil {
+		return err
+	}
+	switch action {
+	case "pause":
+		a.noteSendspinPause(player)
+	case "stop":
+		// The RPC acknowledgment is not a stopped stream. Keep the current
+		// source visible until this physical queue confirms termination.
+		for {
+			stopState, stoppedPlayer, stopErr := a.musicAssistantLocalPlayback(ctx)
+			if stopErr == nil && maText(stoppedPlayer["id"]) == id &&
+				(stopState == "idle" || stopState == "stopped" || stopState == "off") {
+				running, probeErr := probeSendspinPipewire(ctx)
+				if probeErr != nil || !running {
+					a.markSendspinLocalHandoff(player)
+					break
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("Music Assistant did not confirm stop: %w", ctx.Err())
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+	case "play":
+		a.noteSendspinResume(player)
+	case "next", "previous":
+		a.releaseSendspinLocalHandoff()
+	}
+	return nil
+}
+
+func (a *API) refreshSendspinVolume() {
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	id, volume, err := a.localMusicAssistantVolume(ctx)
+	maxVolume := a.maMaxVolume()
+	if err == nil && volume > maxVolume {
+		volume, err = a.setLocalMusicAssistantVolume(ctx, id, maxVolume)
+	}
+	a.maVolumeMu.Lock()
+	defer a.maVolumeMu.Unlock()
+	// A UI command may have changed the volume while an older poll was in
+	// progress. Never restore its stale result over the newer command.
+	if !a.maVolumeUpdated.After(started) {
+		if err == nil {
+			a.maVolumeValue = volume
+			a.maVolumeKnown = true
+		} else {
+			a.maVolumeKnown = false
+		}
+		a.maVolumeUpdated = time.Now()
+	}
+	a.maVolumeFetching = false
+}
+
+func (a *API) sendspinVolumeSnapshot() (int, bool) {
+	now := time.Now()
+	a.maVolumeMu.Lock()
+	if !a.maVolumeFetching && now.Sub(a.maVolumeUpdated) >= sendspinVolumeRefreshInterval {
+		a.maVolumeFetching = true
+		go a.refreshSendspinVolume()
+	}
+	volume, known := a.maVolumeValue, a.maVolumeKnown
+	a.maVolumeMu.Unlock()
+	return volume, known
+}
+
+// Called by the local Sendspin systemd unit after every process start.
+// sendspin-go v1.8.x does not expose a player.yaml startup volume, and
+// announces 100% on reconnect. Apply the current box volume, which
+// initially is the startup value but may subsequently have been muted.
+func (a *API) applySendspinStartupVolume(ctx context.Context) (int, error) {
+	if a.Store == nil {
+		return 0, errors.New("settings unavailable")
+	}
+	settings, ok, err := a.Store.LoadBoxSettings()
+	if err != nil {
+		return 0, err
+	}
+	if !ok || !settings.Services.Sendspin.Enabled || !settings.Providers.MusicAssistant.Enabled {
+		return 0, errors.New("local Sendspin is disabled")
+	}
+	playerID, current, err := a.localMusicAssistantVolume(ctx)
+	if err != nil {
+		return 0, err
+	}
+	// On a full NG boot, the Controller already holds startup volume.
+	// On a Sendspin-only restart it holds the user's latest volume instead.
+	// Do not turn a muted box up to its configured boot level on reconnect.
+	target := min(store.EffectiveOutputMaxVolume(settings), a.currentBoxVolume())
+	if current != target {
+		if _, err := a.setLocalMusicAssistantVolume(ctx, playerID, target); err != nil {
+			return 0, err
+		}
+	}
+	if target == 0 {
+		if err := a.confirmLocalMAMute(ctx, playerID); err != nil {
+			return 0, err
+		}
+	}
+	return target, nil
+}
+
+func (a *API) registerLocalSendspinVolumeRoute(mux *http.ServeMux) {
+	// Must remain loopback-only: neither a browser nor a remote HA client
+	// may reset the player's volume behind the box user's back.
+	mux.HandleFunc("POST /api/ui/sendspin-startup-volume", func(w http.ResponseWriter, r *http.Request) {
+		if !requestIsLoopback(r) {
+			problem(w, http.StatusForbidden, errors.New("local service only"))
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		volume, err := a.applySendspinStartupVolume(ctx)
+		if err != nil {
+			problem(w, http.StatusServiceUnavailable, err)
+			return
+		}
+		jsonResponse(w, http.StatusOK, map[string]int{"volume": volume})
+	})
+	mux.HandleFunc("POST /api/ui/music-assistant-control", func(w http.ResponseWriter, r *http.Request) {
+		if !requestIsLoopback(r) {
+			problem(w, http.StatusForbidden, errors.New("local UI only"))
+			return
+		}
+		if !a.sendspinSessionActive(false) && !a.sendspinSessionActive(true) {
+			problem(w, http.StatusConflict, errors.New("no local Music Assistant session"))
+			return
+		}
+		var input struct {
+			Action string `json:"action"`
+		}
+		if err := decode(w, r, &input); err != nil {
+			problem(w, http.StatusBadRequest, err)
+			return
+		}
+		if err := a.controlLocalMusicAssistant(r.Context(), input.Action); err != nil {
+			problem(w, http.StatusBadGateway, err)
+			return
+		}
+		jsonResponse(w, http.StatusOK, map[string]any{"ok": true})
+	})
+	mux.HandleFunc("POST /api/ui/music-assistant-volume", func(w http.ResponseWriter, r *http.Request) {
+		if !requestIsLoopback(r) {
+			problem(w, http.StatusForbidden, errors.New("local UI only"))
+			return
+		}
+		if !a.sendspinSessionActive(true) {
+			problem(w, http.StatusConflict, errors.New("no local Sendspin audio session is active"))
+			return
+		}
+		var input struct {
+			Volume int `json:"volume"`
+		}
+		if err := decode(w, r, &input); err != nil {
+			problem(w, http.StatusBadRequest, err)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+		defer cancel()
+		volume, err := a.setSendspinBoxVolume(ctx, input.Volume, false)
+		if err != nil {
+			problem(w, http.StatusBadGateway, err)
+			return
+		}
+		jsonResponse(w, http.StatusOK, map[string]int{"volume": volume})
+	})
+}
+
+// Suppress stale volume when the Sendspin service is disabled (e.g. changed
+// output target). No music is started by these controls.
+func (a *API) sendspinVolumeSummary() string {
+	vol, ok := a.sendspinVolumeSnapshot()
+	if !ok {
+		return "unavailable"
+	}
+	return fmt.Sprintf("%d%%", vol)
+}

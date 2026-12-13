@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#4036a8"/><stop offset="1" stop-color="#161a38"/></linearGradient></defs>
+<rect width="800" height="800" rx="96" fill="url(#g)"/>
+<circle cx="240" cy="285" r="100" fill="#5dade2"/><circle cx="560" cy="285" r="100" fill="#f4d03f"/>
+<circle cx="240" cy="535" r="100" fill="#58d68d"/><circle cx="560" cy="535" r="100" fill="#af7ac5"/>
+<path d="M400 180l28 57 63 9-46 44 11 63-56-30-56 30 11-63-46-44 63-9z" fill="#fff" opacity=".94"/>
+<text x="400" y="720" text-anchor="middle" font-family="sans-serif" font-size="70" font-weight="700" fill="#fff">SPIELE</text>
+</svg>

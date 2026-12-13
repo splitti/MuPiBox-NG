@@ -1,0 +1,2 @@
+# Verbatim upstream licence texts (SIL OFL) keep their original whitespace.
+LICENSES/font-*.txt whitespace=-trailing-space,-cr-at-eol,-blank-at-eol,-space-before-tab

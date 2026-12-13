@@ -1,0 +1,10 @@
+[Unit]
+Description=MuPiBox Web access on HTTP port 80
+
+[Socket]
+ListenStream=0.0.0.0:80
+NoDelay=true
+Service=mupibox-web-port80.service
+
+[Install]
+WantedBy=sockets.target

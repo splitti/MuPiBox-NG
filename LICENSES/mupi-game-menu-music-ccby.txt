@@ -1,0 +1,20 @@
+MuPi & die verlorenen Noten – title/menu loop
+
+Title: Game music 001
+Author: phoenix_the_maker
+Source: https://freesound.org/people/phoenix_the_maker/sounds/719854/
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+License text: https://creativecommons.org/licenses/by/4.0/
+
+Distributed audio: assets/game-music/menu-719854-s16le-24k.pcm
+This file is made from the public Freesound HQ MP3 preview
+https://cdn.freesound.org/previews/719/719854_15006442-hq.mp3
+The publicly accessible preview contains approximately 58 seconds of
+music, though Freesound lists 277.63 seconds for the complete recording.
+Processing: downmixed to mono, resampled to 24 kHz signed 16-bit PCM,
+0.25s fade in and 0.88s fade out for smooth repeated playback. Live
+playback is resampled to 48 kHz and volume-limited by the game audio mixer.
+The composition itself has not been changed.
+
+Credit is required in redistributions and copies of the sound under
+CC BY 4.0. MuPiBox NG does not claim ownership of this work.

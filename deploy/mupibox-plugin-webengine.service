@@ -1,0 +1,13 @@
+[Unit]
+Description=MuPiBox-NG install optional Qt6 WebEngine after Admin confirmation
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/bin/bash /opt/mupibox-release/current/scripts/ensure-plugin-webengine.sh
+TimeoutStartSec=15min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true

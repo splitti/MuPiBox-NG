@@ -1,0 +1,26 @@
+[Unit]
+Description=MuPiBox WirePlumber session manager
+After=mupibox-pipewire.service
+Requires=mupibox-pipewire.service
+
+[Service]
+Type=simple
+User=mupibox
+Group=mupibox
+SupplementaryGroups=audio
+Environment=XDG_RUNTIME_DIR=/run/mupibox-pipewire
+Environment=PIPEWIRE_RUNTIME_DIR=/run/mupibox-pipewire
+# main-embedded is WirePlumber's system-wide, stateless appliance profile:
+# no desktop session reservation/portal state and no restored volume/routes.
+ExecStart=/usr/bin/wireplumber --profile=main-embedded
+# If WirePlumber detects local ALSA playback hardware (Pi, I2S, USB) but
+# exposes no real output sink at cold boot, trigger up to two recovery retries.
+# Deliberately absent Bluetooth/network and HDMI-only outputs are excluded.
+ExecStartPost=/opt/mupibox-release/current/scripts/check-wireplumber-audio.sh
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
