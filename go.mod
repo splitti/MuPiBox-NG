@@ -4,7 +4,7 @@ go 1.26.0
 
 toolchain go1.26.12
 
-require github.com/mattn/go-sqlite3 v1.14.32
+require github.com/mattn/go-sqlite3 v1.14.53
 
 require github.com/coder/websocket v1.8.15
 
