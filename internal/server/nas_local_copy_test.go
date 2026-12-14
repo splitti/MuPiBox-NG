@@ -249,6 +249,19 @@ func stringsHasPathPrefix(path, root string) bool {
 	return err == nil && rel != ".." && rel != "" && rel[0] != '.'
 }
 
+func TestNASLocalCopyPreservesLegacyRelativeTargets(t *testing.T) {
+	api := &API{MusicDir: t.TempDir()}
+	for _, target := range []string{"Old Copy", "Musik/Mein Album", "NAS/Share"} {
+		dir, err := api.nasOpenTarget(store.NASLocalCopy{Target: target}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir.Close()
+		if _, err := os.Stat(filepath.Join(api.MusicDir, filepath.FromSlash(target))); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 func TestNASLocalCopyRejectsExternalSymlinkTargets(t *testing.T) {
 	src, dst, outside := t.TempDir(), t.TempDir(), t.TempDir()
 	if err := os.Mkdir(filepath.Join(src, "album"), 0700); err != nil {
@@ -275,7 +288,7 @@ func TestNASLocalCopyRejectsExternalSymlinkTargets(t *testing.T) {
 		t.Fatal("outside directory modified")
 	}
 	api := &API{MusicDir: dst}
-	for _, target := range []string{"NAS", "OtherAlbum", "NAS/../OtherAlbum", "NAS/a/../../OtherAlbum"} {
+	for _, target := range []string{"NAS", "", ".", "/outside", "NAS/../OtherAlbum", "NAS/a/../../OtherAlbum"} {
 		if _, err := api.nasLocalCopyTargetDir(store.NASLocalCopy{Target: target}); err == nil {
 			t.Fatalf("unsafe target accepted: %s", target)
 		}
