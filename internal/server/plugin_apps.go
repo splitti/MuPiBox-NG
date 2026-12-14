@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"io"
 	"log"
 	"mime"
@@ -656,8 +657,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 				controller = "true"
 			}
 		}
-		html := strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(pluginAppRunnerPage, "__APP_ID__", id), "__ENTRY__", app.Entry), "__CONTROLLER__", controller)
-		_, _ = io.WriteString(w, html)
+		renderPluginHostPage(w, pluginAppHostTemplate, pluginHostPageData{AppID: app.ID, Entry: app.Entry, Controller: controller})
 	})
 	mux.HandleFunc("GET /plugin-apps/runner.js", func(w http.ResponseWriter, r *http.Request) {
 		if !a.adminAuthenticated(r) {
@@ -670,7 +670,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 	})
 }
 
-const pluginAppRunnerPage = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>MuPiBox Community App</title><style>html,body{margin:0;height:100%;background:#101e36;color:white;font-family:system-ui}body{display:flex;flex-direction:column}header{display:flex;justify-content:space-between;align-items:center;padding:7px 14px;font-size:14px}button{background:#4d8cff;color:#fff;border:0;padding:7px 16px;border-radius:8px}iframe{flex:1;border:0;width:100%;min-height:0}#status{font-size:12px;color:#cdd6e0;margin-left:12px}</style></head><body data-app-id="__APP_ID__" data-entry="__ENTRY__" data-controller="__CONTROLLER__"><header><span>MuPiBox · Community App <span id="status"></span></span><button id="close" type="button">Schließen</button></header><iframe id="game" title="Community App" sandbox="allow-scripts"></iframe><script src="/plugin-apps/runner.js"></script></body></html>`
+const pluginAppRunnerPage = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>MuPiBox Community App</title><style>html,body{margin:0;height:100%;background:#101e36;color:white;font-family:system-ui}body{display:flex;flex-direction:column}header{display:flex;justify-content:space-between;align-items:center;padding:7px 14px;font-size:14px}button{background:#4d8cff;color:#fff;border:0;padding:7px 16px;border-radius:8px}iframe{flex:1;border:0;width:100%;min-height:0}#status{font-size:12px;color:#cdd6e0;margin-left:12px}</style></head><body data-app-id="{{.AppID}}" data-entry="{{.Entry}}" data-controller="{{.Controller}}"><header><span>MuPiBox · Community App <span id="status"></span></span><button id="close" type="button">Schließen</button></header><iframe id="game" title="Community App" sandbox="allow-scripts"></iframe><script src="/plugin-apps/runner.js"></script></body></html>`
 
 // The iframe does NOT get allow-same-origin. The parent retains the Admin
 // cookie; the app never sees it. Only message.source is trusted, not app input.
@@ -978,3 +978,23 @@ window.addEventListener("message",(e)=>{
 });
 })();
 `
+
+// The trusted host wrappers use contextual HTML escaping. Third-party app
+// documents themselves remain confined to the existing opaque-origin iframe.
+type pluginHostPageData struct {
+	AppID, AppName, Entry, Controller, Background, CameraAuto, TouchToken, AssetLease string
+}
+
+var (
+	pluginAppHostTemplate   = template.Must(template.New("play").Parse(pluginAppRunnerPage))
+	pluginTouchHostTemplate = template.Must(template.New("touch").Parse(pluginTouchRunnerPage))
+	pluginAdminHostTemplate = template.Must(template.New("admin").Parse(pluginAdminPage))
+)
+
+func renderPluginHostPage(w http.ResponseWriter, page *template.Template, data pluginHostPageData) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if err := page.Execute(w, data); err != nil {
+		log.Printf("plugin host render failed: %v", err)
+	}
+}

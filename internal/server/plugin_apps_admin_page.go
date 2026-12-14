@@ -4,184 +4,238 @@ package server
 // The untrusted app page is an opaque-origin iframe and speaks only through
 // a small host-owned, per-app permission-checked bridge.
 import (
-    "crypto/rand"
-    "crypto/sha256"
-    "encoding/hex"
-    "errors"
-    "html"
-    "io"
-    "mime"
-    "net/http"
-    "os"
-    "path"
-    "path/filepath"
-    "strings"
-    "sync"
-    "time"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
 
-    "mupibox/internal/pluginapps"
+	"mupibox/internal/pluginapps"
 )
 
 // Sandboxed documents have opaque origins: SameSite=Strict correctly blocks
 // the Admin cookie on their subresource requests. Use a bounded, expiring,
 // read-only asset lease, not an Admin cookie or a reusable API credential.
 type pluginAdminAssetLease struct {
-    id, version, entry, sessionDigest string
-    passwordFingerprint [32]byte
-    expires time.Time
-    manifest os.FileInfo
+	id, version, entry, sessionDigest string
+	passwordBinding                   string
+	expires                           time.Time
+	manifest                          os.FileInfo
 }
 
 func (a *API) registerPluginAdminPageRoutes(mux *http.ServeMux, manager *pluginapps.Manager) {
-    var leaseMu sync.Mutex
-    leases := make(map[string]pluginAdminAssetLease)
-    const maxLeases = 128
-    const leaseTTL = time.Hour
-    issueLease := func(r *http.Request, app pluginapps.App)(string,error){
-        cookie,err:=r.Cookie(adminSessionCookie)
-        if err!=nil{return "",err}
-        hash,protected,err:=a.adminPasswordHash()
-        if err!=nil||!protected||!a.adminAuthenticatedWithHash(r,hash){return "",errors.New("Admin session expired")}
-        manifest,err:=os.Lstat(filepath.Join(manager.Root,"installed",app.ID,"manifest.json"))
-        if err!=nil||!manifest.Mode().IsRegular(){return "",errors.New("App installation unavailable")}
-        var random [32]byte
-        if _,err=rand.Read(random[:]);err!=nil{return "",err}
-        token:=hex.EncodeToString(random[:])
-        now:=time.Now()
-        leaseMu.Lock()
-        defer leaseMu.Unlock()
-        for key,lease:=range leases{if !now.Before(lease.expires){delete(leases,key)}}
-        if len(leases)>=maxLeases{return "",errors.New("Too many management pages; try again later")}
-        leases[token]=pluginAdminAssetLease{id:app.ID,version:app.Version,entry:app.Admin.Entry,
-            sessionDigest:adminCookieDigest(hash,cookie.Value),passwordFingerprint:sha256.Sum256([]byte(hash)),expires:now.Add(leaseTTL),manifest:manifest}
-        return token,nil
-    }
-    assetApp := func(w http.ResponseWriter,r *http.Request,id,token string)(pluginapps.App,bool){
-        leaseMu.Lock()
-        lease,ok:=leases[token]
-        if ok && !time.Now().Before(lease.expires){delete(leases,token);ok=false}
-        leaseMu.Unlock()
-        if !ok || lease.id!=id || !a.communityAppsEnabled(){problem(w,403,errors.New("invalid management asset lease"));return pluginapps.App{},false}
-        hash,protected,err:=a.adminPasswordHash()
-        if err!=nil||!protected||lease.passwordFingerprint!=sha256.Sum256([]byte(hash)){problem(w,403,errors.New("Admin session expired"));return pluginapps.App{},false}
-        active,err:=a.Store.HasAdminSession(lease.sessionDigest,time.Now())
-        if err!=nil||!active{problem(w,403,errors.New("Admin session expired"));return pluginapps.App{},false}
-        app,err:=manager.Lookup(id)
-        manifest,statErr:=os.Lstat(filepath.Join(manager.Root,"installed",id,"manifest.json"))
-        if err!=nil||!app.Enabled||app.Admin==nil||app.Version!=lease.version||app.Admin.Entry!=lease.entry||
-            statErr!=nil||!os.SameFile(lease.manifest,manifest)||!lease.manifest.ModTime().Equal(manifest.ModTime())||lease.manifest.Size()!=manifest.Size(){
-            problem(w,404,errors.New("app management changed"));return pluginapps.App{},false
-        }
-        return app,true
-    }
-    adminApp:=func(w http.ResponseWriter,r *http.Request,id string)(pluginapps.App,bool){
-        if !a.requireAdminProtected(w,r){return pluginapps.App{},false}
-        if !a.adminAuthenticated(r) || !a.communityAppsEnabled() {
-            problem(w,403,errors.New("authenticated NG Admin required"))
-            return pluginapps.App{},false
-        }
-        app,err:=manager.Lookup(id)
-        if err!=nil || !app.Enabled || app.Admin==nil {
-            problem(w,404,errors.New("no app management page"))
-            return pluginapps.App{},false
-        }
-        return app,true
-    }
-    mux.HandleFunc("GET /plugin-apps/admin",func(w http.ResponseWriter,r *http.Request){
-        id:=r.URL.Query().Get("id")
-        app,ok:=adminApp(w,r,id)
-        if !ok{return}
-        if !pluginapps.CheckID(id){problem(w,400,errors.New("invalid ID"));return}
-        token,err:=issueLease(r,app)
-        if err!=nil{problem(w,503,err);return}
-        w.Header().Set("Content-Type","text/html; charset=utf-8")
-        w.Header().Set("Cache-Control","no-store")
-        w.Header().Set("Referrer-Policy","no-referrer")
-        w.Header().Set("X-Content-Type-Options","nosniff")
-        w.Header().Set("Content-Security-Policy",
-            "default-src 'none'; script-src 'self'; frame-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'")
-        page:=strings.NewReplacer("__APP_ID__",id,"__APP_NAME__",html.EscapeString(app.Name),"__ASSET_LEASE__",token).Replace(pluginAdminPage)
-        _,_=io.WriteString(w,page)
-    })
-    mux.HandleFunc("GET /plugin-apps/admin/runner.js",func(w http.ResponseWriter,r *http.Request){
-        if !a.requireAdminProtected(w,r)||!a.adminAuthenticated(r){problem(w,403,errors.New("Admin required"));return}
-        w.Header().Set("Content-Type","application/javascript; charset=utf-8")
-        w.Header().Set("Cache-Control","no-store")
-        _,_=io.WriteString(w,pluginAdminRunnerJS)
-    })
-    mux.HandleFunc("GET /plugin-apps/admin/sdk.js",func(w http.ResponseWriter,r *http.Request){
-        // This SDK is unprivileged; without the authenticated runner and
-        // its source-checked postMessage handler it cannot access any files.
-        w.Header().Set("Content-Type","application/javascript; charset=utf-8")
-        w.Header().Set("Cache-Control","no-store")
-        w.Header().Set("Access-Control-Allow-Origin","*")
-        _,_=io.WriteString(w,pluginAdminSDKJS)
-    })
-    mux.HandleFunc("POST /api/admin/plugin-apps/{id}/admin-actions",func(w http.ResponseWriter,r *http.Request){
-        a.handlePluginAdminBridge(w,r,manager,r.PathValue("id"))
-    })
-    serveAsset:=func(w http.ResponseWriter,r *http.Request){
-        id,asset:=r.PathValue("id"),r.PathValue("asset")
-        var app pluginapps.App
-        var ok bool
-        sourcePath:="/api/admin/plugin-apps/"+id+"/admin-assets/admin/"
-        if strings.HasPrefix(r.URL.Path,"/plugin-apps/admin/assets/") {
-            token,rest,found:=strings.Cut(asset,"/")
-            if !found || len(token)!=64{problem(w,404,os.ErrNotExist);return}
-            app,ok=assetApp(w,r,id,token)
-            asset=rest
-            sourcePath="/plugin-apps/admin/assets/"+id+"/"+token+"/admin/"
-        }else{
-            app,ok=adminApp(w,r,id)
-        }
-        if !ok{return}
-        if !strings.HasPrefix(asset,"admin/"){
-            problem(w,404,os.ErrNotExist);return
-        }
-        // Executable app HTML is only the exact declared management entry;
-        // other resources must be from the same packaged admin subtree.
-        if (strings.EqualFold(path.Ext(asset),".html") || strings.EqualFold(path.Ext(asset),".htm")) && asset!=app.Admin.Entry {
-            problem(w,404,os.ErrNotExist);return
-        }
-        file,err:=manager.File(id,asset)
-        if err!=nil{problem(w,404,os.ErrNotExist);return}
-        source:=r.Host+sourcePath
-        sdk:=r.Host+"/plugin-apps/admin/sdk.js"
-        w.Header().Set("Content-Security-Policy",
-            "sandbox allow-scripts; default-src 'none'; "+
-            "script-src "+source+" "+sdk+"; style-src "+source+" 'unsafe-inline'; "+
-            "img-src "+source+" data: blob:; font-src "+source+"; media-src "+source+" blob:; "+
-            "connect-src "+source+"; object-src 'none'; base-uri 'none'; "+
-            "form-action 'none'; frame-src 'none'; frame-ancestors 'self'")
-        w.Header().Set("Access-Control-Allow-Origin","*")
-        w.Header().Set("Referrer-Policy","no-referrer")
-        w.Header().Set("Cache-Control","no-store")
-        w.Header().Set("X-Content-Type-Options","nosniff")
-        if asset==app.Admin.Entry {
-            data,err:=os.ReadFile(file)
-            if err!=nil{problem(w,404,err);return}
-            if len(data)>4<<20{problem(w,400,errors.New("HTML too large"));return}
-            injection:=[]byte("<script src=\"/plugin-apps/admin/sdk.js\"></script>")
-            where:=strings.Index(strings.ToLower(string(data)),"<head>")
-            if where>=0{
-                where+=len("<head>")
-                data=append(append(append([]byte{},data[:where]...),injection...),data[where:]...)
-            }else{
-                data=append(injection,data...)
-            }
-            w.Header().Set("Content-Type","text/html; charset=utf-8")
-            _,_=w.Write(data)
-            return
-        }
-        if ct:=mime.TypeByExtension(strings.ToLower(path.Ext(asset)));ct!=""{
-            w.Header().Set("Content-Type",ct)
-        }
-        http.ServeFile(w,r,file)
-    }
-    mux.HandleFunc("GET /api/admin/plugin-apps/{id}/admin-assets/{asset...}",serveAsset)
-    // This GET-only route explicitly verifies the read-only lease instead
-    // of passing through the generic cookie-only Admin middleware.
-    mux.HandleFunc("GET /plugin-apps/admin/assets/{id}/{asset...}",serveAsset)
+	var leaseMu sync.Mutex
+	leases := make(map[string]pluginAdminAssetLease)
+	const maxLeases = 128
+	const leaseTTL = time.Hour
+	issueLease := func(r *http.Request, app pluginapps.App) (string, error) {
+		cookie, err := r.Cookie(adminSessionCookie)
+		if err != nil {
+			return "", err
+		}
+		hash, protected, err := a.adminPasswordHash()
+		if err != nil || !protected || !a.adminAuthenticatedWithHash(r, hash) {
+			return "", errors.New("Admin session expired")
+		}
+		manifest, err := os.Lstat(filepath.Join(manager.Root, "installed", app.ID, "manifest.json"))
+		if err != nil || !manifest.Mode().IsRegular() {
+			return "", errors.New("App installation unavailable")
+		}
+		var random [32]byte
+		if _, err = rand.Read(random[:]); err != nil {
+			return "", err
+		}
+		token := hex.EncodeToString(random[:])
+		now := time.Now()
+		leaseMu.Lock()
+		defer leaseMu.Unlock()
+		for key, lease := range leases {
+			if !now.Before(lease.expires) {
+				delete(leases, key)
+			}
+		}
+		if len(leases) >= maxLeases {
+			return "", errors.New("Too many management pages; try again later")
+		}
+		leases[token] = pluginAdminAssetLease{id: app.ID, version: app.Version, entry: app.Admin.Entry,
+			sessionDigest: adminCookieDigest(hash, cookie.Value), passwordBinding: adminCookieDigest(hash, token), expires: now.Add(leaseTTL), manifest: manifest}
+		return token, nil
+	}
+	assetApp := func(w http.ResponseWriter, r *http.Request, id, token string) (pluginapps.App, bool) {
+		leaseMu.Lock()
+		lease, ok := leases[token]
+		if ok && !time.Now().Before(lease.expires) {
+			delete(leases, token)
+			ok = false
+		}
+		leaseMu.Unlock()
+		if !ok || lease.id != id || !a.communityAppsEnabled() {
+			problem(w, 403, errors.New("invalid management asset lease"))
+			return pluginapps.App{}, false
+		}
+		hash, protected, err := a.adminPasswordHash()
+		if err != nil || !protected || subtle.ConstantTimeCompare([]byte(lease.passwordBinding), []byte(adminCookieDigest(hash, token))) != 1 {
+			problem(w, 403, errors.New("Admin session expired"))
+			return pluginapps.App{}, false
+		}
+		active, err := a.Store.HasAdminSession(lease.sessionDigest, time.Now())
+		if err != nil || !active {
+			problem(w, 403, errors.New("Admin session expired"))
+			return pluginapps.App{}, false
+		}
+		app, err := manager.Lookup(id)
+		manifest, statErr := os.Lstat(filepath.Join(manager.Root, "installed", id, "manifest.json"))
+		if err != nil || !app.Enabled || app.Admin == nil || app.Version != lease.version || app.Admin.Entry != lease.entry ||
+			statErr != nil || !os.SameFile(lease.manifest, manifest) || !lease.manifest.ModTime().Equal(manifest.ModTime()) || lease.manifest.Size() != manifest.Size() {
+			problem(w, 404, errors.New("app management changed"))
+			return pluginapps.App{}, false
+		}
+		return app, true
+	}
+	adminApp := func(w http.ResponseWriter, r *http.Request, id string) (pluginapps.App, bool) {
+		if !a.requireAdminProtected(w, r) {
+			return pluginapps.App{}, false
+		}
+		if !a.adminAuthenticated(r) || !a.communityAppsEnabled() {
+			problem(w, 403, errors.New("authenticated NG Admin required"))
+			return pluginapps.App{}, false
+		}
+		app, err := manager.Lookup(id)
+		if err != nil || !app.Enabled || app.Admin == nil {
+			problem(w, 404, errors.New("no app management page"))
+			return pluginapps.App{}, false
+		}
+		return app, true
+	}
+	mux.HandleFunc("GET /plugin-apps/admin", func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		app, ok := adminApp(w, r, id)
+		if !ok {
+			return
+		}
+		if !pluginapps.CheckID(id) {
+			problem(w, 400, errors.New("invalid ID"))
+			return
+		}
+		token, err := issueLease(r, app)
+		if err != nil {
+			problem(w, 503, err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy",
+			"default-src 'none'; script-src 'self'; frame-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'")
+		renderPluginHostPage(w, pluginAdminHostTemplate, pluginHostPageData{AppID: app.ID, AppName: app.Name, AssetLease: token})
+	})
+	mux.HandleFunc("GET /plugin-apps/admin/runner.js", func(w http.ResponseWriter, r *http.Request) {
+		if !a.requireAdminProtected(w, r) || !a.adminAuthenticated(r) {
+			problem(w, 403, errors.New("Admin required"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = io.WriteString(w, pluginAdminRunnerJS)
+	})
+	mux.HandleFunc("GET /plugin-apps/admin/sdk.js", func(w http.ResponseWriter, r *http.Request) {
+		// This SDK is unprivileged; without the authenticated runner and
+		// its source-checked postMessage handler it cannot access any files.
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		_, _ = io.WriteString(w, pluginAdminSDKJS)
+	})
+	mux.HandleFunc("POST /api/admin/plugin-apps/{id}/admin-actions", func(w http.ResponseWriter, r *http.Request) {
+		a.handlePluginAdminBridge(w, r, manager, r.PathValue("id"))
+	})
+	serveAsset := func(w http.ResponseWriter, r *http.Request) {
+		id, asset := r.PathValue("id"), r.PathValue("asset")
+		var app pluginapps.App
+		var ok bool
+		sourcePath := "/api/admin/plugin-apps/" + id + "/admin-assets/admin/"
+		if strings.HasPrefix(r.URL.Path, "/plugin-apps/admin/assets/") {
+			token, rest, found := strings.Cut(asset, "/")
+			if !found || len(token) != 64 {
+				problem(w, 404, os.ErrNotExist)
+				return
+			}
+			app, ok = assetApp(w, r, id, token)
+			asset = rest
+			sourcePath = "/plugin-apps/admin/assets/" + id + "/" + token + "/admin/"
+		} else {
+			app, ok = adminApp(w, r, id)
+		}
+		if !ok {
+			return
+		}
+		if !strings.HasPrefix(asset, "admin/") {
+			problem(w, 404, os.ErrNotExist)
+			return
+		}
+		// Executable app HTML is only the exact declared management entry;
+		// other resources must be from the same packaged admin subtree.
+		if (strings.EqualFold(path.Ext(asset), ".html") || strings.EqualFold(path.Ext(asset), ".htm")) && asset != app.Admin.Entry {
+			problem(w, 404, os.ErrNotExist)
+			return
+		}
+		file, err := manager.File(id, asset)
+		if err != nil {
+			problem(w, 404, os.ErrNotExist)
+			return
+		}
+		source := r.Host + sourcePath
+		sdk := r.Host + "/plugin-apps/admin/sdk.js"
+		w.Header().Set("Content-Security-Policy",
+			"sandbox allow-scripts; default-src 'none'; "+
+				"script-src "+source+" "+sdk+"; style-src "+source+" 'unsafe-inline'; "+
+				"img-src "+source+" data: blob:; font-src "+source+"; media-src "+source+" blob:; "+
+				"connect-src "+source+"; object-src 'none'; base-uri 'none'; "+
+				"form-action 'none'; frame-src 'none'; frame-ancestors 'self'")
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if asset == app.Admin.Entry {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				problem(w, 404, err)
+				return
+			}
+			if len(data) > 4<<20 {
+				problem(w, 400, errors.New("HTML too large"))
+				return
+			}
+			injection := []byte("<script src=\"/plugin-apps/admin/sdk.js\"></script>")
+			where := strings.Index(strings.ToLower(string(data)), "<head>")
+			if where >= 0 {
+				where += len("<head>")
+				data = append(append(append([]byte{}, data[:where]...), injection...), data[where:]...)
+			} else {
+				data = append(injection, data...)
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write(data)
+			return
+		}
+		if ct := mime.TypeByExtension(strings.ToLower(path.Ext(asset))); ct != "" {
+			w.Header().Set("Content-Type", ct)
+		}
+		http.ServeFile(w, r, file)
+	}
+	mux.HandleFunc("GET /api/admin/plugin-apps/{id}/admin-assets/{asset...}", serveAsset)
+	// This GET-only route explicitly verifies the read-only lease instead
+	// of passing through the generic cookie-only Admin middleware.
+	mux.HandleFunc("GET /plugin-apps/admin/assets/{id}/{asset...}", serveAsset)
 }
 
 const pluginAdminPage = `<!doctype html>
@@ -197,8 +251,8 @@ header h1{font-size:21px;margin:0;flex:1}
 header h1{font-size:18px;flex-basis:100%}header a{padding:8px 12px}
 #status{padding:8px 14px}iframe{height:calc(100vh - 145px)}}
 iframe{display:block;width:100%;height:calc(100vh - 110px);border:0;background:#f5f6f9}
-</style></head><body data-app-id="__APP_ID__" data-asset-lease="__ASSET_LEASE__">
-<header><a href="/admin/#providers/plugins">← Community-Apps</a><h1>__APP_NAME__ · Verwaltung</h1></header>
+</style></head><body data-app-id="{{.AppID}}" data-asset-lease="{{.AssetLease}}">
+<header><a href="/admin/#providers/plugins">← Community-Apps</a><h1>{{.AppName}} · Verwaltung</h1></header>
 <div id="status" role="status" aria-live="polite"></div>
 <iframe id="admin-app" title="App-Verwaltung" sandbox="allow-scripts" allow="microphone 'none'; camera 'none'" referrerpolicy="no-referrer"></iframe>
 <script src="/plugin-apps/admin/runner.js" defer></script>
