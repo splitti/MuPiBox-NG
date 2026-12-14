@@ -8,6 +8,7 @@ const js=fs.readFileSync(path.join(root,'admin.js'),'utf8');
 const css=fs.readFileSync(path.join(root,'admin.css'),'utf8');
 const start=js.indexOf('function resetAdminContentScroll(){');
 const end=js.indexOf('function showView(',start);
+const helperEnd=js.indexOf('async function loadMQTTSettings(',start);
 assert(start>=0&&end>start,'Route scroll reset must be defined before showView');
 assert(js.slice(end,end+1950).includes('resetAdminContentScroll();'),'showView must reset document scroll after changing a subview');
 const calls=[];
@@ -16,7 +17,7 @@ const nav={scrollTop:630};
 const main={scrollTop:230};
 const context={window:{scrollTo:(x,y)=>calls.push([x,y])},
  requestAnimationFrame:cb=>{frame=cb},$:(key)=>key==='admin-main'?main:key==='admin-nav'?nav:null};
-vm.createContext(context);vm.runInContext(js.slice(start,end),context);
+vm.createContext(context);vm.runInContext(js.slice(start,helperEnd),context);
 context.resetAdminContentScroll();
 assert.deepEqual(calls,[[0,0]]);
 assert.equal(main.scrollTop,0);

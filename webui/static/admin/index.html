@@ -1712,23 +1712,21 @@
  <p id="telegram-discovery-result" role="status" aria-live="polite"></p>
  <p id="telegram-status" role="status" aria-live="polite"></p>
  </fieldset></section>
-<section id="parental-view" data-admin-view="parental" hidden>
- <div class="section-head"><div><h1 data-i18n="parental_control">Elternkontrolle</h1><p data-i18n="parental_intro">Begrenze Nutzungszeiten und Funktionen direkt auf dieser MuPiBox. Die Regeln gelten auch für RFID, Hardwaretasten und direkte Player-Aufrufe.</p></div></div>
- <div id="parental-live-status" class="status-grid"></div>
- <div id="parental-password-warning" class="warning-inline" hidden><span data-i18n="parental_password_required">Für eine wirksame Elternkontrolle muss zuerst ein Admin-Passwort gesetzt werden.</span> <button id="parental-open-security" type="button" data-i18n="parental_open_security">Sicherheit öffnen</button></div>
- <fieldset>
-  <legend data-i18n="parental_master_title">Elternkontrolle aktivieren</legend>
-  <label class="toggle"><input name="parental_enabled" type="checkbox"> <span data-i18n="parental_enabled">Elternkontrolle auf dieser Box aktivieren</span></label>
-  <p class="hint" data-i18n="parental_enabled_hint">Die Einstellungen sind boxweit. Admin-Funktionen bleiben mit dem Admin-Passwort erreichbar.</p>
- </fieldset>
- <fieldset id="parent-profile-settings" data-admin-no-dirty>
+<section id="profiles-view" data-admin-view="profiles" hidden>
+ <div class="section-head"><div><h1 data-i18n="profile_manage_title">User profiles</h1><p data-i18n="profile_manage_intro">Create and manage local listening profiles. Profiles are not separate administrator accounts.</p></div></div>
+ <div id="profile-password-warning" class="warning-inline" hidden><span data-i18n="profile_password_required">Set an administrator password before managing profiles.</span> <button id="profile-open-security" type="button" data-i18n="parental_open_security">Open security</button></div>
+ <fieldset id="parent-profile-settings" data-admin-no-dirty disabled>
  <legend data-i18n="parent_profiles_title">Parent-managed profiles</legend>
  <p class="hint" data-i18n="parent_profiles_hint">Individual listening and game budgets apply in addition to the box-wide parental rules. Switching profiles requires parent authorization.</p>
- <label><span data-i18n="parent_profiles_active">Active profile</span><select id="parent-profile-select"></select></label>
+ <label><span data-i18n="profile_manage_select">Manage profile</span><select id="parent-profile-select"></select></label>
  <div class="toolbar"><button type="button" id="parent-profile-activate" data-i18n="parent_profiles_activate">Activate</button><button type="button" id="parent-profile-refresh" data-i18n="mqtt_refresh">Refresh</button></div>
- <div class="row-grid"><label><span data-i18n="parent_profiles_id">Profile ID</span><input id="parent-profile-id" maxlength="32" autocomplete="off"></label>
- <label><span data-i18n="parent_profiles_name">Display name</span><input id="parent-profile-name" maxlength="40" autocomplete="off"></label></div>
- <div class="toolbar"><button type="button" id="parent-profile-save" data-i18n="parent_profiles_save">Create or rename</button><button type="button" id="parent-profile-delete" data-i18n="parent_profiles_delete">Delete inactive profile</button></div>
+ <div class="row-grid">
+ <label><span data-i18n="parent_profiles_name">Display name</span><input id="parent-profile-name" maxlength="40" autocomplete="off"></label>
+ <div class="toolbar"><button type="button" id="parent-profile-save" data-i18n="profile_rename">Rename profile</button><button type="button" id="parent-profile-delete" class="danger" data-i18n="parent_profiles_delete">Delete inactive profile</button></div></div>
+ <fieldset><legend data-i18n="profile_create">Create profile</legend>
+ <label><span data-i18n="profile_new_name">New profile name</span><input id="parent-profile-new-name" maxlength="40" autocomplete="off"></label>
+ <button type="button" id="parent-profile-create" class="primary" data-i18n="profile_create">Create profile</button>
+ <p id="parent-profile-count" class="hint" role="status"></p></fieldset>
  <div class="row-grid"><label><span data-i18n="parent_profiles_day">Weekday</span><select id="parent-profile-day"><option value="mon">Mon</option><option value="tue">Tue</option><option value="wed">Wed</option><option value="thu">Thu</option><option value="fri">Fri</option><option value="sat">Sat</option><option value="sun">Sun</option></select></label>
  <label><span data-i18n="parent_profiles_listen">Listening limit (minutes, 0 unlimited)</span><input id="parent-profile-listen" type="number" min="0" max="1440" value="0"></label>
  <label><span data-i18n="parent_profiles_game">Game limit (minutes, 0 unlimited)</span><input id="parent-profile-game" type="number" min="0" max="1440" value="0"></label></div>
@@ -1787,6 +1785,17 @@
  </fieldset>
  <p id="parent-profile-result" role="status" aria-live="polite"></p>
  </fieldset>
+</section>
+<section id="parental-view" data-admin-view="parental" hidden>
+ <div class="section-head"><div><h1 data-i18n="parental_control">Elternkontrolle</h1><p data-i18n="parental_intro">Begrenze Nutzungszeiten und Funktionen direkt auf dieser MuPiBox. Die Regeln gelten auch für RFID, Hardwaretasten und direkte Player-Aufrufe.</p></div></div>
+ <div id="parental-live-status" class="status-grid"></div>
+ <div id="parental-password-warning" class="warning-inline" hidden><span data-i18n="parental_password_required">Für eine wirksame Elternkontrolle muss zuerst ein Admin-Passwort gesetzt werden.</span> <button id="parental-open-security" type="button" data-i18n="parental_open_security">Sicherheit öffnen</button></div>
+ <fieldset>
+  <legend data-i18n="parental_master_title">Elternkontrolle aktivieren</legend>
+  <label class="toggle"><input name="parental_enabled" type="checkbox"> <span data-i18n="parental_enabled">Elternkontrolle auf dieser Box aktivieren</span></label>
+  <p class="hint" data-i18n="parental_enabled_hint">Die Einstellungen sind boxweit. Admin-Funktionen bleiben mit dem Admin-Passwort erreichbar.</p>
+ </fieldset>
+ <p><button id="open-user-profiles" type="button" data-i18n="profile_manage_title">User profiles</button></p>
  <fieldset id="parental-schedule-fieldset">
   <legend data-i18n="parental_schedule_title">Nutzungszeit</legend>
   <label class="toggle"><input name="parental_schedule_enabled" type="checkbox"> <span data-i18n="parental_schedule_enabled">Wiedergabe nur in einem Zeitfenster erlauben</span></label>
@@ -2009,7 +2018,7 @@
 <section id="maintenance-view" data-admin-view="maintenance" hidden><h1 data-i18n="maintenance">Wartung</h1>
 <fieldset id="diagnostics-fieldset" data-admin-subview="diagnostics">
  <legend data-i18n="diagnostics_title">Diagnose / Fehler melden</legend>
- <p class="hint" data-i18n="diagnostics_intro">Gerade ist ein Problem aufgetreten? Lade einen Diagnosebericht mit Systemdaten und passenden Protokollen herunter und hänge ihn an deinen Bugreport im Discord-Forum an.</p>
+ <p class="hint" data-i18n="diagnostics_intro">Ein Problem aufgetreten? Lade einen Diagnosebericht herunter, prüfe ihn auf private Daten und füge ihn einer Fehlermeldung unter GitHub Issues hinzu.</p>
  <div class="toolbar">
   <label><span data-i18n="diagnostics_range">Logs der letzten</span>
    <select id="diagnostics-minutes"><option value="15" data-i18n="diagnostics_15m">15 Minuten</option><option value="60" selected data-i18n="diagnostics_60m">60 Minuten</option><option value="180" data-i18n="diagnostics_180m">3 Stunden</option></select>
@@ -2017,6 +2026,7 @@
   <button class="primary" type="button" id="diagnostics-export" data-i18n="diagnostics_export">Diagnose-ZIP herunterladen</button>
   <button type="button" id="diagnostics-debug" data-i18n="diagnostics_debug">Ausführliche Player-Logs 1 Stunde aktivieren</button>
  </div>
+ <p><a class="button-link" href="https://github.com/splitti/MuPiBox-NG/issues/new/choose" target="_blank" rel="noopener noreferrer" data-i18n="diagnostics_github_issue">Fehler auf GitHub melden</a></p>
  <p id="diagnostics-state" class="hint" role="status" aria-live="polite"></p>
  <p class="warning-inline" data-i18n="diagnostics_privacy">IP- und MAC-Adressen, E-Mails, URLs und gängige Zugangsdaten werden automatisch gefiltert. Freitext lässt sich nicht garantiert anonymisieren: Bitte die Dateien vor dem Teilen prüfen. Es erfolgt kein automatischer Upload.</p>
  <p class="hint" data-i18n="diagnostics_persistent">Das ZIP enthält Logs seit dem letzten Neustart. Ältere Logs findest du bei aktivierter dauerhafter Speicherung unter Protokolle.</p>

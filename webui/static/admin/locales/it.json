@@ -3299,7 +3299,8 @@
   "box_language_legacy": "lingua precedente, traduzione incompleta"
 ,
   "diagnostics_title": "Diagnostica / Segnala un problema",
-  "diagnostics_intro": "Hai un problema? Scarica un pacchetto diagnostico con informazioni di sistema e log recenti, poi allegalo alla segnalazione sul forum Discord.",
+  "diagnostics_intro": "Hai riscontrato un problema? Scarica un rapporto diagnostico con informazioni di sistema e log recenti, controlla che non contenga dati privati e allegalo a una segnalazione su GitHub.",
+  "diagnostics_github_issue": "Segnala un problema su GitHub",
   "diagnostics_quick": "Segnala un problema / Diagnostica",
   "diagnostics_range": "Registri degli ultimi",
   "diagnostics_export": "Scarica ZIP diagnostico",
@@ -3757,5 +3758,12 @@
   "parent_spotify_library": "Abbonamenti Spotify del profilo",
   "parent_spotify_load": "Carica catalogo Spotify",
   "parent_spotify_filter": "Filtra titoli",
-  "provider_unavailable": "Fornitore non disponibile"
+  "provider_unavailable": "Fornitore non disponibile",
+  "profile_manage_title": "Profili utente",
+  "profile_manage_intro": "Crea e gestisci profili di ascolto locali. Non sono account amministratore separati.",
+  "profile_password_required": "Imposta una password amministratore prima di gestire i profili.",
+  "profile_manage_select": "Gestisci profilo",
+  "profile_rename": "Rinomina profilo",
+  "profile_create": "Crea profilo",
+  "profile_new_name": "Nome del nuovo profilo"
 }

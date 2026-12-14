@@ -491,6 +491,11 @@ func (m *Manager) install(s scanned, approved []string) (App, error) {
 		return empty, err
 	}
 	defer os.RemoveAll(staged)
+	root, err := os.OpenRoot(staged)
+	if err != nil {
+		return empty, err
+	}
+	defer root.Close()
 	dirMode, fileMode := fs.FileMode(0700), fs.FileMode(0600)
 	if s.manifest.Runtime == NotesRuntime {
 		// Its mounted /app tree must be readable by the DynamicUser guest.
@@ -504,11 +509,14 @@ func (m *Manager) install(s scanned, approved []string) (App, error) {
 		}
 	}
 	for _, f := range s.files {
-		destination := filepath.Join(staged, filepath.FromSlash(f.Name))
-		if err := os.MkdirAll(filepath.Dir(destination), dirMode); err != nil {
+		destination, err := filepath.Localize(f.Name)
+		if err != nil {
 			return empty, err
 		}
-		out, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
+		if err := root.MkdirAll(filepath.Dir(destination), dirMode); err != nil {
+			return empty, err
+		}
+		out, err := root.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
 		if err != nil {
 			return empty, err
 		}
@@ -518,8 +526,8 @@ func (m *Manager) install(s scanned, approved []string) (App, error) {
 				out.Close()
 				return empty, err
 			}
-			for dir := filepath.Dir(destination); dir != staged; dir = filepath.Dir(dir) {
-				if err := os.Chmod(dir, dirMode); err != nil {
+			for dir := filepath.Dir(destination); dir != "."; dir = filepath.Dir(dir) {
+				if err := root.Chmod(dir, dirMode); err != nil {
 					out.Close()
 					return empty, err
 				}

@@ -524,17 +524,25 @@ func (m *Manager) Install(blob []byte) (Pack, error) {
 		return Pack{}, err
 	}
 	defer os.RemoveAll(stage)
+	root, err := os.OpenRoot(stage)
+	if err != nil {
+		return Pack{}, err
+	}
+	defer root.Close()
 	zr, _ := zip.NewReader(bytes.NewReader(blob), int64(len(blob)))
 	for _, f := range zr.File {
-		target := filepath.Join(stage, filepath.FromSlash(f.Name))
-		if err := os.MkdirAll(filepath.Dir(target), 0750); err != nil {
+		target, err := filepath.Localize(f.Name)
+		if err != nil {
+			return Pack{}, err
+		}
+		if err := root.MkdirAll(filepath.Dir(target), 0750); err != nil {
 			return Pack{}, err
 		}
 		rc, err := f.Open()
 		if err != nil {
 			return Pack{}, err
 		}
-		out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0640)
+		out, err := root.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0640)
 		if err != nil {
 			rc.Close()
 			return Pack{}, err

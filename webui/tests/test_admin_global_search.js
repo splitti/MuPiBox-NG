@@ -27,7 +27,7 @@ for(const [term,target] of [
  ['nas','providers/nas'],['Spotify','providers/spotify'],['Lüfter','hardware/fan'],
  ['updates','maintenance/updates'],['Mixed Media','navigation'],
  ['Elternkontrolle','parental'],['bootzeit','system/performance'],
- ['Galerie','providers/gallery']
+ ['Galerie','providers/gallery'],['profile','profiles'],['user','profiles'],['user accounts','profiles'],['Benutzer','profiles'],['Benutzerkonten','profiles'],['Profilverwaltung','profiles']
 ])has(term,target);
 assert.equal(vm.runInContext('adminGlobalSearchMatches("zzzz-not-existing").length',ctx),0);
 assert.equal(vm.runInContext('adminGlobalSearchMatches("  ").length',ctx),0);
@@ -39,3 +39,7 @@ for(const locale of ['de','en','es','fr','it','nl','sv']){
  for(const key of ['admin_search_open','admin_search_title','admin_search_placeholder','admin_search_hint','admin_search_matches','admin_search_empty'])assert(messages[key],`${locale}: ${key}`);
 }
 console.log('Admin global search: route matching, keyboard-friendly dialog, translations OK.');
+
+assert(html.includes('href="https://github.com/splitti/MuPiBox-NG/issues/new/choose"'));
+
+for(const term of ['profile','profiles','user','users','user accounts','Benutzer','Benutzerkonten','Profilverwaltung'])assert.equal(vm.runInContext(`adminGlobalSearchMatches(${JSON.stringify(term)})[0].key`,ctx),'profiles',term+' must lead directly to user profiles');
