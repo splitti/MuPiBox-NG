@@ -193,6 +193,10 @@ func (a *API) registerPluginAdminPageRoutes(mux *http.ServeMux, manager *plugina
 			problem(w, 404, os.ErrNotExist)
 			return
 		}
+		if !validPluginAssetHost(r.Host) {
+			problem(w, http.StatusBadRequest, errors.New("invalid plugin asset host"))
+			return
+		}
 		source := r.Host + sourcePath
 		sdk := r.Host + "/plugin-apps/admin/sdk.js"
 		w.Header().Set("Content-Security-Policy",
