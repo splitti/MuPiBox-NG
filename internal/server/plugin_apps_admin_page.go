@@ -5,7 +5,7 @@ package server
 // a small host-owned, per-app permission-checked bridge.
 import (
 	"crypto/rand"
-	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -26,7 +26,7 @@ import (
 // read-only asset lease, not an Admin cookie or a reusable API credential.
 type pluginAdminAssetLease struct {
 	id, version, entry, sessionDigest string
-	passwordFingerprint               [32]byte
+	passwordBinding                   string
 	expires                           time.Time
 	manifest                          os.FileInfo
 }
@@ -66,7 +66,7 @@ func (a *API) registerPluginAdminPageRoutes(mux *http.ServeMux, manager *plugina
 			return "", errors.New("Too many management pages; try again later")
 		}
 		leases[token] = pluginAdminAssetLease{id: app.ID, version: app.Version, entry: app.Admin.Entry,
-			sessionDigest: adminCookieDigest(hash, cookie.Value), passwordFingerprint: sha256.Sum256([]byte(hash)), expires: now.Add(leaseTTL), manifest: manifest}
+			sessionDigest: adminCookieDigest(hash, cookie.Value), passwordBinding: adminCookieDigest(hash, token), expires: now.Add(leaseTTL), manifest: manifest}
 		return token, nil
 	}
 	assetApp := func(w http.ResponseWriter, r *http.Request, id, token string) (pluginapps.App, bool) {
@@ -82,7 +82,7 @@ func (a *API) registerPluginAdminPageRoutes(mux *http.ServeMux, manager *plugina
 			return pluginapps.App{}, false
 		}
 		hash, protected, err := a.adminPasswordHash()
-		if err != nil || !protected || lease.passwordFingerprint != sha256.Sum256([]byte(hash)) {
+		if err != nil || !protected || subtle.ConstantTimeCompare([]byte(lease.passwordBinding), []byte(adminCookieDigest(hash, token))) != 1 {
 			problem(w, 403, errors.New("Admin session expired"))
 			return pluginapps.App{}, false
 		}
