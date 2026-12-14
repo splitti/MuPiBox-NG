@@ -1,12 +1,12 @@
 # MuPiBox NG Individual Contributor License Agreement
 
-**Draft 1.0 — not in force. Do not sign until the project announces the
-approved version.**
+**Version 1.0 — effective when the trusted repository CLA policy is active.**
 
-This proposed agreement concerns voluntary contributions to MuPiBox NG
-and the project rights holder identified in NOTICE (the Project). It
+This agreement concerns voluntary contributions to MuPiBox NG
+and Olaf Splitt, the project rights holder identified in NOTICE (the Project).
+Contact details are available at https://mupibox.de/impressum/. It
 supplements the software license; it is not a license to use third-party
-material. Acceptance is intended to be recorded against a fixed agreement
+material. Acceptance is recorded against a fixed agreement
 version and a specific pull request revision.
 
 ## 1. Contributions and ownership
@@ -26,7 +26,13 @@ perform, distribute, sublicense and relicense that Contribution as part of
 MuPiBox NG and its derivatives, including under noncommercial, open-source
 and separate commercial license terms. This grant does not transfer your
 copyright or prevent you from licensing your own work elsewhere.
-Mandatory rights under applicable law remain unaffected.
+Mandatory rights under applicable law remain unaffected, including
+rights to attribution, equitable remuneration, further participation and
+statutory revocation rights. The grant covers known uses of software,
+documentation and assets, including electronic distribution, hosting,
+integration into devices and commercial services. It does not purport to
+waive non-waivable rights or authorize unknown modes of exploitation
+where a separate statutory form or agreement is required.
 
 ## 3. Patent permissions
 
@@ -57,15 +63,21 @@ rules are unaffected.
 
 ## 6. Acceptance record
 
-After final approval, each contributor will explicitly accept the exact
+Each contributor must explicitly accept the exact
 version of this agreement and the pull request revision using their
 authenticated GitHub account. The Project may retain the GitHub account
 identifier, acceptance text, timestamp, agreement version/hash and
 contribution reference to document the grant. These records concern
 contributions only; no home address, private email or password should
-be posted in a public pull request. The final privacy notice, retention
-policy and employer/contributor process must be approved before activation.
+be posted in a public pull request. The [contributor privacy notice](CONTRIBUTOR-PRIVACY.md) describes the
+processing and retention of acceptance records. The maintainer preserves
+the exact agreement, acceptance evidence and submitted revision before
+merging external contributions.
 
-No acceptance is collected under this draft. Existing contributions are
-not retroactively covered. A separate agreement may be needed for corporate
-contributors, joint authorship or other rights holders.
+The contributor must be legally capable of granting these rights. If
+capacity or authority is uncertain, the submission is not accepted until
+the appropriate legal representative or rights holder has authorized it.
+Existing contributions are not retroactively covered. A separate agreement
+may be needed for corporate contributors, joint authorship or other rights
+holders. German law applies, without prejudice to mandatory protections
+under other applicable law. No exclusive place of jurisdiction is imposed.

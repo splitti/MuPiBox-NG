@@ -1,5 +1,5 @@
 {
-  "active": false,
-  "version": "1.0-draft",
-  "agreement_sha256": "610da10ef0a63766f840cd4182ee739a49e8d3f0f9b2d5278fe7c5d40d75b3a3"
+  "active": true,
+  "version": "1.0",
+  "agreement_sha256": "75074441d4d613b78a45125928bdaf966d5b3a9cd53845b54ceddd1274e35a01"
 }

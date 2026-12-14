@@ -10,6 +10,7 @@ import urllib.request
 CONTEXT = "CLA / acceptance"
 SHA = re.compile(r"[0-9a-f]{40}")
 BOT_ID = 49699333
+PROTECTED_BRANCHES = {"main", "develop"}
 
 def evaluate(pr, commits, comments, owner_id, policy, agreement):
     if not SHA.fullmatch(pr["head"]["sha"]):
@@ -67,7 +68,7 @@ def main():
             if len(a)<100:return result
         raise RuntimeError("API pagination limit; manual review required")
     pr=api(f"/pulls/{number}")
-    if pr["state"]!="open" or pr["base"]["ref"]!="main":
+    if pr["state"]!="open" or pr["base"]["ref"] not in PROTECTED_BRANCHES:
         return
     sha=pr["head"]["sha"]
     if not SHA.fullmatch(sha):raise RuntimeError("Invalid SHA")
@@ -82,7 +83,7 @@ def main():
         policy=json.loads(Path(".github/cla-policy.json").read_text())
         ok,reason=evaluate(pr,commits,comments,owner,policy,Path("CLA.md").read_bytes())
         current=api(f"/pulls/{number}")
-        if current["head"]["sha"]!=sha or current["base"]["ref"]!="main":
+        if current["head"]["sha"]!=sha or current["base"]["ref"]!=pr["base"]["ref"] or current["base"]["sha"]!=pr["base"]["sha"]:
             status("failure","Revision changed; recheck required")
             raise RuntimeError("Pull request revision changed")
         status("success" if ok else "failure",reason)
