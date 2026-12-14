@@ -42,6 +42,19 @@ def evaluate(pr, commits, comments, owner_id, policy, agreement):
         return False, "Missing exact versioned acceptance for all authors"
     return True, "Versioned acceptance recorded; maintainer review required"
 
+def matching_prs(run, pulls):
+    """Treat the run as an untrusted hint; match immutable PR head identity."""
+    sha=run.get("head_sha","")
+    repo=(run.get("head_repository") or {}).get("id")
+    refs={p.get("number") for p in run.get("pull_requests",[]) if isinstance(p,dict)}
+    if not SHA.fullmatch(sha) or not isinstance(repo,int):
+        return []
+    return [p["number"] for p in pulls if p.get("state")=="open"
+            and p["base"]["ref"] in PROTECTED_BRANCHES
+            and p["head"]["sha"]==sha
+            and (p["head"].get("repo") or {}).get("id")==repo
+            and (not refs or p["number"] in refs)]
+
 def main():
     repo=os.environ["GITHUB_REPOSITORY"]
     if repo != "splitti/MuPiBox-NG":
@@ -50,8 +63,6 @@ def main():
     number=(event.get("pull_request") or event.get("issue") or {}).get("number")
     if not number and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
         number=int(event["inputs"]["pr"])
-    if not isinstance(number,int) or number <= 0:
-        raise RuntimeError("Missing pull request number")
     base="https://api.github.com/repos/"+repo
     def api(path, payload=None):
         req=urllib.request.Request(base+path,data=None if payload is None else json.dumps(payload).encode(),
@@ -67,6 +78,19 @@ def main():
             result.extend(a)
             if len(a)<100:return result
         raise RuntimeError("API pagination limit; manual review required")
+    if os.environ.get("GITHUB_EVENT_NAME")=="workflow_run":
+        run=event.get("workflow_run") or {}
+        if run.get("name")!="Source CI" or run.get("status")!="completed":
+            return
+        numbers=matching_prs(run,pages("/pulls"))
+    else:
+        if not isinstance(number,int) or number<=0:
+            raise RuntimeError("Missing pull request number")
+        numbers=[number]
+    for n in numbers:
+        verify_pr(api,pages,repo,n)
+
+def verify_pr(api,pages,repo,number):
     pr=api(f"/pulls/{number}")
     if pr["state"]!="open" or pr["base"]["ref"] not in PROTECTED_BRANCHES:
         return

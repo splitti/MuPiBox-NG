@@ -3,6 +3,9 @@ on:
   pull_request_target:
     branches: [main, develop]
     types: [opened, reopened, synchronize, ready_for_review, edited]
+  workflow_run:
+    workflows: ["Source CI"]
+    types: [completed]
   issue_comment:
     types: [created, edited, deleted]
   workflow_dispatch:
@@ -17,20 +20,21 @@ permissions:
   issues: read
   statuses: write
 concurrency:
-  group: cla-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+  group: cla-${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr || github.event.workflow_run.id || github.run_id }}
   cancel-in-progress: false
 jobs:
   verify:
-    if: (github.event_name != 'issue_comment' || github.event.issue.pull_request) && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    if: ${{ (github.event_name != 'issue_comment' || github.event.issue.pull_request != null) && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') }}
     name: Verify contributor agreement
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # GITHUB_SHA is the trusted base/default-branch commit for these events.
+      # All events use only trusted main. workflow_run supplies data, never
+      # code, artifacts, caches, or credentials from the triggering job.
       # Never checkout a contributor's head or merge ref in this workflow.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: ${{ github.sha }}
+          ref: refs/heads/main
           persist-credentials: false
       - run: python3 .github/scripts/cla_gate.py
         env:

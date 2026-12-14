@@ -1,6 +1,6 @@
 import hashlib
 import unittest
-from cla_gate import evaluate
+from cla_gate import evaluate, matching_prs
 class Tests(unittest.TestCase):
     def setUp(self):
         self.owner=1
@@ -22,4 +22,13 @@ class Tests(unittest.TestCase):
     def test_coauthor(self):self.assertFalse(self.check([self.a],[self.a],coauthor=True))
     def test_invalid_hash(self):self.assertFalse(self.check([self.a],[self.a],{**self.policy,"agreement_sha256":"0"*64}))
     def test_bot(self):self.assertTrue(self.check([{"id":49699333,"type":"Bot","login":"dependabot[bot]"}]));self.assertFalse(self.check([{"id":4,"type":"Bot","login":"other"}]))
+    def test_workflow_run_identity(self):
+        run={"head_sha":self.sha,"head_repository":{"id":10},"pull_requests":[{"number":7}]}
+        pr={"number":7,"state":"open","base":{"ref":"develop"},"head":{"sha":self.sha,"repo":{"id":10}}}
+        self.assertEqual(matching_prs(run,[pr]),[7])
+        self.assertEqual(matching_prs({**run,"head_sha":"b"*40},[pr]),[])
+        self.assertEqual(matching_prs({**run,"head_repository":{"id":11}},[pr]),[])
+        self.assertEqual(matching_prs(run,[{**pr,"state":"closed"}]),[])
+        self.assertEqual(matching_prs(run,[{**pr,"base":{"ref":"feature/demo"}}]),[])
+        self.assertEqual(matching_prs({**run,"pull_requests":[]},[pr]),[7])
 if __name__=="__main__":unittest.main()
