@@ -248,3 +248,36 @@ func stringsHasPathPrefix(path, root string) bool {
 	rel, err := filepath.Rel(root, path)
 	return err == nil && rel != ".." && rel != "" && rel[0] != '.'
 }
+
+func TestNASLocalCopyRejectsExternalSymlinkTargets(t *testing.T) {
+	src, dst, outside := t.TempDir(), t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(src, "album"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "album", "song.mp3"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tasks, _, _, err := collectNASLocalCopyTasks(context.Background(), src, dst)
+	if err != nil || len(tasks) != 1 {
+		t.Fatalf("tasks=%d err=%v", len(tasks), err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dst, "album")); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyNASLocalFile(context.Background(), tasks[0]); err == nil {
+		t.Fatal("symlink destination accepted")
+	}
+	if _, _, _, err := collectNASLocalCopyTasks(context.Background(), src, dst); err == nil {
+		t.Fatal("symlink directory accepted by scan")
+	}
+	entries, err := os.ReadDir(outside)
+	if err != nil || len(entries) != 0 {
+		t.Fatal("outside directory modified")
+	}
+	api := &API{MusicDir: dst}
+	for _, target := range []string{"NAS", "OtherAlbum", "NAS/../OtherAlbum", "NAS/a/../../OtherAlbum"} {
+		if _, err := api.nasLocalCopyTargetDir(store.NASLocalCopy{Target: target}); err == nil {
+			t.Fatalf("unsafe target accepted: %s", target)
+		}
+	}
+}
