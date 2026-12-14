@@ -22,6 +22,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"mupibox/internal/artwork"
 )
 
 const MaxJSON = 2 << 20
@@ -63,7 +65,10 @@ func allowedAddress(ip netip.Addr, privateOnly bool) bool {
 			return false
 		}
 	}
-	return !privateOnly || ip.IsPrivate()
+	if ip.IsPrivate() {
+		return true
+	}
+	return !privateOnly && artwork.DisallowLocalAndPrivate(net.IP(ip.AsSlice())) == nil
 }
 func New(ctx context.Context, raw, token string, allowPrivateHTTP bool) (*Client, error) {
 	u, err := validateOrigin(raw)
@@ -76,7 +81,8 @@ func New(ctx context.Context, raw, token string, allowPrivateHTTP bool) (*Client
 	if u.Scheme == "http" && !allowPrivateHTTP {
 		return nil, errors.New("HTTPS is required unless explicitly allowing private LAN HTTP")
 	}
-	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", u.Hostname())
+	resolver := &net.Resolver{PreferGo: true}
+	ips, err := resolver.LookupNetIP(ctx, "ip", u.Hostname())
 	if err != nil || len(ips) == 0 || len(ips) > 16 {
 		return nil, errors.New("Audiobookshelf address cannot be resolved")
 	}

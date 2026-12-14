@@ -87,6 +87,7 @@ func TestNowPlayingServesRemoteCoversFromTheBox(t *testing.T) {
 	}))
 	defer cdn.Close()
 	a := &API{ArtworkCache: artwork.New(t.TempDir()), AllowInsecureArtworkURLs: true}
+	a.ArtworkCache.Client = cdn.Client()
 	manager := &fakeSpotifyManager{client: &fakeSpotifyClient{}}
 	a.Spotify = manager
 	status := spotifyPlayingTrack(true)

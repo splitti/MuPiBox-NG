@@ -200,3 +200,20 @@ func TestIndexedTrackRevisionStableAndChangesAfterReplacement(t *testing.T) {
 		t.Fatal("replacement at same path not detected")
 	}
 }
+
+func TestValidateRejectsNoncanonicalAndOutsidePaths(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "track.mp3")
+	if err := os.WriteFile(path, []byte("audio"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	l := &Library{Roots: []string{root}}
+	if err := l.Validate(path); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"track.mp3", root, root + "/./track.mp3", root + "/../" + filepath.Base(root) + "/track.mp3", filepath.Join(t.TempDir(), "outside.mp3")} {
+		if l.Validate(name) == nil {
+			t.Errorf("accepted unsafe path: %q", name)
+		}
+	}
+}
