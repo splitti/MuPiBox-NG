@@ -24,6 +24,7 @@ type parentProfileView struct {
 	Photos            store.PhotoBudget           `json:"photos"`
 }
 type parentProfileList struct {
+	MaxProfiles   int                 `json:"max_profiles"`
 	VolumeWarning bool                `json:"volume_warning,omitempty"`
 	TouchMode     string              `json:"touch_mode"`
 	BoxPhotos     store.PhotoBudget   `json:"box_photos"`
@@ -32,7 +33,7 @@ type parentProfileList struct {
 }
 
 func profileList(runtime store.ParentalRuntimeState) parentProfileList {
-	out := parentProfileList{TouchMode: runtime.TouchProfileSwitch, BoxPhotos: runtime.Photos.Clone(), Active: runtime.ActiveProfile, Profiles: []parentProfileView{}}
+	out := parentProfileList{MaxProfiles: store.MaxParentalProfiles, TouchMode: runtime.TouchProfileSwitch, BoxPhotos: runtime.Photos.Clone(), Active: runtime.ActiveProfile, Profiles: []parentProfileView{}}
 	for id, p := range runtime.Profiles {
 		p = store.CloneParentalProfile(p)
 		out.Profiles = append(out.Profiles, parentProfileView{SpotifyRestricted: p.SpotifyRestricted, SpotifyItems: p.SpotifyItems, Appearance: p.Appearance, PINSet: p.PINHash != "", QuietWindows: p.QuietWindows, ID: id, Name: p.Name, ListeningLimits: p.ListeningLimits, GameLimits: p.GameLimits, Photos: p.Photos, LibraryRestricted: p.LibraryRestricted, LibraryRows: p.LibraryRows})
@@ -91,11 +92,17 @@ func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, err
 			}
 		}
 		state.ActiveProfile = id
-	case "upsert":
+	case "upsert", "create", "rename":
 		if id == "box" || strings.EqualFold(in.Name, "box") || !store.ValidParentalProfileID(id) || !store.ValidParentalProfileName(in.Name) {
 			return parentProfileList{}, errors.New("invalid profile ID or name")
 		}
 		p, ok := state.Profiles[id]
+		if in.Action == "create" && ok {
+			return parentProfileList{}, errors.New("profile already exists")
+		}
+		if in.Action == "rename" && !ok {
+			return parentProfileList{}, errors.New("unknown profile")
+		}
 		if !ok && len(state.Profiles) >= store.MaxParentalProfiles {
 			return parentProfileList{}, errors.New("profile limit reached")
 		}

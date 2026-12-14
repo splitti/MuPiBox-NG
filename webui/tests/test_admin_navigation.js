@@ -39,3 +39,15 @@ assert(!html.includes('<fieldset><legend data-i18n="boot_analysis">'),'No extra 
 assert(css.includes('flex-wrap:wrap;justify-content:center'));
 assert(css.includes('.admin-subnav{display:none!important}'));
 console.log('Admin navigation: Dashboard, Content and Settings routes with categorized subpages OK');
+const family=categories.find(c=>c.id==='family');
+assert(family.routes.some(([v,tab])=>v==='profiles'&&tab===''),'User profiles must have their own route');
+assert(family.routes.some(([v,tab])=>v==='parental'&&tab===''),'Global parental rules remain available');
+const profileSection=html.split('<section id="profiles-view"')[1].split('</section>')[0];
+assert(profileSection.includes('id="parent-profile-create"'));
+assert(profileSection.includes('id="parent-profile-save"'));
+assert(profileSection.includes('id="parent-profile-settings" data-admin-no-dirty disabled'));
+assert(!profileSection.includes('id="parent-profile-id"'),'No manual technical profile ID');
+assert(js.includes("action:'create',id:newLocalProfileID(),name"));
+assert(js.includes("action:'rename',id,name"));
+assert(js.includes("selected.id===parentProfileData?.active"));
+assert(js.includes("if(name==='profiles'){syncProfileAccess();void loadParentProfiles();}"));

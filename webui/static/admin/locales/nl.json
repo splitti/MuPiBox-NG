@@ -3299,7 +3299,8 @@
   "box_language_legacy": "vorige taal, vertaling onvolledig"
 ,
   "diagnostics_title": "Diagnose / Bug melden",
-  "diagnostics_intro": "Een probleem? Download een diagnosebundel met systeeminformatie en recente logs en voeg deze toe aan een bugmelding op ons Discord-forum.",
+  "diagnostics_intro": "Een probleem? Download een diagnosebundel met systeeminformatie en recente logs, controleer deze op privégegevens en voeg de bundel toe aan een probleemmelding op GitHub.",
+  "diagnostics_github_issue": "Meld een probleem op GitHub",
   "diagnostics_quick": "Bug melden / Diagnose",
   "diagnostics_range": "Logboeken van de laatste",
   "diagnostics_export": "Diagnose-ZIP downloaden",
@@ -3757,5 +3758,12 @@
   "parent_spotify_library": "Spotify-abonnementen van het profiel",
   "parent_spotify_load": "Spotify-catalogus laden",
   "parent_spotify_filter": "Titels filteren",
-  "provider_unavailable": "Aanbieder niet beschikbaar"
+  "provider_unavailable": "Aanbieder niet beschikbaar",
+  "profile_manage_title": "Gebruikersprofielen",
+  "profile_manage_intro": "Maak en beheer lokale luisterprofielen. Dit zijn geen afzonderlijke beheerdersaccounts.",
+  "profile_password_required": "Stel een beheerderswachtwoord in voordat je profielen beheert.",
+  "profile_manage_select": "Profiel beheren",
+  "profile_rename": "Profiel hernoemen",
+  "profile_create": "Profiel maken",
+  "profile_new_name": "Naam van het nieuwe profiel"
 }

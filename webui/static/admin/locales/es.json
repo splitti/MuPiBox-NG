@@ -3299,7 +3299,8 @@
   "box_language_legacy": "idioma anterior, traducción incompleta"
 ,
   "diagnostics_title": "Diagnóstico / Informar de un error",
-  "diagnostics_intro": "¿Algún problema? Descarga un diagnóstico con información del sistema y registros recientes, y adjúntalo al informe en nuestro foro Discord.",
+  "diagnostics_intro": "¿Has encontrado un problema? Descarga un informe de diagnóstico con información del sistema y registros recientes, revísalo para eliminar datos privados y adjúntalo a una incidencia en GitHub.",
+  "diagnostics_github_issue": "Informar de un error en GitHub",
   "diagnostics_quick": "Informar de un error / Diagnóstico",
   "diagnostics_range": "Registros de los últimos",
   "diagnostics_export": "Descargar ZIP de diagnóstico",
@@ -3757,5 +3758,12 @@
   "parent_spotify_library": "Suscripciones Spotify del perfil",
   "parent_spotify_load": "Cargar catálogo Spotify",
   "parent_spotify_filter": "Filtrar títulos",
-  "provider_unavailable": "Proveedor no disponible"
+  "provider_unavailable": "Proveedor no disponible",
+  "profile_manage_title": "Perfiles de usuario",
+  "profile_manage_intro": "Crea y gestiona perfiles de escucha locales. No son cuentas de administrador independientes.",
+  "profile_password_required": "Configura una contraseña de administrador antes de gestionar perfiles.",
+  "profile_manage_select": "Gestionar perfil",
+  "profile_rename": "Renombrar perfil",
+  "profile_create": "Crear perfil",
+  "profile_new_name": "Nombre del nuevo perfil"
 }

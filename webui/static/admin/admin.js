@@ -202,6 +202,7 @@ const ADMIN_GROUPS={
  ]},
  settings:{label:'nav_group_settings',fallback:'Einstellungen',routes:[
   {view:'network',subview:'overview',label:'nav_network',fallback:'Netzwerk',icon:'⌁'},
+  {view:'profiles',subview:'',label:'profile_manage_title',fallback:'Benutzerprofile',icon:'♙'},
   {view:'parental',subview:'',label:'parental_control',fallback:'Elternkontrolle',icon:'♙'},
   {view:'smart-home',subview:'',label:'nav_smart_home',fallback:'Home Assistant',icon:'⌂'},
   {view:'mqtt',subview:'',label:'smart_home_mqtt',fallback:'MQTT',icon:'⌁'},
@@ -585,7 +586,7 @@ function renderAdminGroupNav(view,subview=''){
 // Every admin page links to its page on docs.mupibox.de in the admin
 // language (de, en, es, fr; the other admin languages get English). The map
 // mirrors docs/site/ng/pages.json; tools/docsgen tests that both agree.
-const ADMIN_DOCS={'quick':'quick-controls','box/overview':'general','box/general':'general','box/player':'player','box/display-power':'display-power','box/display':'design','box/interface':'design','box/theme':'design','box/splash':'design','box/effects':'design','box/background':'design','box/audio':'audio','hardware/audio':'audio','tts/overview':'text-to-speech','tts/config':'text-to-speech','tts/voices':'text-to-speech','tts/test':'text-to-speech','tts/cache':'text-to-speech','navigation':'media-categories','providers/overview':'providers','providers/spotify':'spotify','providers/audible':'audible','providers/jellyfin':'jellyfin','providers/music-assistant':'music-assistant','providers/tidal':'tidal','providers/sendspin':'music-assistant','providers/nas':'nas','providers/piano':'kids-apps','providers/tonstudio':'kids-apps','providers/games':'kids-apps','providers/coloring-book':'kids-apps','providers/plugins':'kids-apps','providers/gallery':'gallery','providers/random-playback':'random-playback','network/overview':'network','network/wifi':'network','network/files':'file-sharing','network/wireguard':'network','parental':'parental-control','smart-home':'smart-home','mqtt':'smart-home','telegram':'smart-home','box/security':'security','box/app':'security','hardware/overview':'hardware','hardware/display':'display-touch','hardware/power-setup':'gpio-reference','hardware/mupihat':'mupihat','hardware/onoff-shim':'gpio-reference','hardware/controls':'buttons','hardware/rfid':'rfid','rfid-cards':'rfid','hardware/fan':'fan','hardware/bluetooth':'bluetooth','system/overview':'system','system/status':'system','system/performance':'system','system/display':'remote-display','system/power':'power','system/terminal':'system','maintenance/overview':'touch-ui','maintenance/ui':'touch-ui','maintenance/backup':'backup','maintenance/updates':'updates','maintenance/logs':'logs','maintenance/diagnostics':'logs','about':'about'};
+const ADMIN_DOCS={'quick':'quick-controls','box/overview':'general','box/general':'general','box/player':'player','box/display-power':'display-power','box/display':'design','box/interface':'design','box/theme':'design','box/splash':'design','box/effects':'design','box/background':'design','box/audio':'audio','hardware/audio':'audio','tts/overview':'text-to-speech','tts/config':'text-to-speech','tts/voices':'text-to-speech','tts/test':'text-to-speech','tts/cache':'text-to-speech','navigation':'media-categories','providers/overview':'providers','providers/spotify':'spotify','providers/audible':'audible','providers/jellyfin':'jellyfin','providers/music-assistant':'music-assistant','providers/tidal':'tidal','providers/sendspin':'music-assistant','providers/nas':'nas','providers/piano':'kids-apps','providers/tonstudio':'kids-apps','providers/games':'kids-apps','providers/coloring-book':'kids-apps','providers/plugins':'kids-apps','providers/gallery':'gallery','providers/random-playback':'random-playback','network/overview':'network','network/wifi':'network','network/files':'file-sharing','network/wireguard':'network','profiles':'parental-control','parental':'parental-control','smart-home':'smart-home','mqtt':'smart-home','telegram':'smart-home','box/security':'security','box/app':'security','hardware/overview':'hardware','hardware/display':'display-touch','hardware/power-setup':'gpio-reference','hardware/mupihat':'mupihat','hardware/onoff-shim':'gpio-reference','hardware/controls':'buttons','hardware/rfid':'rfid','rfid-cards':'rfid','hardware/fan':'fan','hardware/bluetooth':'bluetooth','system/overview':'system','system/status':'system','system/performance':'system','system/display':'remote-display','system/power':'power','system/terminal':'system','maintenance/overview':'touch-ui','maintenance/ui':'touch-ui','maintenance/backup':'backup','maintenance/updates':'updates','maintenance/logs':'logs','maintenance/diagnostics':'logs','about':'about'};
 const ADMIN_DOCS_LANGUAGES=['de','en','es','fr'];
 function adminDocsURL(view,subview){
  const slug=ADMIN_DOCS[view+'/'+subview]??ADMIN_DOCS[view];
@@ -678,7 +679,7 @@ const ADMIN_SETTINGS_CATEGORIES=[
  {id:'box',label:'nav_settings_box',fallback:'Box & Bedienung',icon:'▶',routes:[['box','general'],['box','player'],['box','audio'],['tts','config'],['tts','voices'],['tts','test'],['tts','cache']]},
  {id:'hardware',label:'nav_hardware',fallback:'Hardware',icon:'▣',routes:[['hardware','display'],['hardware','audio'],['hardware','power-setup'],['hardware','mupihat'],['hardware','onoff-shim'],['hardware','controls'],['hardware','rfid'],['hardware','fan'],['hardware','bluetooth']]},
  {id:'network',label:'nav_network',fallback:'Verbindungen',icon:'⌁',routes:[['network','overview'],['network','wifi'],['network','files'],['network','wireguard'],['smart-home',''],['mqtt',''],['telegram','']]},
- {id:'family',label:'nav_settings_family',fallback:'Familie & Schutz',icon:'♙',routes:[['parental',''],['box','security']]},
+ {id:'family',label:'nav_settings_family',fallback:'Familie & Schutz',icon:'♙',routes:[['profiles',''],['parental',''],['box','security']]},
  {id:'system',label:'nav_group_system',fallback:'System & Wartung',icon:'⌘',routes:[['system','status'],['system','display'],['system','performance'],['system','power'],['system','terminal'],['maintenance','diagnostics'],['maintenance','ui'],['maintenance','backup'],['maintenance','updates'],['maintenance','logs'],['about','']]},
 ];
 // A group within Box & Bedienung, without changing underlying TTS routes.
@@ -697,6 +698,7 @@ function adminSettingsCategoryForRoute(view,subview=''){
 function adminSettingRouteLabel(view,subview=''){
  const tab=ADMIN_SUBVIEWS[view]?.tabs.find(item=>item.id===subview);
  if(tab)return t(tab.label,tab.fallback);
+ if(view==='profiles')return t('profile_manage_title','Benutzerprofile');
  if(view==='parental')return t('parental_control','Elternkontrolle');
  if(view==='smart-home')return t('nav_smart_home','Home Assistant');
  if(view==='mqtt')return t('smart_home_mqtt','MQTT');
@@ -737,6 +739,7 @@ const ADMIN_GLOBAL_SEARCH_SYNONYMS={
  'system/performance':'bootzeit cpu leistung ram performance',
  'maintenance/updates':'update version aktualisieren release',
  'maintenance/backup':'sicherung wiederherstellen backup',
+ 'profiles':'profile profiles user users user profile user profiles user account user accounts account accounts benutzer benutzerkonto benutzerkonten benutzerverwaltung nutzer nutzerkonto profil profile profilverwaltung kinder kind famille profil utilisateur perfiles usuario profili utente gebruikersprofielen användarprofiler',
  'parental':'elternkontrolle spielzeit horzeit hoerzeit kindersicherung',
  'navigation':'medien kategorie inhalte alben mixed media',
  'tts/config':'text to speech stimme sprachansage tts'
@@ -790,6 +793,7 @@ function adminGlobalSearchEntries(){
  add('telegram','',t('nav_telegram','Telegram'),'Telegram Bot Chat');
  return entries
 }
+const PROFILE_SEARCH_TERMS=new Set(['profile','profiles','user','users','user profile','user profiles','user account','user accounts','benutzer','benutzerkonto','benutzerkonten','benutzerverwaltung','nutzer','nutzerkonto','profil','profile','profilverwaltung']);
 function adminGlobalSearchMatches(query){
  const terms=adminGlobalSearchNormalize(query).split(/\s+/).filter(Boolean);
  if(!terms.length)return [];
@@ -798,7 +802,7 @@ function adminGlobalSearchMatches(query){
    item.title,item.description,item.group,item.key,adminRouteSearchText(item.view,item.subview)
   ].join(' '));
   if(!terms.every(term=>all.includes(term)))return null;
-  return {...item,score:terms.reduce((score,term)=>score+(title===term?10:title.startsWith(term)?5:title.includes(term)?3:1),0)}
+  return {...item,score:terms.reduce((score,term)=>score+(title===term?10:title.startsWith(term)?5:title.includes(term)?3:1),0)+(item.key==='profiles'&&PROFILE_SEARCH_TERMS.has(terms.join(' '))?100:0)}
  }).filter(Boolean).sort((a,b)=>b.score-a.score||a.title.localeCompare(b.title)).slice(0,12)
 }
 function renderAdminGlobalSearch(){
@@ -1864,6 +1868,7 @@ async function createParentPairingCode(){
  }catch(error){message(error.message,true)}finally{button.disabled=false}
 }
 function toggleParentalUI(){
+ syncProfileAccess();
  const master=field('parental_enabled');
  const alreadyEnabled=!!settings?.parental_control?.enabled;
  const needsPassword=!authState.protected&&!alreadyEnabled;
@@ -1951,6 +1956,18 @@ function renderParentalStatus(state){
  root.classList.toggle('parental-locked',enabled&&locked)
 }
 let parentProfileData=null,parentProfileBusy=false,parentProfileNavigation=null;
+function syncProfileAccess(){
+ const allowed=authState.protected&&authState.authenticated;
+ $('parent-profile-settings').disabled=!allowed;
+ $('profile-password-warning').hidden=authState.protected;
+ if(!allowed){parentProfileData=null;$('parent-profile-select').replaceChildren();$('parent-profile-name').value='';$('parent-profile-new-name').value='';$('parent-touch-pin').value='';}
+}
+$('profile-open-security').onclick=()=>navigateAdmin('box','security');
+$('open-user-profiles').onclick=()=>navigateAdmin('profiles');
+function newLocalProfileID(){
+ return 'p-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');
+}
+
 function renderParentProfileSettings(data){
  const select=$('parent-profile-select'),previous=parentProfileData===null?null:select.value;parentProfileData=data;
  select.replaceChildren();const base=document.createElement('option');base.value='';base.textContent=t('parent_profiles_box','Box-wide mode');select.append(base);
@@ -1959,8 +1976,15 @@ function renderParentProfileSettings(data){
 }
 function renderParentProfileFields(){
  const selected=parentProfileData?.profiles?.find(p=>p.id===$('parent-profile-select').value),day=$('parent-profile-day').value;
- if(selected){$('parent-profile-id').value=selected.id;$('parent-profile-name').value=selected.name}
- else{$('parent-profile-id').value='';$('parent-profile-name').value=''}
+ $('parent-profile-name').value=selected?.name||'';
+ $('parent-profile-name').disabled=!selected;
+ $('parent-profile-save').disabled=!selected;
+ $('parent-profile-delete').disabled=!selected||selected.id===parentProfileData?.active;
+ $('parent-profile-activate').disabled=($('parent-profile-select').value===(parentProfileData?.active||''));
+ const count=parentProfileData?.profiles?.length||0,max=parentProfileData?.max_profiles||8;
+ $('parent-profile-count').textContent=count+' / '+max;
+ $('parent-profile-create').disabled=count>=max;
+ $('parent-profile-new-name').disabled=count>=max;
  $('parent-profile-listen').value=selected?.listening_limits?.[day]??0;$('parent-profile-game').value=selected?.game_limits?.[day]??0;
  const photos=selected?.photos||parentProfileData?.box_photos||{};
  renderParentLibraryRows(selected);
@@ -2079,8 +2103,11 @@ async function loadParentProfiles(action){
  parentProfileBusy=true;const out=$('parent-profile-result');
  try{
   const result=await request('/api/admin/parental/profiles',action?{method:'POST',body:JSON.stringify(action)}:{});
- parentProfileNavigation=await request('/api/admin/navigation');
-  renderParentProfileSettings(result);void loadParentTiles();out.textContent=action?t('parent_profiles_saved','Saved'):'';
+ try{parentProfileNavigation=await request('/api/admin/navigation')}catch{parentProfileNavigation=null}
+  if(!authState.protected||!authState.authenticated){syncProfileAccess();return}
+  renderParentProfileSettings(result);
+  if(action?.action==='create'){$('parent-profile-select').value=action.id;$('parent-profile-new-name').value='';renderParentProfileFields()}
+  void loadParentTiles();out.textContent=action?t('parent_profiles_saved','Saved'):'';
   if(action)void loadParentalStatus();
  }catch(e){out.textContent=e.message}
  finally{parentProfileBusy=false}
@@ -2089,7 +2116,8 @@ $('parent-profile-select').onchange=()=>{renderParentProfileFields();void loadPa
 $('parent-profile-day').onchange=renderParentProfileFields;
 $('parent-profile-refresh').onclick=()=>loadParentProfiles();
 $('parent-profile-activate').onclick=()=>loadParentProfiles({action:'select',id:$('parent-profile-select').value});
-$('parent-profile-save').onclick=()=>loadParentProfiles({action:'upsert',id:$('parent-profile-id').value.trim(),name:$('parent-profile-name').value.trim()});
+$('parent-profile-save').onclick=()=>{const id=$('parent-profile-select').value,name=$('parent-profile-name').value.trim();if(id&&name)void loadParentProfiles({action:'rename',id,name})};
+$('parent-profile-create').onclick=()=>{const name=$('parent-profile-new-name').value.trim();if(name)void loadParentProfiles({action:'create',id:newLocalProfileID(),name})};
 $('parent-profile-delete').onclick=()=>{const id=$('parent-profile-select').value;if(id&&window.confirm(t('parent_profiles_delete','Delete inactive profile')))void loadParentProfiles({action:'delete',id})};
 for(const [kind,game] of [['listen',false],['game',true]])$('parent-profile-limit-'+kind).onclick=()=>{const id=$('parent-profile-select').value;if(!id)return;const value=$('parent-profile-'+kind).value;const minutes=Number(value);if(value===''||!Number.isInteger(minutes)||minutes<0||minutes>1440)return;void loadParentProfiles({action:'limit',id,weekday:$('parent-profile-day').value,minutes,game})};
 let parentTileRequest=0,parentTileRules=[],parentTileBusy=false;
@@ -6059,7 +6087,7 @@ function showView(name,subview=''){
  if(name==='library-browser'&&$('abs-import-panel').open)setTimeout(absImportRefresh,0);else{clearTimeout(absImportPoll);absImportClearCredentials()}
  if(name==='mqtt')void loadMQTTSettings();
  if(name==='telegram')void loadTelegramSettings();
- if(name==='parental')void loadParentProfiles();
+ if(name==='profiles'){syncProfileAccess();void loadParentProfiles();}
  if(name==='providers'&&requestedSubview==='gallery')void loadGalleryImmichStatus();
  document.querySelectorAll('[data-admin-view]').forEach(view=>view.hidden=view.dataset.adminView!==name);
  const activeSubview=name==='settings'

@@ -240,3 +240,14 @@ func TestExtractTarGzRejectsDuplicateFile(t *testing.T) {
 		t.Fatal("duplicate file accepted")
 	}
 }
+
+func TestExtractTarGzRejectsNonCanonicalMembers(t *testing.T) {
+	for _, name := range []string{"folder/../safe", "folder/./safe", "folder//safe", "folder\\safe", "./safe"} {
+		t.Run(name, func(t *testing.T) {
+			archive := buildTarGz(t, []tarEntry{{name: name, typeflag: tar.TypeReg, body: []byte("fixture")}})
+			if err := ExtractTarGz(archive, t.TempDir()); err == nil {
+				t.Fatal("unsafe archive member accepted")
+			}
+		})
+	}
+}

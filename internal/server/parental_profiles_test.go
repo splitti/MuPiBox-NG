@@ -146,3 +146,44 @@ func TestParentalProfileScopes(t *testing.T) {
 		t.Fatal(status)
 	}
 }
+
+func TestProfileCreateRenameAreNotUpserts(t *testing.T) {
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &API{Store: db}
+	change := func(action, id, name string) (parentProfileList, error) {
+		return a.changeParentProfile(parentProfileInput{Action: action, ID: id, Name: name})
+	}
+	if _, err := change("create", "first", "First"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := change("create", "first", "Wrong"); err == nil {
+		t.Fatal("create overwrote existing profile")
+	}
+	if _, err := change("rename", "missing", "Second"); err == nil {
+		t.Fatal("rename created a profile")
+	}
+	if _, err := change("create", "second", "First"); err == nil {
+		t.Fatal("duplicate name accepted")
+	}
+	limit := 30
+	if _, err := a.changeParentProfile(parentProfileInput{Action: "limit", ID: "first", Weekday: "mon", Minutes: &limit}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := change("rename", "first", "Renamed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Profiles) != 1 || list.Profiles[0].ID != "first" || list.Profiles[0].Name != "Renamed" || list.Profiles[0].ListeningLimits["mon"] != 30 || list.MaxProfiles != store.MaxParentalProfiles {
+		t.Fatal("rename lost settings")
+	}
+	if _, err := change("select", "first", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := change("delete", "first", ""); err == nil {
+		t.Fatal("active profile deleted")
+	}
+}

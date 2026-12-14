@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -162,6 +163,11 @@ func ExtractTarGz(archivePath, destDir string) error {
 	if len(entries) != 0 {
 		return fmt.Errorf("extraction root must be empty")
 	}
+	root, err := os.OpenRoot(cleanDest)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	var total int64
 	var count int
 
@@ -196,25 +202,25 @@ func ExtractTarGz(archivePath, destDir string) error {
 		if header.Typeflag == tar.TypeSymlink || header.Typeflag == tar.TypeLink {
 			return fmt.Errorf("artifact contains a link entry %q, refusing to extract", header.Name)
 		}
-		cleanName := filepath.Clean(header.Name)
-		if filepath.IsAbs(cleanName) || cleanName == ".." || strings.HasPrefix(cleanName, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("artifact entry %q escapes the extraction root, refusing to extract", header.Name)
+		name := strings.TrimSuffix(header.Name, "/")
+		if name == "." || !fs.ValidPath(name) || strings.Contains(name, "\\") {
+			return fmt.Errorf("unsafe artifact entry %q", header.Name)
 		}
-		target := filepath.Join(cleanDest, cleanName)
-		if rel, err := filepath.Rel(cleanDest, target); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("artifact entry %q escapes the extraction root, refusing to extract", header.Name)
+		target, err := filepath.Localize(name)
+		if err != nil {
+			return err
 		}
 		switch header.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0700); err != nil {
+			if err := root.MkdirAll(target, 0700); err != nil {
 				return err
 			}
 		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+			if err := root.MkdirAll(filepath.Dir(target), 0700); err != nil {
 				return err
 			}
 			mode := header.FileInfo().Mode().Perm() &^ 0022
-			out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+			out, err := root.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
 			if err != nil {
 				return err
 			}

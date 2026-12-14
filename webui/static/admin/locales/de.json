@@ -3299,7 +3299,8 @@
   "box_language_legacy": "bisherige Sprache, Übersetzung nicht vollständig"
 ,
   "diagnostics_title": "Diagnose / Fehler melden",
-  "diagnostics_intro": "Gerade ist ein Problem aufgetreten? Lade einen Diagnosebericht mit Systemdaten und passenden Protokollen herunter und hänge ihn an deinen Bugreport im Discord-Forum an.",
+  "diagnostics_intro": "Ein Problem aufgetreten? Lade einen Diagnosebericht herunter, prüfe ihn auf private Daten und füge ihn einer Fehlermeldung unter GitHub Issues hinzu.",
+  "diagnostics_github_issue": "Fehler auf GitHub melden",
   "diagnostics_quick": "Fehler melden / Diagnose erstellen",
   "diagnostics_range": "Logs der letzten",
   "diagnostics_export": "Diagnose-ZIP herunterladen",
@@ -3757,5 +3758,12 @@
   "parent_spotify_library": "Spotify-Abonnements des Profils",
   "parent_spotify_load": "Spotify-Katalog laden",
   "parent_spotify_filter": "Titel filtern",
-  "provider_unavailable": "Anbieter nicht verfügbar"
+  "provider_unavailable": "Anbieter nicht verfügbar",
+  "profile_manage_title": "Benutzerprofile",
+  "profile_manage_intro": "Lokale Hörprofile erstellen und verwalten. Profile sind keine separaten Administratorkonten.",
+  "profile_password_required": "Zum Verwalten von Profilen zuerst ein Admin-Passwort setzen.",
+  "profile_manage_select": "Profil verwalten",
+  "profile_rename": "Profil umbenennen",
+  "profile_create": "Profil erstellen",
+  "profile_new_name": "Name des neuen Profils"
 }

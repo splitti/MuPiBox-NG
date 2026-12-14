@@ -1,7 +1,7 @@
 name: CLA gate
 on:
   pull_request_target:
-    branches: [main]
+    branches: [main, develop]
     types: [opened, reopened, synchronize, ready_for_review]
   issue_comment:
     types: [created, edited, deleted]
