@@ -7,31 +7,49 @@ Community contributions are welcome. Use English for code, new code comments, co
 - Follow AGENTS.md regardless of whether you use an AI assistant. The human contributor is accountable for the entire change.
 - Never commit secrets, private addresses, personal logs, user data or screenshots with identifiers. Report vulnerabilities privately as described in SECURITY.md.
 - Preserve attribution and third-party licenses. Identify the source and license of copied or generated assets and code. No new dependency or provider bypass without review.
-- Before merge, pass the applicable checks, address review feedback, and complete the contributor agreement process. Do not assume a DCO alone grants commercial relicensing rights. The maintainer must finalize and approve the CLA before accepting contributions under the dual-licensing model.
+- Before merge, pass the applicable checks, address review feedback, and complete the contributor agreement process. Do not assume a DCO alone grants commercial relicensing rights. The maintainer must verify and archive CLA acceptance before integrating external contributions.
 
 ## Contributor License Agreement (CLA)
 
-The project will require explicit acceptance of a versioned contributor
-agreement before any external contribution is integrated. The agreement
-must preserve the contributor's copyright and provide the rights needed
-for the project's community and separate commercial licensing models.
-Every contributor whose copyrightable work is included must be covered,
-including co-authors and contributors acting for an employer where relevant.
+External contributions require the [Contributor License Agreement version 1.0](CLA.md).
+The agreement preserves contributor copyright and grants the rights needed
+for community and separate commercial licensing. Read the
+[contributor privacy notice](CONTRIBUTOR-PRIVACY.md) before accepting.
 
-The [draft agreement](CLA.md) and automated CLA check are included. The
-check blocks external contributions until the final agreement is approved.
-Until then, external contributions must not be merged or imported into
-the project's development tree under the dual-licensing model. A DCO,
-a pull request checkbox or CI success alone is not acceptance of a CLA.
-After activation, each identified contributor must accept the exact agreement
-version and pull request revision using this GitHub comment format (the maintainer supplies the final agreement version, SHA-256 and exact revision):
+For each pull request, use the exact agreement version, SHA-256 and head
+commit shown in the trusted branch's `.github/cla-policy.json` and the PR.
+Each identified contributor posts an unedited comment in this format:
 
 ```text
 I accept MuPiBox NG CLA <version> (<agreement SHA-256>) for revision <pull request head SHA>.
 ```
 
-Do not post this comment while the agreement remains a draft.
-The maintainer must separately resolve co-authorship, employer rights and
-third-party content before integration. No automated merge is authorized.
+A new revision requires renewed acceptance. A DCO, checkbox or CI success
+alone is not acceptance. Do not include private contact details in a PR.
+Unidentified authors, co-authors and corporate rights require separate
+maintainer review. No automatic external merge is authorized.
 
-Public pull requests are reviewed and imported into the private development process. A change being merged or accepted does not itself constitute an official release.
+Before merging external work, the maintainer runs the documented evidence
+archive tool from a clean trusted default-branch checkout, verifies
+author identities and provenance, and preserves the evidence privately.
+An accepted CLA check is necessary but does not replace that review.
+
+Public pull requests target `develop` for normal development; `main` is the stable source branch. A change being merged or accepted does not itself constitute an official release.
+
+### Maintainer evidence procedure
+
+From a clean checkout of the exact current remote `main` branch, create
+an owner-only archive directory outside every repository (mode 0700).
+Use the authenticated maintainer's GitHub CLI:
+
+```sh
+python3 -B .github/scripts/archive_cla.py <PR-number> --archive /path/to/private-cla-records
+```
+
+This command stores only the necessary evidence and exact agreement,
+does not execute contributor code or change GitHub, and refuses an
+existing record or changed revision. Check the record against the PR,
+review rights and authorship, and merge only the verified head SHA.
+Keep the archive access-restricted, include it in protected backups,
+and review retention annually as described in the privacy notice.
+Never upload it to a public repository or CI artifact.
