@@ -11,18 +11,19 @@ import (
 
 func TestDisallowLocalAndPrivate(t *testing.T) {
 	blocked := []string{
-		"127.0.0.1",          // IPv4 loopback
-		"127.53.0.1",         // IPv4 loopback (whole 127.0.0.0/8, not just .1)
-		"10.0.0.5",           // RFC1918
-		"172.16.0.5",         // RFC1918
-		"192.168.1.1",        // RFC1918
-		"169.254.169.254",    // link-local (cloud metadata endpoints live here)
-		"0.0.0.0",            // unspecified
-		"224.0.0.1",          // multicast
-		"::1",                // IPv6 loopback
-		"fe80::1",            // IPv6 link-local unicast
-		"ff02::1",            // IPv6 link-local multicast
-		"::",                 // IPv6 unspecified
+		"127.0.0.1",       // IPv4 loopback
+		"127.53.0.1",      // IPv4 loopback (whole 127.0.0.0/8, not just .1)
+		"10.0.0.5",        // RFC1918
+		"172.16.0.5",      // RFC1918
+		"192.168.1.1",     // RFC1918
+		"169.254.169.254", // link-local (cloud metadata endpoints live here)
+		"0.0.0.0",         // unspecified
+		"224.0.0.1",       // multicast
+		"::1",             // IPv6 loopback
+		"fe80::1",         // IPv6 link-local unicast
+		"ff02::1",         // IPv6 link-local multicast
+		"::",              // IPv6 unspecified
+		"100.64.0.1", "198.18.0.1", "240.0.0.1", "192.0.2.1", "64:ff9b::7f00:1", "2002:7f00:1::", "2001:db8::1",
 		"::ffff:127.0.0.1",   // IPv4-mapped IPv6 loopback
 		"::ffff:10.1.2.3",    // IPv4-mapped IPv6 private
 		"::ffff:169.254.1.1", // IPv4-mapped IPv6 link-local

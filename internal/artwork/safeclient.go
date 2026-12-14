@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"time"
 )
 
@@ -113,21 +114,28 @@ func NewSafeClient(allow IPPolicy, timeout time.Duration) *http.Client {
 // right policy for a future consumer with a legitimate reason to reach
 // private addresses (e.g. a LAN-hosted internet-radio stream) -- such a
 // caller should build its own IPPolicy rather than relax this one.
+var nonPublicNetworks = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("2001:db8::/32"), netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"), netip.MustParsePrefix("2002::/16"),
+}
+
 func DisallowLocalAndPrivate(ip net.IP) error {
-	switch {
-	case ip.IsLoopback():
-		return errors.New("loopback address")
-	case ip.IsPrivate():
-		return errors.New("private address")
-	case ip.IsLinkLocalUnicast():
-		return errors.New("link-local unicast address")
-	case ip.IsLinkLocalMulticast():
-		return errors.New("link-local multicast address")
-	case ip.IsUnspecified():
-		return errors.New("unspecified address")
-	case ip.IsMulticast():
-		return errors.New("multicast address")
-	default:
-		return nil
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return errors.New("invalid address")
 	}
+	addr = addr.Unmap()
+	if !addr.IsGlobalUnicast() || addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsMulticast() {
+		return errors.New("non-public address")
+	}
+	for _, p := range nonPublicNetworks {
+		if p.Contains(addr) {
+			return errors.New("reserved or translated address")
+		}
+	}
+	return nil
 }
