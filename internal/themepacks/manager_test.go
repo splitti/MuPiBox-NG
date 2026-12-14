@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -271,5 +272,89 @@ func TestThemeIconSlotsAndAssets(t *testing.T) {
 				t.Fatal("unsupported icon accepted")
 			}
 		})
+	}
+}
+
+func TestThemeRejectsSymlinkSubstitutions(t *testing.T) {
+	for _, name := range []string{"manifest.json", "theme.json", "assets", "assets/background.webp"} {
+		t.Run(name, func(t *testing.T) {
+			m := &Manager{Root: t.TempDir()}
+			p, err := m.Install(archive(t, validEntries()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			target := filepath.Join(m.Root, p.ID, filepath.FromSlash(name))
+			external := filepath.Join(t.TempDir(), "fixture")
+			if err := os.Rename(target, external); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(external, target); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.Lookup(p.ID); err == nil {
+				t.Fatal("symlinked installed content accepted")
+			}
+			if f, _, err := m.OpenAsset(p.ID, "assets/background.webp"); err == nil {
+				f.Close()
+				t.Fatal("symlinked asset served")
+			}
+			if err := m.Remove(p.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Lstat(external); err != nil {
+				t.Fatal("external fixture was removed")
+			}
+		})
+	}
+}
+func TestThemeInstallRejectsSymlinkTarget(t *testing.T) {
+	m := &Manager{Root: t.TempDir()}
+	external := t.TempDir()
+	id := "community.test-theme"
+	fixture := filepath.Join(external, "keep")
+	if err := os.WriteFile(fixture, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(external, filepath.Join(m.Root, id)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Install(archive(t, validEntries())); err == nil {
+		t.Fatal("symlink install target accepted")
+	}
+	if err := m.Remove(id); err == nil {
+		t.Fatal("symlink theme removal accepted")
+	}
+	if b, err := os.ReadFile(fixture); err != nil || string(b) != "fixture" {
+		t.Fatal("external fixture modified")
+	}
+}
+func TestOpenedThemeAssetSurvivesReplacement(t *testing.T) {
+	m := &Manager{Root: t.TempDir()}
+	p, err := m.Install(archive(t, validEntries()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _, err := m.OpenAsset(p.ID, "assets/background.webp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	updated := validEntries()
+	updated["assets/background.webp"] = "new image"
+	if _, err := m.Install(archive(t, updated)); err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(f)
+	if err != nil || string(b) != "fake bg" {
+		t.Fatal("opened asset changed during update")
+	}
+	next, _, err := m.OpenAsset(p.ID, "assets/background.webp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	b, err = io.ReadAll(next)
+	if err != nil || string(b) != "new image" {
+		t.Fatal("new asset not visible")
 	}
 }

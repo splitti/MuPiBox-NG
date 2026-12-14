@@ -6,6 +6,8 @@ package themepacks
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -503,7 +505,91 @@ func Inspect(blob []byte) (Pack, error) {
 	}
 	return validate(m, t, files)
 }
-func (m *Manager) dir(id string) string { return filepath.Join(m.Root, id) }
+
+// A root handle confines all theme operations to the configured storage,
+// including rename and removal. Reject symbolic links even within that root.
+func openThemeChild(parent *os.Root, name string) (*os.Root, error) {
+	before, err := parent.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !before.IsDir() || before.Mode()&os.ModeSymlink != 0 {
+		return nil, os.ErrPermission
+	}
+	child, err := parent.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	after, err := child.Stat(".")
+	if err != nil || !os.SameFile(before, after) {
+		child.Close()
+		return nil, os.ErrPermission
+	}
+	return child, nil
+}
+func (m *Manager) openTheme(id string) (*os.Root, error) {
+	if !themeID.MatchString(id) || len(id) > 100 || builtins[id] {
+		return nil, os.ErrNotExist
+	}
+	base, err := os.OpenRoot(m.Root)
+	if err != nil {
+		return nil, err
+	}
+	defer base.Close()
+	return openThemeChild(base, id)
+}
+func openThemeRegular(root *os.Root, name string, limit int64) (*os.File, os.FileInfo, error) {
+	if len(name) > 200 || !packagePath.MatchString(name) || path.Clean(name) != name || strings.Contains(name, "..") {
+		return nil, nil, os.ErrPermission
+	}
+	parts := strings.Split(name, "/")
+	dir, err := root.OpenRoot(".")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { dir.Close() }()
+	for _, part := range parts[:len(parts)-1] {
+		next, e := openThemeChild(dir, part)
+		if e != nil {
+			return nil, nil, e
+		}
+		dir.Close()
+		dir = next
+	}
+	leaf := parts[len(parts)-1]
+	before, err := dir.Lstat(leaf)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !before.Mode().IsRegular() || before.Size() > limit {
+		return nil, nil, os.ErrPermission
+	}
+	f, err := dir.Open(leaf)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || !os.SameFile(before, info) || info.Size() > limit {
+		f.Close()
+		return nil, nil, os.ErrPermission
+	}
+	return f, info, nil
+}
+func readThemeMetadata(root *os.Root, name string) ([]byte, error) {
+	f, _, err := openThemeRegular(root, name, 1<<20)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > 1<<20 {
+		return nil, errors.New("theme metadata too large")
+	}
+	return raw, nil
+}
 func (m *Manager) Install(blob []byte) (Pack, error) {
 	p, err := Inspect(blob)
 	if err != nil {
@@ -514,22 +600,35 @@ func (m *Manager) Install(blob []byte) (Pack, error) {
 	if err := os.MkdirAll(m.Root, 0750); err != nil {
 		return Pack{}, err
 	}
-	if st, err := os.Lstat(m.dir(p.ID)); err == nil && !st.IsDir() {
-		return Pack{}, errors.New("theme install target is not a directory")
-	} else if err != nil && !os.IsNotExist(err) {
-		return Pack{}, err
-	}
-	stage, err := os.MkdirTemp(m.Root, ".stage-")
+	base, err := os.OpenRoot(m.Root)
 	if err != nil {
 		return Pack{}, err
 	}
-	defer os.RemoveAll(stage)
-	root, err := os.OpenRoot(stage)
+	defer base.Close()
+	if st, e := base.Lstat(p.ID); e == nil && !st.IsDir() {
+		return Pack{}, errors.New("theme install target is not a directory")
+	} else if e != nil && !os.IsNotExist(e) {
+		return Pack{}, e
+	}
+	var random [12]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return Pack{}, err
+	}
+	suffix := hex.EncodeToString(random[:])
+	stage := ".stage-" + suffix
+	if err := base.Mkdir(stage, 0700); err != nil {
+		return Pack{}, err
+	}
+	defer base.RemoveAll(stage)
+	root, err := openThemeChild(base, stage)
 	if err != nil {
 		return Pack{}, err
 	}
 	defer root.Close()
-	zr, _ := zip.NewReader(bytes.NewReader(blob), int64(len(blob)))
+	zr, err := zip.NewReader(bytes.NewReader(blob), int64(len(blob)))
+	if err != nil {
+		return Pack{}, err
+	}
 	for _, f := range zr.File {
 		target, err := filepath.Localize(f.Name)
 		if err != nil {
@@ -547,54 +646,66 @@ func (m *Manager) Install(blob []byte) (Pack, error) {
 			rc.Close()
 			return Pack{}, err
 		}
-		_, copyErr := io.Copy(out, io.LimitReader(rc, int64(f.UncompressedSize64)+1))
+		n, copyErr := io.Copy(out, io.LimitReader(rc, int64(f.UncompressedSize64)+1))
 		closeErr := out.Close()
-		rc.Close()
+		rcErr := rc.Close()
 		if copyErr != nil {
 			return Pack{}, copyErr
 		}
 		if closeErr != nil {
 			return Pack{}, closeErr
 		}
-	}
-	old := m.dir(p.ID)
-	backup := filepath.Join(m.Root, ".previous-"+p.ID)
-	if _, err := os.Lstat(old); err == nil {
-		_ = os.RemoveAll(backup)
-		if err := os.Rename(old, backup); err != nil {
-			return Pack{}, err
+		if rcErr != nil {
+			return Pack{}, rcErr
 		}
-	} else if !os.IsNotExist(err) {
+		if n != int64(f.UncompressedSize64) {
+			return Pack{}, errors.New("theme archive size mismatch")
+		}
+	}
+	// Unique backup names preserve any earlier recovery directory. Rollback
+	// only the directory this operation actually moved.
+	backup := ".previous-" + p.ID + "-" + suffix
+	moved := false
+	if st, e := base.Lstat(p.ID); e == nil {
+		if !st.IsDir() {
+			return Pack{}, os.ErrPermission
+		}
+		if e = base.Rename(p.ID, backup); e != nil {
+			return Pack{}, e
+		}
+		moved = true
+	} else if !os.IsNotExist(e) {
+		return Pack{}, e
+	}
+	if err = base.Rename(stage, p.ID); err != nil {
+		if moved {
+			err = errors.Join(err, base.Rename(backup, p.ID))
+		}
 		return Pack{}, err
 	}
-	if err := os.Rename(stage, old); err != nil {
-		if _, stErr := os.Stat(backup); stErr == nil {
-			_ = os.Rename(backup, old)
+	if moved {
+		if err = base.RemoveAll(backup); err != nil {
+			return p, fmt.Errorf("theme installed; previous version cleanup failed: %w", err)
 		}
-		return Pack{}, err
 	}
-	_ = os.RemoveAll(backup)
 	return p, nil
 }
 func (m *Manager) Lookup(id string) (Pack, error) {
-	if !themeID.MatchString(id) || len(id) > 100 || builtins[id] {
-		return Pack{}, os.ErrNotExist
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	dir := m.dir(id)
-	st, err := os.Lstat(dir)
+	dir, err := m.openTheme(id)
 	if err != nil {
 		return Pack{}, err
 	}
-	if !st.IsDir() {
-		return Pack{}, os.ErrPermission
-	}
-	a, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	defer dir.Close()
+	return lookupThemeAt(dir, id)
+}
+func lookupThemeAt(dir *os.Root, id string) (Pack, error) {
+	a, err := readThemeMetadata(dir, "manifest.json")
 	if err != nil {
 		return Pack{}, err
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "theme.json"))
+	b, err := readThemeMetadata(dir, "theme.json")
 	if err != nil {
 		return Pack{}, err
 	}
@@ -609,32 +720,40 @@ func (m *Manager) Lookup(id string) (Pack, error) {
 	if manifest.ID != id {
 		return Pack{}, errors.New("installed theme id mismatch")
 	}
-	// The installed files were validated before committing the atomic update.
-	// Recheck token syntax; never send arbitrary values to the QML interpreter.
-	files := map[string]*zip.File{}
-	if manifest.Preview != "" {
-		files[manifest.Preview] = &zip.File{}
-	}
-	for _, asset := range append(imagePaths(theme.Assets.ThemeImages, theme.Night), theme.Assets.Font, theme.Assets.Splash) {
-		if asset != "" {
-			files[asset] = &zip.File{}
-		}
-	}
-	for _, file := range theme.Icons {
-		fi, statErr := os.Lstat(filepath.Join(dir, filepath.FromSlash(file)))
-		if statErr != nil || !fi.Mode().IsRegular() {
-			return Pack{}, errors.New("missing or invalid icon image")
-		}
-		files[file] = &zip.File{FileHeader: zip.FileHeader{UncompressedSize64: uint64(fi.Size())}}
+	// Validate real declared assets, not only placeholder metadata. Reject
+	// substituted directories/files before loading any values into the UI.
+	paths := append(imagePaths(theme.Assets.ThemeImages, theme.Night), manifest.Preview, theme.Assets.Font, theme.Assets.Splash)
+	for _, f := range theme.Icons {
+		paths = append(paths, f)
 	}
 	for _, d := range theme.Decorations {
 		if d.Asset != "" {
-			fi, statErr := os.Lstat(filepath.Join(dir, filepath.FromSlash(d.Asset)))
-			if statErr != nil || !fi.Mode().IsRegular() {
-				return Pack{}, errors.New("missing or invalid decoration image")
-			}
-			files[d.Asset] = &zip.File{FileHeader: zip.FileHeader{UncompressedSize64: uint64(fi.Size())}}
+			paths = append(paths, d.Asset)
 		}
+	}
+	if len(paths) > maxFiles {
+		return Pack{}, errors.New("too many declared theme assets")
+	}
+	files := map[string]*zip.File{}
+	var total uint64
+	for _, name := range paths {
+		if name == "" || files[name] != nil {
+			continue
+		}
+		if !validAsset(name, ".png", ".jpg", ".jpeg", ".webp", ".ttf", ".otf") {
+			return Pack{}, os.ErrPermission
+		}
+		f, info, e := openThemeRegular(dir, name, int64(maxAssetBytes))
+		if e != nil {
+			return Pack{}, e
+		}
+		f.Close()
+		size := uint64(info.Size())
+		if total > maxTotalBytes-size {
+			return Pack{}, errors.New("theme assets exceed size limits")
+		}
+		total += size
+		files[name] = &zip.File{FileHeader: zip.FileHeader{UncompressedSize64: size}}
 	}
 	return validate(manifest, theme, files)
 }
@@ -665,19 +784,43 @@ func (m *Manager) Remove(id string) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	st, err := os.Lstat(m.dir(id))
+	base, err := os.OpenRoot(m.Root)
 	if err != nil {
 		return err
 	}
-	if !st.IsDir() {
+	defer base.Close()
+	child, err := openThemeChild(base, id)
+	if err != nil {
+		return err
+	}
+	info, err := child.Stat(".")
+	child.Close()
+	if err != nil {
+		return err
+	}
+	current, err := base.Lstat(id)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, current) || !current.IsDir() {
 		return os.ErrPermission
 	}
-	return os.RemoveAll(m.dir(id))
+	return base.RemoveAll(id)
 }
-func (m *Manager) Asset(id, asset string) (string, error) {
-	p, err := m.Lookup(id)
+
+// OpenAsset returns an already verified file handle. Serve it directly,
+// rather than reopening an absolute path after validation.
+func (m *Manager) OpenAsset(id, asset string) (*os.File, os.FileInfo, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	dir, err := m.openTheme(id)
 	if err != nil {
-		return "", err
+		return nil, nil, err
+	}
+	defer dir.Close()
+	p, err := lookupThemeAt(dir, id)
+	if err != nil {
+		return nil, nil, err
 	}
 	available := map[string]bool{}
 	for _, x := range append(imagePaths(p.Assets.ThemeImages, p.Night), p.Preview, p.Assets.Font, p.Assets.Splash) {
@@ -694,15 +837,18 @@ func (m *Manager) Asset(id, asset string) (string, error) {
 		}
 	}
 	if !available[asset] {
-		return "", os.ErrNotExist
+		return nil, nil, os.ErrNotExist
 	}
-	full := filepath.Join(m.dir(id), filepath.FromSlash(asset))
-	st, err := os.Lstat(full)
+	return openThemeRegular(dir, asset, int64(maxAssetBytes))
+}
+
+// Asset is retained for path-based metadata callers. Runtime HTTP serving
+// must use OpenAsset and the returned handle instead.
+func (m *Manager) Asset(id, asset string) (string, error) {
+	f, _, err := m.OpenAsset(id, asset)
 	if err != nil {
 		return "", err
 	}
-	if !st.Mode().IsRegular() {
-		return "", os.ErrPermission
-	}
-	return full, nil
+	f.Close()
+	return filepath.Join(m.Root, id, filepath.FromSlash(asset)), nil
 }
