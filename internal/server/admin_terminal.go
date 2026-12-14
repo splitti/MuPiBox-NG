@@ -90,19 +90,7 @@ func openAdminPTY(cols, rows uint16) (*os.File, *os.File, error) {
 }
 
 func terminalSize(cols, rows int) (uint16, uint16) {
-	if cols < 20 {
-		cols = 20
-	}
-	if cols > 240 {
-		cols = 240
-	}
-	if rows < 8 {
-		rows = 8
-	}
-	if rows > 90 {
-		rows = 90
-	}
-	return uint16(cols), uint16(rows)
+	return uint16(max(20, min(240, cols))), uint16(max(8, min(90, rows)))
 }
 
 // The browser reports its measured grid before the WebSocket upgrade.
