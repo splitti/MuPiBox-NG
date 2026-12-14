@@ -253,18 +253,19 @@ func (a *API) registerCommunityThemeRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/themes/{id}/assets/{asset...}", func(w http.ResponseWriter, r *http.Request) {
 		asset := r.PathValue("asset")
-		p, err := manager.Asset(r.PathValue("id"), asset)
+		f, info, err := manager.OpenAsset(r.PathValue("id"), asset)
 		if err != nil {
 			problem(w, 404, errors.New("theme asset not found"))
 			return
 		}
-		// ServeFile knows the MIME type; all served files are specifically
+		defer f.Close()
+		// ServeContent knows the MIME type; all served files are specifically
 		// declared data assets. No SVG, HTML, JS or QML is ever served here.
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "public, max-age=120")
-		if filepath.Ext(p) == ".ttf" || filepath.Ext(p) == ".otf" {
+		if strings.EqualFold(filepath.Ext(asset), ".ttf") || strings.EqualFold(filepath.Ext(asset), ".otf") {
 			w.Header().Set("Content-Type", "font/ttf")
 		}
-		http.ServeFile(w, r, p)
+		http.ServeContent(w, r, filepath.Base(asset), info.ModTime(), f)
 	})
 }
