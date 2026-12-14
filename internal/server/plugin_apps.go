@@ -8,9 +8,11 @@ import (
 	"io"
 	"log"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -30,13 +32,47 @@ const defaultPluginAppsDir = pluginapps.NotesAppsDir
 var pluginSystemWallpaperPath = regexp.MustCompile(`^/(?:api/background/(?:theme/[a-z0-9-]+\.(?:png|jpe?g)|custom|gallery-[a-z0-9-]+)|api/themes/[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+/assets/assets/[a-zA-Z0-9_./-]+\.(?:png|jpe?g|webp))$`)
 var pluginSystemWallpaperRevision = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,64}$`)
 
+// A CSP host-source is a token, not arbitrary request header text.
+// Reject delimiters and userinfo before embedding the authority in policy
+// or generated CSS. Preserve supported LAN names and IPv4/IPv6 literals.
+var pluginHostName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+
+func validPluginAssetHost(host string) bool {
+	if len(host) == 0 || len(host) > 300 || strings.IndexFunc(host, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._-:[]", r))
+	}) >= 0 {
+		return false
+	}
+	u, err := url.Parse("http://" + host)
+	if err != nil || u.Host != host || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	name := u.Hostname()
+	if name == "" || (!pluginHostName.MatchString(name) && net.ParseIP(name) == nil) {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		n, e := strconv.ParseUint(port, 10, 16)
+		if e != nil || n == 0 {
+			return false
+		}
+	} else if strings.HasSuffix(host, ":") {
+		return false
+	}
+	// IPv6 authorities must use brackets.
+	if strings.Contains(name, ":") && !strings.HasPrefix(host, "[") {
+		return false
+	}
+	return true
+}
+
 func pluginWallpaperForFrame(raw string) (string, bool) {
 	if len(raw) == 0 || len(raw) > 250 {
 		return "", false
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.IsAbs() || u.Host != "" || u.User != nil || u.Fragment != "" ||
-		u.RawPath != "" || !pluginSystemWallpaperPath.MatchString(u.Path) {
+		u.RawPath != "" || path.Clean(u.Path) != u.Path || !pluginSystemWallpaperPath.MatchString(u.Path) {
 		return "", false
 	}
 	if u.RawQuery != "" {
@@ -53,6 +89,14 @@ func pluginWallpaperForFrame(raw string) (string, bool) {
 // Returns the exact safe image source for the iframe CSP and an injected
 // CSS declaration. The sandbox cannot access Admin routes or file:// paths.
 func pluginWallpaperFrameStyle(host, path, adjustment string) (string, string) {
+	if !validPluginAssetHost(host) {
+		return "", ""
+	}
+	safePath, ok := pluginWallpaperForFrame(path)
+	if !ok {
+		return "", ""
+	}
+	path = safePath
 	bgURL := "http://" + host + path
 	image := "url(" + strconv.Quote(bgURL) + ")"
 	if n, err := strconv.Atoi(adjustment); err == nil && n != 0 {
@@ -563,6 +607,10 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		// Sandboxed iframes have opaque origins: CSP 'self' cannot authorize
 		// even their own JS/WASM. Allow ONLY this app's asset directory and
 		// the host's fixed, public bridge script; never blanket host API access.
+		if !validPluginAssetHost(r.Host) {
+			problem(w, http.StatusBadRequest, errors.New("invalid plugin asset host"))
+			return
+		}
 		assetCSP := r.Host + "/api/plugin-apps/assets/" + id + "/"
 		bridgeCSP := r.Host + "/api/plugin-apps/runtime-bridge.js"
 		imageSources := "img-src " + assetCSP + " data: blob:"
