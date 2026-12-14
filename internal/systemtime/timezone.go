@@ -35,13 +35,19 @@ func ValidateAt(root, name string) error {
 	if !validName(name) {
 		return errors.New("invalid timezone")
 	}
-	path := filepath.Join(root, filepath.FromSlash(name))
-	rel, err := filepath.Rel(root, path)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	// Permit zone aliases within the trusted zoneinfo tree, not aliases
+	// that resolve outside it. Require a regular file.
+	local, err := filepath.Localize(name)
+	if err != nil {
 		return errors.New("invalid timezone")
 	}
-	info, err := os.Stat(path)
-	if err != nil || info.IsDir() {
+	info, err := dir.Stat(local)
+	if err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("unknown timezone %q", name)
 	}
 	return nil

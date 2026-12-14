@@ -214,3 +214,41 @@ func TestEditedGalleryCanPublishButOriginalsRemainPrivate(t *testing.T) {
 		}
 	}
 }
+
+func TestPhotoBucketsRejectSymlinkAndKeepOutsideUntouched(t *testing.T) {
+	m := &Manager{Root: t.TempDir()}
+	manifest := validSample()
+	manifest.Permissions = []string{"photo-save"}
+	if _, err := m.Install(sampleArchive(t, manifest, nil), manifest.Permissions); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	name := "20260101T000000.000000000Z-1111111111111111.png"
+	fixture := testPhotoBytes(t, "image/png")
+	if err := os.WriteFile(filepath.Join(outside, name), fixture, 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := m.photosDir(manifest.ID)
+	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.PhotosSave(manifest.ID, fixture, "image/png"); err == nil {
+		t.Fatal("symlink bucket write")
+	}
+	if _, err := m.PhotosList(manifest.ID); err == nil {
+		t.Fatal("symlink bucket list")
+	}
+	if _, _, err := m.PhotosGet(manifest.ID, name); err == nil {
+		t.Fatal("symlink bucket read")
+	}
+	if err := m.PhotosDelete(manifest.ID, name); err == nil {
+		t.Fatal("symlink bucket delete")
+	}
+	entries, err := os.ReadDir(outside)
+	if err != nil || len(entries) != 1 || entries[0].Name() != name {
+		t.Fatal("outside directory modified")
+	}
+}

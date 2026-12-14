@@ -621,7 +621,7 @@ func galleryPluginAllowed(sourceID, albumKey string) bool {
 	}
 	manager := pluginAppManager()
 	app, err := manager.Lookup(id)
-	if err != nil || !app.Enabled || !app.Settings.GalleryPhotos || !pluginPhotoGranted(manager,id) {
+	if err != nil || !app.Enabled || !app.Settings.GalleryPhotos || !pluginPhotoGranted(manager, id) {
 		return false
 	}
 	// A path which was safe during list generation may become a symlink
@@ -1186,24 +1186,48 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 			http.NotFound(w, r)
 			return
 		}
+		// Anchor the file access to the selected album, not the user-supplied
+		// subdirectory. A later symlink replacement cannot escape this root.
+		before, err := os.Lstat(folder)
+		if err != nil || !before.IsDir() || before.Mode()&os.ModeSymlink != 0 {
+			http.NotFound(w, r)
+			return
+		}
+		root, err := os.OpenRoot(folder)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer root.Close()
+		opened, err := root.Stat(".")
+		if err != nil || !os.SameFile(before, opened) {
+			http.NotFound(w, r)
+			return
+		}
+		relative := name
 		if subdir := r.URL.Query().Get("subdir"); subdir != "" {
 			if sourceID == galleryFallbackSource || !a.galleryIncludeSubdirs() {
 				http.NotFound(w, r)
 				return
 			}
-			folder, ok = gallerySafeSubdir(folder, subdir)
-			if !ok {
+			if _, ok := gallerySafeSubdir(folder, subdir); !ok {
 				http.NotFound(w, r)
 				return
 			}
+			relative = filepath.Join(filepath.FromSlash(subdir), name)
 		}
-		path := filepath.Join(folder, name)
-		if info, ok := galleryFile(path); ok && info.Size() <= galleryMaxPhotoBytes {
-			// No symlinked directories/files; every path is derived solely from a
-			// fixed local root or an enabled+mounted NAS share.
-			w.Header().Set("Cache-Control", "private, max-age=300")
-			http.ServeFile(w, r, path)
-			return
+		info, err := root.Lstat(relative)
+		if err == nil && info.Mode().IsRegular() && info.Size() <= galleryMaxPhotoBytes {
+			f, err := root.Open(relative)
+			if err == nil {
+				defer f.Close()
+				if actual, err := f.Stat(); err == nil && actual.Mode().IsRegular() && os.SameFile(info, actual) && actual.Size() <= galleryMaxPhotoBytes {
+					w.Header().Set("Cache-Control", "private, max-age=300")
+					w.Header().Set("X-Content-Type-Options", "nosniff")
+					http.ServeContent(w, r, name, actual.ModTime(), f)
+					return
+				}
+			}
 		}
 		http.NotFound(w, r)
 	})
