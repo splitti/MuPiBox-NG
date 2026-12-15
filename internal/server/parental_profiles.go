@@ -293,6 +293,9 @@ func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, err
 		a.gameActivityFraction = 0
 	}
 	a.parentalRuntime = state
+	if in.Action == "delete" {
+		a.pluginTimers.clearProfile(id)
+	}
 	return profileList(state), nil
 }
 func (a *API) smartHomeProfiles(w http.ResponseWriter, r *http.Request) {

@@ -191,3 +191,27 @@ manual listening-status marks, parental rules and per-profile history resets
 remain private; the shared playback position follows the existing Audible
 account conflict resolution. Real provider tests must verify switching,
 resume, and synchronization without leaking private positions.
+
+## Community web app timers (initial SDK)
+
+An app declaring the explicitly approved `timers` permission can call
+`timer.set` with `{slot: 1, delaySeconds: 60}`, `timer.list` with an empty
+object, and `timer.cancel` with `{slot: 1}`. Slots 1 and 2 can be used in
+parallel per app and active local profile. Delays range from five seconds
+to 30 days. Responses contain `timers` with slot, ISO 8601 dueAt and delivered.
+The delivered flag means the native host claimed the one-shot notification;
+it does not prove that the app played a sound.
+Cancel a due slot once handled. An open app receives the host event
+`timer.fired` with its slot; an app opened by a timer must call timer.list
+on startup to discover due slots. The app chooses its own sound using its
+existing audio grant. No additional background polling is needed.
+
+Timers survive leaving the app but not a core restart or device power-off
+in this initial implementation. The active profile, version, permission
+and parental policy are verified at delivery. An expired timer can open
+its app once during a five-minute grace window, not after a long downtime.
+Disable, uninstall, update, profile deletion or timer permission revocation
+clears affected timers. Remote previews and paired browser sessions cannot
+schedule timers. Standby and hardware power-off are not bypassed. A timed
+launch can interrupt the current app/playback, as with RFID app launch.
+Physical touchscreen and alarm-audio acceptance is still required.

@@ -26,11 +26,12 @@ type uiMessageState struct {
 }
 
 type uiStateResponse struct {
-	TouchProfiles        *touchProfileState `json:"touch_profiles,omitempty"`
-	RFIDAppPending       bool               `json:"rfid_app_pending,omitempty"`
-	RFIDPlayerGeneration uint64             `json:"rfid_player_generation,omitempty"`
-	RestartGeneration    uint64             `json:"restart_generation"`
-	ActivityGeneration   uint64             `json:"activity_generation"`
+	CommunityTimerPending bool               `json:"community_timer_pending,omitempty"`
+	TouchProfiles         *touchProfileState `json:"touch_profiles,omitempty"`
+	RFIDAppPending        bool               `json:"rfid_app_pending,omitempty"`
+	RFIDPlayerGeneration  uint64             `json:"rfid_player_generation,omitempty"`
+	RestartGeneration     uint64             `json:"restart_generation"`
+	ActivityGeneration    uint64             `json:"activity_generation"`
 	// ScreenshotGeneration lets the UI poll screenshot requests through the
 	// ui-state timer it already runs instead of a second HTTP timer.
 	ScreenshotPlayerOnly uint64          `json:"screenshot_player_only,omitempty"`

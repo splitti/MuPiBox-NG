@@ -109,3 +109,11 @@ test('paired browser reads only through its own scoped endpoint',async()=>{
  assert.equal(instance.requests[1].options.headers['X-MuPiBox-Shared-Read'],'1');
  assert.equal(instance.requests[1].options.headers['X-MuPiBox-Touch-Session'],undefined);
 });
+
+test('timer SDK sends commands through the existing touch bridge',async()=>{
+ const instance=runner(true);
+ await instance.send('timer.set',{slot:1,delaySeconds:60});
+ assert.equal(instance.requests[0].url,'/api/plugin-apps/touch/community.buecherkiste/bridge');
+ assert.equal(JSON.parse(instance.requests[0].options.body).method,'timer.set');
+ assert.equal(instance.requests[0].options.headers['X-MuPiBox-Touch-Session'],'b'.repeat(64));
+});

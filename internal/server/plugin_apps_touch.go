@@ -578,6 +578,12 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		jsonResponse(w, 200, map[string]any{"value": value, "revision": revision})
+	case "timer.set", "timer.list", "timer.cancel":
+		if !allowed("timers") {
+			problem(w, 403, errors.New("timer permission not granted"))
+			return
+		}
+		a.handlePluginTimer(w, r, manager, id, input.Method, input.Payload)
 	case "storage.get":
 		if !allowed("storage") {
 			problem(w, 403, errors.New("storage permission not granted"))

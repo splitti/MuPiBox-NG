@@ -286,6 +286,7 @@ type ExternalPlayTarget struct {
 }
 
 type API struct {
+	pluginTimers                pluginTimerState
 	smartListening              smartListeningReport
 	smartAlbumStop              smartAlbumStopState
 	smartCaptureEpoch           atomic.Uint64
@@ -2177,6 +2178,7 @@ func (a *API) Handler() http.Handler {
 				profile := a.touchProfileState()
 				state.TouchProfiles = &profile
 				state.RFIDAppPending = a.hasRFIDAppLaunch()
+				state.CommunityTimerPending = !state.Standby && a.hasPluginTimerLaunch()
 				state.RFIDPlayerGeneration = a.rfidPlayerRequest()
 			}
 		}
@@ -2184,6 +2186,7 @@ func (a *API) Handler() http.Handler {
 		a.standby.uiPolls.Add(1)
 	})
 	mux.HandleFunc("POST /api/plugin-apps/touch/rfid-launch", a.claimRFIDApp)
+	mux.HandleFunc("POST /api/plugin-apps/touch/timer-launch", a.claimPluginTimer)
 	mux.HandleFunc("POST /api/ui/activity", func(w http.ResponseWriter, r *http.Request) {
 		if !requestIsLoopback(r) {
 			problem(w, http.StatusForbidden, fmt.Errorf("UI activity marker is local-only"))

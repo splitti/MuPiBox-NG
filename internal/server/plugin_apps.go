@@ -387,6 +387,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		}
 		touchCameraSessions.revokeApp(id)
 		pluginTouchTokens.revokeApp(id)
+		a.pluginTimers.clearApp(id)
 		installed, err := manager.InstallCatalog(packageBytes, input.ApprovedPermissions, entry)
 		if err != nil {
 			problem(w, 400, err)
@@ -472,6 +473,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		}
 		touchCameraSessions.revokeApp(manifest.ID)
 		pluginTouchTokens.revokeApp(manifest.ID)
+		a.pluginTimers.clearApp(manifest.ID)
 		installed, err := manager.Install(blob, approved)
 		if err != nil {
 			problem(w, 400, err)
@@ -522,6 +524,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		if !*input.Enabled {
 			pluginTouchTokens.revokeApp(r.PathValue("id"))
 			webShares.revokeApp(r.PathValue("id"))
+			a.pluginTimers.clearApp(r.PathValue("id"))
 		}
 		app, err := manager.Lookup(r.PathValue("id"))
 		if err != nil {
@@ -550,6 +553,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			return
 		}
 		webShares.revokeApp(r.PathValue("id"))
+		a.pluginTimers.clearApp(r.PathValue("id"))
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /api/admin/plugin-apps/{id}/bridge", func(w http.ResponseWriter, r *http.Request) {
@@ -892,10 +896,14 @@ async function photoRequest(method,payload){
 }
 
 const emit=(event,payload)=>{if(ready)frame.contentWindow.postMessage({kind:"mupi.event",event,payload},"*")};
+if(touch)window.addEventListener("mupi-timer-due",e=>{
+ const slot=Number(e.detail);
+ if(Number.isInteger(slot)&&slot>=1&&slot<=2)emit("timer.fired",{slot});
+});
 window.addEventListener("message",async(e)=>{
  if(e.source!==frame.contentWindow || !e.data || e.data.kind!=="mupi.invoke")return;
  const {seq,method,payload}=e.data;
-if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.capabilities","device.info","device.system","device.display","device.audio","device.metrics","library.folders","library.tracks","library.play","playback.status","playback.queue","playback.transport","playback.control","playback.seek","playback.volume","playback.select","optical.list","optical.disc","optical.play","optical.status","optical.transport","optical.seek","optical.metadata","optical.drive","storage.get","storage.set","config.get","audio.note","audio.chord","audio.clip","audio.sample.prepare", "audio.sample.play","audio.sample.stop","audio.sample.volume","audio.music.prepare","audio.music.pause","audio.music.resume","audio.music.hold","audio.music.restore","audio.music.play","audio.music.stop","audio.music.volume","camera.list","camera.modes","camera.start","camera.preview","camera.capture","camera.stop","photos.save","photos.list","photos.get","photos.delete","photos.album.list","photos.album.page","photos.album.get","photos.album.import","shared.list","shared.read","covers.sample","coloring.list","coloring.get","tts.status","tts.speak","tts.stop","tts.wait","tts.prepare","links.list","links.open","homeassistant.list","homeassistant.command","app.exit"].includes(method))return;
+if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.capabilities","device.info","device.system","device.display","device.audio","device.metrics","library.folders","library.tracks","library.play","playback.status","playback.queue","playback.transport","playback.control","playback.seek","playback.volume","playback.select","optical.list","optical.disc","optical.play","optical.status","optical.transport","optical.seek","optical.metadata","optical.drive","storage.get","storage.set","config.get","timer.set","timer.list","timer.cancel","audio.note","audio.chord","audio.clip","audio.sample.prepare", "audio.sample.play","audio.sample.stop","audio.sample.volume","audio.music.prepare","audio.music.pause","audio.music.resume","audio.music.hold","audio.music.restore","audio.music.play","audio.music.stop","audio.music.volume","camera.list","camera.modes","camera.start","camera.preview","camera.capture","camera.stop","photos.save","photos.list","photos.get","photos.delete","photos.album.list","photos.album.page","photos.album.get","photos.album.import","shared.list","shared.read","covers.sample","coloring.list","coloring.get","tts.status","tts.speak","tts.stop","tts.wait","tts.prepare","links.list","links.open","homeassistant.list","homeassistant.command","app.exit"].includes(method))return;
  if(inFlight>=16)return;
  inFlight++;
  try{
