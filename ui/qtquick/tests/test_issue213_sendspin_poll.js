@@ -14,9 +14,11 @@ const root = {
     maybeOpenMusicAssistantPlayer() {}, refreshUIState() {}, showMessage() {}
 };
 let done;
-const funcs = new Function('root','requestJson',
+const clockSource = fs.readFileSync(path.join(__dirname, '../ProgressClock.js'), 'utf8').replace(/^\.pragma library\s*/, '');
+const ProgressClock = new Function(clockSource + '\nreturn {reconcile, positionAt};')();
+const funcs = new Function('root','requestJson','ProgressClock',
     qml.slice(start,end) + qml.slice(commandStart,commandEnd) +
-    '\nreturn {applySendspinSnapshot, musicAssistantCommand};')(root, (method,path,payload,success) => {done = success;});
+    '\nreturn {applySendspinSnapshot, musicAssistantCommand};')(root, (method,path,payload,success) => {done = success;}, ProgressClock);
 const ma = {sendspin_active:true,sendspin_title:'MA',sendspin_state:'paused'};
 const idle = {sendspin_active:false};
 funcs.musicAssistantCommand('pause');
