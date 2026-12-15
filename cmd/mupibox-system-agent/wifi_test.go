@@ -258,12 +258,29 @@ func TestSelectAdapterPreservesStaleIPv4IfPreferredNotReady(t *testing.T) {
 
 func TestSelectAdapterWithoutOtherEnabledAdaptersDoesNotWait(t *testing.T) {
 	f := newWiFiFixture(t, map[string]string{"wlan0": "sdio", "wlan1": "usb"})
-	start := time.Now()
+	// With no previous network to preserve, selection must not enter the
+	// path-probing loop. Check the actual behavior rather than elapsed wall
+	// time, which also includes filesystem writes and runner scheduling.
+	f.env.pathUsable = func(_ context.Context, name string) error {
+		t.Fatalf("unexpected Wi-Fi path probe for %s", name)
+		return errors.New("unexpected Wi-Fi path probe")
+	}
+	f.env.networkPathUsable = func(_ context.Context, name string) error {
+		t.Fatalf("unexpected network path probe for %s", name)
+		return errors.New("unexpected network path probe")
+	}
+	f.env.ensureRoute = func(_ context.Context, name string) error {
+		t.Fatalf("unexpected route change for %s", name)
+		return errors.New("unexpected route change")
+	}
 	if err := f.env.selectAdapter(context.Background(), "wlan1", false); err != nil {
 		t.Fatal(err)
 	}
-	if time.Since(start) > 40*time.Millisecond {
-		t.Fatal("selecting the only enabled adapter must not wait for an address")
+	if !f.env.dietpiEnabled("wlan1") || f.env.dietpiEnabled("wlan0") {
+		t.Fatal("only the requested adapter must be enabled")
+	}
+	if got := *f.calls; len(got) != 1 || got[0] != "apply wlan1 --enable --force --dhcp" {
+		t.Fatalf("unexpected adapter changes: %v", got)
 	}
 }
 
