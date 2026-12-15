@@ -2009,12 +2009,13 @@
 <section id="maintenance-view" data-admin-view="maintenance" hidden><h1 data-i18n="maintenance">Wartung</h1>
 <fieldset id="diagnostics-fieldset" data-admin-subview="diagnostics">
  <legend data-i18n="diagnostics_title">Diagnose / Fehler melden</legend>
- <p class="hint" data-i18n="diagnostics_intro">Gerade ist ein Problem aufgetreten? Lade einen Diagnosebericht mit Systemdaten und passenden Protokollen herunter und hänge ihn an deinen Bugreport im Discord-Forum an.</p>
+ <p class="hint" data-i18n="diagnostics_intro">Melde Fehler auf GitHub. Lade die Diagnose-ZIP möglichst vor einem Neustart herunter, prüfe sie auf private Daten und halte sie zur privaten Weitergabe auf Anfrage bereit.</p>
  <div class="toolbar">
   <label><span data-i18n="diagnostics_range">Logs der letzten</span>
    <select id="diagnostics-minutes"><option value="15" data-i18n="diagnostics_15m">15 Minuten</option><option value="60" selected data-i18n="diagnostics_60m">60 Minuten</option><option value="180" data-i18n="diagnostics_180m">3 Stunden</option></select>
   </label>
   <button class="primary" type="button" id="diagnostics-export" data-i18n="diagnostics_export">Diagnose-ZIP herunterladen</button>
+  <a class="button-link" href="https://github.com/splitti/MuPiBox-NG/issues" target="_blank" rel="noopener noreferrer" data-i18n="diagnostics_report_github">Fehler auf GitHub melden</a>
   <button type="button" id="diagnostics-debug" data-i18n="diagnostics_debug">Ausführliche Player-Logs 1 Stunde aktivieren</button>
  </div>
  <p id="diagnostics-state" class="hint" role="status" aria-live="polite"></p>

@@ -3299,7 +3299,8 @@
   "box_language_legacy": "ancienne langue, traduction incomplète"
 ,
   "diagnostics_title": "Diagnostic / Signaler un problème",
-  "diagnostics_intro": "Un problème ? Téléchargez un diagnostic avec les informations système et journaux récents, puis joignez-le au rapport sur notre forum Discord.",
+  "diagnostics_intro": "Signalez les bugs sur GitHub. Si possible, téléchargez le ZIP de diagnostic avant de redémarrer, vérifiez qu’il ne contient pas de données privées et gardez-le pour un partage privé sur demande.",
+  "diagnostics_report_github": "Signaler un bug sur GitHub",
   "diagnostics_quick": "Signaler un problème / Diagnostic",
   "diagnostics_range": "Journaux des dernières",
   "diagnostics_export": "Télécharger le ZIP de diagnostic",
