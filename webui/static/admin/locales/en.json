@@ -3299,7 +3299,8 @@
   "box_language_legacy": "previous language, not fully translated"
 ,
   "diagnostics_title": "Diagnostics / Report a bug",
-  "diagnostics_intro": "Ran into a problem? Download a diagnostics bundle with system information and recent logs, then attach it to a bug report in our Discord forum.",
+  "diagnostics_intro": "Report bugs on GitHub. If possible, download the diagnostic ZIP before restarting, review it for private information and keep it ready to share privately on request.",
+  "diagnostics_report_github": "Report a bug on GitHub",
   "diagnostics_quick": "Report a bug / Diagnostics",
   "diagnostics_range": "Logs from the last",
   "diagnostics_export": "Download diagnostics ZIP",
