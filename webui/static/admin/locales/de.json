@@ -3299,8 +3299,8 @@
   "box_language_legacy": "bisherige Sprache, Übersetzung nicht vollständig"
 ,
   "diagnostics_title": "Diagnose / Fehler melden",
-  "diagnostics_intro": "Ein Problem aufgetreten? Lade einen Diagnosebericht herunter, prüfe ihn auf private Daten und füge ihn einer Fehlermeldung unter GitHub Issues hinzu.",
-  "diagnostics_github_issue": "Fehler auf GitHub melden",
+  "diagnostics_intro": "Melde Fehler auf GitHub. Lade die Diagnose-ZIP möglichst vor einem Neustart herunter, prüfe sie auf private Daten und halte sie zur privaten Weitergabe auf Anfrage bereit.",
+  "diagnostics_report_github": "Fehler auf GitHub melden",
   "diagnostics_quick": "Fehler melden / Diagnose erstellen",
   "diagnostics_range": "Logs der letzten",
   "diagnostics_export": "Diagnose-ZIP herunterladen",

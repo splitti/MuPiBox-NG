@@ -3299,8 +3299,8 @@
   "box_language_legacy": "idioma anterior, traducción incompleta"
 ,
   "diagnostics_title": "Diagnóstico / Informar de un error",
-  "diagnostics_intro": "¿Has encontrado un problema? Descarga un informe de diagnóstico con información del sistema y registros recientes, revísalo para eliminar datos privados y adjúntalo a una incidencia en GitHub.",
-  "diagnostics_github_issue": "Informar de un error en GitHub",
+  "diagnostics_intro": "Informa de los errores en GitHub. Si puedes, descarga el ZIP de diagnóstico antes de reiniciar, comprueba si contiene datos privados y tenlo listo para compartirlo en privado si te lo piden.",
+  "diagnostics_report_github": "Informar de un error en GitHub",
   "diagnostics_quick": "Informar de un error / Diagnóstico",
   "diagnostics_range": "Registros de los últimos",
   "diagnostics_export": "Descargar ZIP de diagnóstico",

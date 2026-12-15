@@ -3299,8 +3299,8 @@
   "box_language_legacy": "lingua precedente, traduzione incompleta"
 ,
   "diagnostics_title": "Diagnostica / Segnala un problema",
-  "diagnostics_intro": "Hai riscontrato un problema? Scarica un rapporto diagnostico con informazioni di sistema e log recenti, controlla che non contenga dati privati e allegalo a una segnalazione su GitHub.",
-  "diagnostics_github_issue": "Segnala un problema su GitHub",
+  "diagnostics_intro": "Segnala i problemi su GitHub. Se possibile, scarica lo ZIP di diagnostica prima del riavvio, verifica se contiene dati privati e tienilo pronto per condividerlo in privato su richiesta.",
+  "diagnostics_report_github": "Segnala un problema su GitHub",
   "diagnostics_quick": "Segnala un problema / Diagnostica",
   "diagnostics_range": "Registri degli ultimi",
   "diagnostics_export": "Scarica ZIP diagnostico",
