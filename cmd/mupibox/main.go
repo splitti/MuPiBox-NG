@@ -438,7 +438,6 @@ func run() error {
 	spotifyWebAPI.SetTokenInvalidator(spotifyAuth.InvalidateToken)
 	spotifyWebAPI.SetMarket(settings.Providers.Spotify.Country)
 	spotifyEmbed := spotify.NewEmbedClient()
-	spotify.GateNetwork(stateStore.SpotifyAllowed, spotifyAuth, spotifyWebAPI, spotifyEmbed)
 	// Artwork cache directory lives alongside backups/spotify config under
 	// the database's own directory -- same "runtime state next to the DB,
 	// never inside the read-only install path" rule as everything else
@@ -450,6 +449,7 @@ func run() error {
 	// them.
 	artworkCache.Client = artwork.NewSafeClient(artwork.DisallowLocalAndPrivate, 8*time.Second)
 	api := &server.API{Player: p, AudioAnalysis: audioAnalyzer, Library: lib, Store: stateStore, Connectivity: connectivityManager, Version: version, MusicDir: cfg.MusicDir, ColoringPagesDir: filepath.Join(filepath.Dir(cfg.MusicDir), "coloringpages"), GalleryDir: filepath.Join(cfg.MusicDir, "Fotos"), BackupDir: filepath.Join(filepath.Dir(cfg.DatabasePath), "backups"), SplashStateDir: filepath.Dir(cfg.DatabasePath), NASIndexDir: filepath.Dir(cfg.DatabasePath), SplashAssetsDir: "/opt/mupibox-release/current/ui/qtquick/assets", Spotify: spotifyManager, SpotifyAuth: spotifyAuth, SpotifyWebAPI: spotifyWebAPI, SpotifyDeviceName: spotifyDeviceName, SpotifyEmbed: spotifyEmbed, SpotifyAllowed: stateStore.SpotifyAllowed, SpotifyConfigDir: spotifyConfigDir, ArtworkCache: artworkCache, Lyrics: lyrics.NewResolver(filepath.Join(filepath.Dir(cfg.DatabasePath), "lyrics-cache")), NewAudioBackend: newAudioBackend, TTSVoicesDir: configuredTTSVoicesDir(cfg), Telemetry: telemetry.New(filepath.Dir(cfg.DatabasePath), stateStore), RequireAdminPassword: !cfg.AllowUnprotectedAdmin}
+	spotify.GateNetwork(stateStore.SpotifyAllowed, spotifyAuth, spotifyWebAPI, spotifyEmbed, api.SpotifyRequestContext)
 	discoveryManager, discoveryErr := discovery.NewManager(stateStore, version, cfg.Listen)
 	if discoveryErr != nil {
 		log.Printf("home assistant discovery unavailable, continuing without mDNS: %v", discoveryErr)
@@ -472,7 +472,6 @@ func run() error {
 	api.InitializeProfileProgress()
 	api.WireSpotifyArbitration()
 	api.WireSpotifyLimits()
-	api.ResumeSpotifyCrawls()
 	api.StartInternetMonitor(ctx)
 	go api.Telemetry.Run(ctx, version)
 	api.StartARDSoundsArtwork(ctx)
@@ -486,7 +485,6 @@ func run() error {
 	api.StartHAPoweroffTimerMonitor(ctx)
 	api.StartSmartHomeMQTT()
 	api.StartSmartHomeTelegram()
-	api.StartSpotifySmartSync()
 	api.StartSmartAlbumStop()
 	api.StartMuPiHATBatteryMonitor(ctx)
 	api.StartStandbyManager(ctx)
@@ -562,7 +560,6 @@ func run() error {
 			}()
 		},
 	}).Run(ctx)
-	go spotifyManager.Run(ctx)
 	go api.AlignSpotifyServices()
 	// GPIO controls are optional modules: missing/misconfigured hardware must
 	// never block startup. Buttons, the volume rotary and fan control can be

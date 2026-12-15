@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"mupibox/internal/providers/spotify"
 	"mupibox/internal/store"
@@ -138,5 +140,60 @@ func TestSpotifyPolicyOnDiskAndAcrossRestore(t *testing.T) {
 	}
 	if _, err := os.Stat(missing); !os.IsNotExist(err) {
 		t.Fatalf("condition unexpectedly created a database: %v", err)
+	}
+}
+
+type lifecycleTestManager struct {
+	spotify.PlaybackManager
+	started chan struct{}
+	stopped chan struct{}
+}
+
+func (m lifecycleTestManager) Run(ctx context.Context) {
+	m.started <- struct{}{}
+	<-ctx.Done()
+	m.stopped <- struct{}{}
+}
+
+func TestSpotifyRuntimeStartsOnlyWithConsentAndRestartsAfterRevocation(t *testing.T) {
+	var allowed atomic.Bool
+	manager := lifecycleTestManager{started: make(chan struct{}, 2), stopped: make(chan struct{}, 2)}
+	a := &API{Spotify: manager, SpotifyAllowed: allowed.Load}
+	defer func() { a.backgroundContext(); a.backgroundCancel(); a.backgroundWG.Wait() }()
+	await := func(ch <-chan struct{}, what string) {
+		t.Helper()
+		select {
+		case <-ch:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("timeout: %s", what)
+		}
+	}
+	a.AlignSpotifyServices()
+	if a.spotifyJobContext().Err() == nil {
+		t.Fatal("disabled jobs received a live context")
+	}
+	select {
+	case <-manager.started:
+		t.Fatal("started without consent")
+	default:
+	}
+	allowed.Store(true)
+	a.AlignSpotifyServices()
+	await(manager.started, "activation")
+	first := a.spotifyJobContext()
+	if first.Err() != nil {
+		t.Fatal("enabled jobs received cancelled context")
+	}
+	allowed.Store(false)
+	a.AlignSpotifyServices()
+	await(manager.stopped, "revocation")
+	if first.Err() == nil || a.spotifyJobContext().Err() == nil {
+		t.Fatal("revocation left jobs alive")
+	}
+	allowed.Store(true)
+	a.AlignSpotifyServices()
+	await(manager.started, "reactivation")
+	if a.spotifyJobContext().Err() != nil {
+		t.Fatal("reactivation left jobs cancelled")
 	}
 }

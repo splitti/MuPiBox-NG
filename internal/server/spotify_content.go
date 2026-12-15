@@ -1158,7 +1158,8 @@ func (a *API) spotifyChildren(ctx context.Context, resourceType spotify.Resource
 			// covers are still loading must not start the same downloads
 			// and speech jobs twice (audit FINDING-021).
 			if _, running := a.artistPrefetching.LoadOrStore(id, true); !running {
-				a.runBackground(func(ctx context.Context) {
+				ctx := a.spotifyJobContext()
+				a.runBackground(func(_ context.Context) {
 					defer a.artistPrefetching.Delete(id)
 					a.prefetchArtistAlbums(ctx, prefetch)
 				})
@@ -1278,7 +1279,8 @@ func (a *API) spotifyChildren(ctx context.Context, resourceType spotify.Resource
 		}
 		if !flags.cacheOnly {
 			prefetch := append([]spotify.CatalogEpisode(nil), episodes...)
-			a.runBackground(func(ctx context.Context) { a.prefetchShowEpisodes(ctx, prefetch) })
+			ctx := a.spotifyJobContext()
+			a.runBackground(func(_ context.Context) { a.prefetchShowEpisodes(ctx, prefetch) })
 		}
 		for _, episode := range episodes {
 			resp.Items = append(resp.Items, spotifyChild{

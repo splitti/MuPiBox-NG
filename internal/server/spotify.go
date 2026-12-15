@@ -86,7 +86,7 @@ func (a *API) spotifyStatusResponse(status spotify.Status) spotifyStatusResponse
 func (a *API) spotifyVolumeSync() *spotifyVolumeEnforcer {
 	a.spotifyVolumeEnforcerInit.Do(func() {
 		a.spotifyVolumeEnforcer.send = func(ctx context.Context, volume int) error {
-			if a.Spotify == nil {
+			if a.Spotify == nil || !a.spotifyUseAllowed() {
 				return nil
 			}
 			return a.Spotify.Client().SetVolume(ctx, volume)

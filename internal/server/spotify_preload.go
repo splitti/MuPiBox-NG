@@ -195,7 +195,7 @@ func (a *API) StartSpotifyPreload(level string) (preloadState, error) {
 	j.st = preloadState{Running: true, Level: level, Phase: preloadAlbums, StartedAt: time.Now().UTC().Format(time.RFC3339),
 		ArtistsTotal: len(artists), PaceMS: a.SpotifyWebAPI.Limits().PreloadGapMS,
 		EstimatedRequests: a.estimatePreload(level, artists, albums, playlists)}
-	ctx, cancel := context.WithCancel(a.backgroundContext())
+	ctx, cancel := context.WithCancel(a.spotifyJobContext())
 	j.cancel = cancel
 	st := j.st
 	j.mu.Unlock()
