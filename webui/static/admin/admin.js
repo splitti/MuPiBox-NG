@@ -1984,6 +1984,8 @@ function renderParentProfileFields(){
  $('parent-profile-name').disabled=!selected;
  $('parent-profile-save').disabled=!selected;
  $('parent-profile-delete').disabled=!selected||selected.id===parentProfileData?.active;
+ $('parent-profile-export').disabled=!selected||selected.id===parentProfileData?.active;
+ $('parent-profile-import').disabled=(parentProfileData?.profiles?.length||0)>=(parentProfileData?.max_profiles||8);
  $('parent-profile-activate').disabled=($('parent-profile-select').value===(parentProfileData?.active||''));
  const count=parentProfileData?.profiles?.length||0,max=parentProfileData?.max_profiles||8;
  $('parent-profile-count').textContent=count+' / '+max;
@@ -2132,6 +2134,55 @@ $('parent-profile-refresh').onclick=()=>loadParentProfiles();
 $('parent-profile-activate').onclick=()=>loadParentProfiles({action:'select',id:$('parent-profile-select').value});
 $('parent-profile-save').onclick=()=>{const id=$('parent-profile-select').value,name=$('parent-profile-name').value.trim();if(id&&name)void loadParentProfiles({action:'rename',id,name})};
 $('parent-profile-create').onclick=()=>{const name=$('parent-profile-new-name').value.trim();if(name)void loadParentProfiles({action:'create',id:newLocalProfileID(),name})};
+$('parent-profile-export').onclick=async()=>{
+ if(parentProfileBusy||!authState.protected||!authState.authenticated)return;
+ const id=$('parent-profile-select').value,out=$('parent-profile-result');
+ if(!id||id===parentProfileData?.active)return;
+ parentProfileBusy=true;
+ try{
+  const archive=await request('/api/admin/parental/profiles/'+encodeURIComponent(id)+'/archive');
+  if(archive.excluded_references>0&&!window.confirm(t('profile_archive_excluded','Some media references cannot be exported. Continue?')+' ('+archive.excluded_references+')'))return;
+  const blob=new Blob([JSON.stringify(archive)],{type:'application/json'});
+  const objectURL=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=objectURL;link.download='mupibox-profile.json';document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(objectURL),1000);
+  out.textContent=t('profile_archive_exported','Profile exported.');
+ }catch(e){out.textContent=e.message}
+ finally{parentProfileBusy=false}
+};
+$('parent-profile-import').onclick=()=>{if(!parentProfileBusy&&authState.protected&&authState.authenticated)$('parent-profile-archive-file').click()};
+$('parent-profile-archive-file').onchange=async()=>{
+ const file=$('parent-profile-archive-file').files?.[0],out=$('parent-profile-result');
+ $('parent-profile-archive-file').value='';
+ if(!file||parentProfileBusy||!authState.protected||!authState.authenticated)return;
+ parentProfileBusy=true;let restoredID='';
+ try{
+  if(file.size>16*1024*1024)throw Error(t('profile_archive_too_large','Profile file exceeds 16 MiB.'));
+  const archive=JSON.parse(await file.text());
+  if(archive?.schema!==1||typeof archive.profile?.name!=='string')throw Error(t('profile_archive_invalid','Invalid profile file.'));
+  if(archive.excluded_references>0&&!window.confirm(t('profile_archive_excluded','Some media references cannot be exported. Continue?')+' ('+archive.excluded_references+')'))return;
+  const name=window.prompt(t('profile_archive_new_name','Name of the new profile'),archive.profile.name);
+  if(name===null||!name.trim())return;
+  let pin='';
+  if(archive.pin_required){
+   pin=window.prompt(t('profile_archive_new_pin','Set a new four-digit PIN for this profile.'));
+   if(pin===null)return;
+   if(!/^\d{4}$/.test(pin))throw Error(t('profile_archive_new_pin','Set a new four-digit PIN for this profile.'));
+  }
+  const usesSpotify=[...(archive.data?.progress||[]),...(archive.data?.history||[])].some(x=>x.provider==='spotify');
+  const mapSpotify=usesSpotify&&window.confirm(t('profile_archive_spotify','Map the archived Spotify positions to the currently connected account?'));
+  if(usesSpotify&&!mapSpotify)return;
+  const id=newLocalProfileID();
+  await request('/api/admin/parental/profiles/restore',{method:'POST',body:JSON.stringify({id,name:name.trim(),pin,map_spotify:mapSpotify,archive})});
+  restoredID=id;
+ }catch(e){out.textContent=e.message}
+ finally{parentProfileBusy=false}
+ if(restoredID){
+  await loadParentProfiles();
+  $('parent-profile-select').value=restoredID;renderParentProfileFields();void loadParentTiles();
+  out.textContent=t('profile_archive_restored','Profile restored. Check media access and settings before activating it.');
+ }
+};
 $('parent-profile-delete').onclick=()=>{const id=$('parent-profile-select').value;if(id&&window.confirm(t('parent_profiles_delete','Delete inactive profile')))void loadParentProfiles({action:'delete',id})};
 for(const [kind,game] of [['listen',false],['game',true]])$('parent-profile-limit-'+kind).onclick=()=>{const id=$('parent-profile-select').value;if(!id)return;const value=$('parent-profile-'+kind).value;const minutes=Number(value);if(value===''||!Number.isInteger(minutes)||minutes<0||minutes>1440)return;void loadParentProfiles({action:'limit',id,weekday:$('parent-profile-day').value,minutes,game})};
 let parentTileRequest=0,parentTileRules=[],parentTileBusy=false;
