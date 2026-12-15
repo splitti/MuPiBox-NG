@@ -6125,7 +6125,8 @@ function showView(name,subview=''){
  if(name==='providers'){startNASScanPolling();loadNASMounts().catch(error=>message(error.message,true));loadSpotifyAuthStatus();void loadSpotifySmartSync();startSpotifyLimitPolling();loadExternalProviderStatus('music-assistant');loadExternalProviderStatus('jellyfin');loadMusicAssistantPlayers(true);loadJellyfinUsers().then(loadJellyfinLibraries);loadAudibleStatus();loadSendspinStatus()}
  else{stopNASLocalCopyPolling();stopNASScanPolling()}
  if(name==='box'){loadHostname();loadTimezone();if(activeSubview==='app'){void loadAppPairings();toggleParentalUI()}}
- if(name==='maintenance'){loadAlphaUpdateStatus();loadReleaseHistory();if(activeSubview==='logs'){loadLogSettings();if(!$('logs-output').dataset.rendered){updateLogControls();loadLogs()}}if(activeSubview==='updates'){openUpdatesPage();void pollOSPackages()}}
+ if(name==='maintenance'&&activeSubview==='diagnostics')void loadBugReportDetails();
+ else if(name==='maintenance'){loadAlphaUpdateStatus();loadReleaseHistory();if(activeSubview==='logs'){loadLogSettings();if(!$('logs-output').dataset.rendered){updateLogControls();loadLogs()}}if(activeSubview==='updates'){openUpdatesPage();void pollOSPackages()}}
  if(name==='about')loadAbout();
  if(name==='network'){loadSavedWifiNetworks().catch(error=>message(error.message,true));loadSambaStatus()}
  if(typeof adminConfirmActiveRoute==='function')adminConfirmActiveRoute(location.hash);
@@ -8263,6 +8264,16 @@ async function connectRFIDReader(){
 async function disconnectRFIDReader(){
  try{await request('/api/admin/rfid/reader/disconnect',{method:'POST'});loadRFIDStatus()}catch(error){message(error.message,true)}
 }
+function rfidReaderTypeLabel(type){
+ switch(type){
+  case 'hid-keyboard-wedge': return t('rfid_reader_type_hid_short','USB HID');
+  case 'pn532-uart': return t('rfid_reader_type_pn532_short','PN532 USB/UART');
+  case 'pn532-gpio-uart': return t('rfid_reader_type_pn532_gpio_uart_short','PN532 GPIO UART');
+  case 'pn532-spi': return t('rfid_reader_type_pn532_spi_short','PN532 SPI');
+  case 'rc522-spi': return t('rfid_reader_type_rc522_short','RC522 SPI');
+  default: return '';
+ }
+}
 async function loadRFIDStatus(){
  try{
   const status=await request('/api/admin/rfid/status');
@@ -8273,7 +8284,7 @@ async function loadRFIDStatus(){
   const isConnected=reader?.status==='connected';
   const shownReader=isConnected?reader:(status.last_error&&status.attempted_reader||reader);
   const configuredType=shownReader?.type||settings?.rfid?.selected_reader_type||'';
-  const typeLabel=configuredType==='pn532-spi'?t('rfid_reader_type_pn532_spi_short','PN532 SPI'):configuredType==='pn532-gpio-uart'?t('rfid_reader_type_pn532_gpio_uart_short','PN532 GPIO UART'):configuredType==='rc522-spi'?t('rfid_reader_type_rc522_short','RC522 SPI'):configuredType==='pn532-uart'?t('rfid_reader_type_pn532_short','PN532 USB/UART'):configuredType==='hid-keyboard-wedge'||(!configuredType&&settings?.rfid?.selected_reader_device_path)?t('rfid_reader_type_hid_short','USB HID'):configuredType||'—';
+  const typeLabel=rfidReaderTypeLabel(configuredType||(settings?.rfid?.selected_reader_device_path?'hid-keyboard-wedge':''))||configuredType||'—';
   const items=[
    statusItem(t('rfid_reader_status','Reader-Status'),isConnected?t('connected','Verbunden'):t('disconnected','Getrennt')),
    statusItem(t('rfid_reader_type','Reader-Typ'),typeLabel),
@@ -10516,6 +10527,70 @@ async function loadPowerSetupStatus(){
  }catch(error){$('power-setup-status').replaceChildren(statusItem('Power',error.message))}
 }
 $('power-setup-refresh').addEventListener('click',loadPowerSetupStatus);
+
+// Only configured hardware types belong in a public issue. Keep device names,
+// addresses, paths and other instance settings out of these copy fields.
+function bugReportHardware(model, config){
+ const hardware=[];
+ const board=String(model||'').split('\0',1)[0].trim();
+ if(/^Raspberry Pi [a-z0-9+ .-]+$/i.test(board))hardware.push(board);
+ const hat=config?.mupihat;
+ if(hat?.enabled||hat?.audio_enabled){
+  const revision=['3.0','3.1','3.2'].includes(hat.revision)?' V'+hat.revision:'';
+  hardware.push('MuPiHAT'+revision);
+ }
+ if(config?.onoff_shim?.enabled)hardware.push('OnOff SHIM');
+ if(config?.rfid?.enabled){
+  const reader=rfidReaderTypeLabel(config.rfid.selected_reader_type);
+  hardware.push(reader?'RFID '+reader:'RFID');
+ }
+ if(config?.buttons?.enabled)hardware.push(t('buttons_title','Hardwaretasten & LEDs'));
+ if(config?.rotary?.enabled)hardware.push(t('rotary_title','Lautstärke-Drehregler'));
+ if(config?.fan?.enabled)hardware.push(t('fan_title','Lüfter'));
+ return hardware.join(', ')
+}
+
+async function loadBugReportDetails(){
+ const hardware=$('diagnostics-report-hardware'),copyHardware=$('diagnostics-copy-hardware');
+ const version=$('diagnostics-report-version'),copyVersion=$('diagnostics-copy-version');
+ hardware.value=bugReportHardware(systemStatus?.model,settings);
+ copyHardware.disabled=!hardware.value;
+ version.value='';
+ copyVersion.disabled=true;
+ $('diagnostics-copy-state').textContent='';
+ try{
+  const data=await request('/api/admin/system/update/status',{cache:'no-store'});
+  if(!authState.authenticated)return;
+  const installed=data.current_version||data.status?.current_version||'';
+  if(!/^[0-9][0-9a-z.+-]*$/i.test(installed))return;
+  const channel=['auto','stable','alpha','test','development'].includes(data.channel)?data.channel:t('unknown','Unbekannt');
+  version.value=installed+' · '+t('alpha_channel','Update-Kanal')+': '+channel;
+  copyVersion.disabled=false;
+ }catch{
+  // Hardware stays available even if the updater status cannot be read.
+ }
+}
+
+async function copyBugReportField(input){
+ if(!input.value)return;
+ const state=$('diagnostics-copy-state');
+ if(window.isSecureContext&&navigator.clipboard?.writeText){
+  try{
+   await navigator.clipboard.writeText(input.value);
+   state.textContent=t('diagnostics_report_copied','In die Zwischenablage kopiert.');
+   return;
+  }catch{}
+ }
+ input.focus();
+ input.select();
+ let copied=false;
+ try{copied=document.execCommand('copy')}catch{}
+ state.textContent=copied
+  ?t('diagnostics_report_copied','In die Zwischenablage kopiert.')
+  :t('diagnostics_report_copy_manually','Der Text ist markiert und kann manuell kopiert werden.');
+}
+$('diagnostics-copy-version').addEventListener('click',()=>void copyBugReportField($('diagnostics-report-version')));
+$('diagnostics-copy-hardware').addEventListener('click',()=>void copyBugReportField($('diagnostics-report-hardware')));
 
 // Guided bug reports: no background upload, all data remain in a user-downloaded ZIP.
 $('quick-diagnostics')?.addEventListener('click',()=>navigateAdmin('maintenance','diagnostics'));
