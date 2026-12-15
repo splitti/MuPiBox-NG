@@ -15,6 +15,31 @@ Item {
     property string loadError: ""
     property bool loadedSuccessfully: false
     property double sessionStartedAt: 0
+    property double loadStartedMs: 0
+    property bool rendererFailed: false
+    // Diagnostic only: a late Qt timer can indicate event-loop pressure,
+    // but does not prove that the Chromium renderer itself stalled.
+    Timer {
+        interval: 1000
+        repeat: true
+        running: browser.visible && browser.appID !== ""
+        property double previousTickMs: 0
+        property double lastReportMs: 0
+        onRunningChanged: {
+            previousTickMs = running ? Date.now() : 0
+            lastReportMs = 0
+        }
+        onTriggered: {
+            var now = Date.now()
+            var gap = now - previousTickMs
+            previousTickMs = now
+            if (gap >= 1500 && gap <= 60000 &&
+                    (lastReportMs === 0 || now - lastReportMs >= 30000 || now < lastReportMs)) {
+                lastReportMs = now
+                console.warn("MUPIBOX_PLUGIN_UI_TIMER_GAP: app=" + browser.appID + " gap_ms=" + gap)
+            }
+        }
+    }
     // Reserve the native chrome only if the host/user enables it. Apps can
     // choose full screen with their own touch-sized Back button.
     property real chromeInset: 74
@@ -79,8 +104,24 @@ Item {
                 request.action = WebEngineNavigationRequest.IgnoreRequest
             }
         }
+        onRenderProcessTerminated: function(terminationStatus, exitCode) {
+            if (!browser.appID) return
+            browser.loadedSuccessfully = false
+            browser.rendererFailed = true
+            browser.loadError = browser.german
+                ? "App-Darstellung beendet. Tippen, um zum Menü zurückzukehren."
+                : "App renderer stopped. Tap to return to the menu."
+            console.warn("MUPIBOX_PLUGIN_RENDER_TERMINATED: app=" + browser.appID
+                         + " status=" + Number(terminationStatus) + " exit=" + Number(exitCode))
+            // Do not automatically reload an app and discard unsaved state or
+            // create an endless crash/reload loop. Offer a way back instead.
+        }
         onLoadingChanged: function(info) {
-            if (info.status === WebEngineView.LoadStartedStatus) browser.loadedSuccessfully = false
+            if (browser.rendererFailed) return
+            if (info.status === WebEngineView.LoadStartedStatus) {
+                browser.loadedSuccessfully = false
+                browser.loadStartedMs = Date.now()
+            }
             if (info.status === WebEngineView.LoadFailedStatus) {
                 browser.loadedSuccessfully = false
                 browser.loadError = browser.german
@@ -92,8 +133,11 @@ Item {
                 browser.loadedSuccessfully = !!browser.appID && String(info.url).indexOf(browser.apiBase + "/plugin-apps/touch?id=") === 0
                 browser.sessionStartedAt = Date.now()
                 page.forceActiveFocus()
-                if (browser.appID)
+                if (browser.loadedSuccessfully) {
+                    var elapsed = browser.loadStartedMs > 0 ? Math.max(0, Date.now() - browser.loadStartedMs) : -1
                     console.log("MUPIBOX_PLUGIN_WEB_READY: " + browser.appID)
+                    console.log("MUPIBOX_PLUGIN_LOAD_TIMING: app=" + browser.appID + " load_ms=" + elapsed)
+                }
             }
         }
     }
@@ -107,6 +151,11 @@ Item {
         color: "#1e2d44"
         radius: 16
         border.color: "#c7745f"
+        MouseArea {
+            anchors.fill: parent
+            enabled: browser.rendererFailed
+            onClicked: browser.exitRequested("renderer_terminated")
+        }
         Text {
             anchors.fill: parent
             anchors.margins: 15

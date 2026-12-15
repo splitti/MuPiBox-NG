@@ -351,6 +351,7 @@ func remoteProfileList(list parentProfileList) parentProfileList {
 	return list
 }
 func (a *API) registerParentProfileRoutes(mux *http.ServeMux) {
+	a.registerProfileArchiveRoutes(mux)
 	mux.HandleFunc("GET /api/admin/parental/profiles", func(w http.ResponseWriter, r *http.Request) {
 		if !a.adminAuthenticated(r) {
 			haV1Error(w, 401, "unauthorized", "Admin authentication required")

@@ -40,7 +40,7 @@ jobs:
         run: >-
           go test -short ./internal/server ./internal/discovery
           ./internal/connectivity ./internal/themepacks ./cmd/mupibox-system-agent
-          -run 'Test(GetHostnameEndpoint|PutHostname.*|NativePowerCapability|UnprotectedAdminAPIRejectsCredentialWrites|SafeInstanceName|SetHostname.*|SyntheticSDKFixtureParity|ImportSyntheticSDKFixtureAndReexport|AboutInfoUsesShippedLegalDocuments|LicenseDisplayName|SpotifyPolicy.*|SpotifyRuntime.*)$'
+          -run 'Test(GetHostnameEndpoint|PutHostname.*|NativePowerCapability|UnprotectedAdminAPIRejectsCredentialWrites|SafeInstanceName|SetHostname.*|SyntheticSDKFixtureParity|ImportSyntheticSDKFixtureAndReexport|AboutInfoUsesShippedLegalDocuments|LicenseDisplayName|SpotifyPolicy.*|SpotifyRuntime.*|WeatherSettings|WeatherCacheDate|WeatherProviderContract)$'
       - name: Spotify consent lifecycle regressions
         run: |
           go test ./internal/providers/spotify -run 'TestPolicyTransport' -count=1
