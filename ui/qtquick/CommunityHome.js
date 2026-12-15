@@ -101,3 +101,21 @@ function orderCategories(categories, configured, order) {
     for (var c of categories) add(c.id)
     return out
 }
+
+// The category subtitles and automatic group headings share the same locale
+// map. App identity stays stable; the name is a presentation-only label.
+function categoryLabels(category) {
+    var labels = {
+        games:{de:"Spiele",en:"Games",es:"Juegos",fr:"Jeux",it:"Giochi",nl:"Spellen",sv:"Spel"},
+        creative:{de:"Kreativ",en:"Creative",es:"Creatividad",fr:"Créatif",it:"Creatività",nl:"Creatief",sv:"Kreativt"},
+        learning:{de:"Lernen",en:"Learning",es:"Aprendizaje",fr:"Apprentissage",it:"Apprendimento",nl:"Leren",sv:"Lärande"},
+        tools:{de:"Werkzeuge",en:"Tools",es:"Herramientas",fr:"Outils",it:"Strumenti",nl:"Hulpmiddelen",sv:"Verktyg"},
+        other:{de:"Weitere Apps",en:"More apps",es:"Más aplicaciones",fr:"Autres applications",it:"Altre app",nl:"Meer apps",sv:"Fler appar"}
+    }
+    return labels[category] || labels.other
+}
+function appTitle(app, language) {
+    if (app.id === "community.mupi-weather")
+        return String(language || "de").toLowerCase().split("-")[0] === "de" ? "MuPi Wetter" : "MuPi Weather"
+    return app.name
+}

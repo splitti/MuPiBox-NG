@@ -113,6 +113,24 @@ func weatherJSON(ctx context.Context, client *http.Client, endpoint string, quer
 	return nil
 }
 func weatherLookup(ctx context.Context, client *http.Client, s weatherSettings) (weatherLocation, error) {
+	// Numeric postcodes are not globally unique. Never silently choose another
+	// country. Germany uses the bundled public centroid data because the
+	// upstream location-name index does not cover all German postal codes.
+	if weatherNumericPostcode.MatchString(s.Place) {
+		if s.Country == "" {
+			return weatherLocation{}, errors.New("postcode requires country code")
+		}
+		if s.Country == "DE" {
+			location, found, err := weatherLookupGermanPostcode(s.Place)
+			if err != nil {
+				return weatherLocation{}, err
+			}
+			if !found {
+				return weatherLocation{}, errors.New("place not found; check town or postcode")
+			}
+			return location, nil
+		}
+	}
 	var geo struct {
 		Results []weatherLocation `json:"results"`
 	}

@@ -1120,7 +1120,7 @@ Item {
             // then raster app icons; missing/invalid art falls back to the
             // category's bundled illustration (not a music-note symbol).
             var art=String(app.cover || "")
-            var title=app.name
+            var title=CommunityHome.appTitle(app, root.boxLanguage)
             if (app.id === "official.mupi-lost-notes" && art === "assets/community-cover-de.jpg" &&
                     String(root.boxLanguage).toLowerCase().startsWith("en")) {
                 art = "assets/community-cover-en.jpg"
@@ -1130,18 +1130,16 @@ Item {
             var cover=art ? "/api/plugin-apps/assets/"+encodeURIComponent(app.id)+"/"+art.split("/").map(encodeURIComponent).join("/") : ""
             result.push({id:"plugin-"+app.id,kind:"plugin-app",title:title,
                          plugin_category:category,
-                         subtitle:category==="learning"?"Lernen":category==="creative"?"Kreativ":category==="tools"?"Werkzeuge":"App",
+                         subtitle:root.localized(CommunityHome.categoryLabels(category), "App"),
                          cover:cover,offline_available:true,requires:"offline",provider:"games",plugin_id:app.id})
         }
         return result
     }
     function pluginHomeCategories() {
         var output=[]
-        var labels={games:{de:"Spiele",en:"Games"},creative:{de:"Kreativ",en:"Creative"},learning:{de:"Lernen",en:"Learning"},
-                    tools:{de:"Werkzeuge",en:"Tools"},other:{de:"Weitere Apps",en:"More apps"}}
         for (var category of ["games","creative","learning","tools","other"]) {
             var items=root.pluginHomeItems(category)
-            if (items.length>0) output.push({id:"community-"+category,labels:labels[category],
+            if (items.length>0) output.push({id:"community-"+category,labels:CommunityHome.categoryLabels(category),
                 rows:[{id:"community-"+category,items:items}]})
         }
         return output
