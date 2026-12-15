@@ -179,3 +179,42 @@ func TestPluginTimerRoutesRequireLocalGrantAndRecheckAtDelivery(t *testing.T) {
 	}
 	call("POST", route, body, token, local, "", 403)
 }
+
+func TestPluginTimersPersistAcrossCoreRestartAndClaim(t *testing.T) {
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var s, restored, again pluginTimerState
+	if err = s.initialize(db); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	key := pluginTimerKey{AppID: "community.fixture", Profile: "child", Slot: 1}
+	if err = s.set(key, "1.0.0", time.Minute, now); err != nil {
+		t.Fatal(err)
+	}
+	if err = restored.initialize(db); err != nil {
+		t.Fatal(err)
+	}
+	if !restored.hasDue("child", now.Add(time.Minute)) {
+		t.Fatal("timer lost")
+	}
+	if _, _, ok := restored.claim("child", now.Add(time.Minute)); !ok {
+		t.Fatal("claim failed")
+	}
+	if err = again.initialize(db); err != nil {
+		t.Fatal(err)
+	}
+	if again.hasDue("child", now.Add(time.Minute)) {
+		t.Fatal("claim replayed after restart")
+	}
+	if err = again.clearProfile("child"); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.LoadCommunityTimers()
+	if err != nil || len(rows) != 0 {
+		t.Fatal("profile deletion did not persist", err)
+	}
+}
