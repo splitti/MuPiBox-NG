@@ -502,7 +502,7 @@ func (a *API) seriesWaitTurn(ctx context.Context, urgent bool) bool {
 func (a *API) crawlWaitTurn(ctx context.Context, urgent bool) bool {
 	t := a.crawlTuning()
 	for {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || !a.spotifyUseAllowed() {
 			return false
 		}
 		if urgent || a.spotifyIdleFor() >= t.IdleAfter {

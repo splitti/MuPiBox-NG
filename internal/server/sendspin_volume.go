@@ -273,7 +273,7 @@ func (a *API) controlLocalMusicAssistant(ctx context.Context, action string) err
 	case "play":
 		a.noteSendspinResume(player)
 	case "next", "previous":
-		a.releaseSendspinLocalHandoff()
+		a.noteSendspinTransition(player, true)
 	}
 	return nil
 }

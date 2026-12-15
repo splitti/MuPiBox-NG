@@ -2,6 +2,7 @@
 package store
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
@@ -46,10 +47,11 @@ type Store struct {
 	// RestoreSnapshot, which both invalidate it). The cached value is never
 	// handed out or mutated: each caller gets its own deep copy
 	// (cloneBoxSettings), so callers may freely mutate what they receive.
-	boxSettingsMu  sync.RWMutex
-	boxSettings    BoxSettings
-	boxSettingsOK  bool
-	boxSettingsGen uint64 // bumped on invalidation so a racing load cannot re-cache a stale row
+	boxSettingsWriteMu sync.Mutex
+	boxSettingsMu      sync.RWMutex
+	boxSettings        BoxSettings
+	boxSettingsOK      bool
+	boxSettingsGen     uint64 // bumped on invalidation so a racing load cannot re-cache a stale row
 }
 
 type TTSSettings struct {
@@ -454,6 +456,7 @@ type IPv4Settings struct {
 
 type ProviderAccountSettings struct {
 	Enabled           bool   `json:"enabled"`
+	TermsAccepted     bool   `json:"terms_accepted,omitempty"`
 	ClientID          string `json:"client_id,omitempty"`
 	ClientSecret      string `json:"client_secret,omitempty"`
 	SecurityProfileID string `json:"security_profile_id,omitempty"`
@@ -1283,6 +1286,10 @@ func (s *Store) RestoreSnapshot(source string) error {
 }
 
 func (s *Store) restoreSnapshotTables(source string, contentsOnly bool) error {
+	if !contentsOnly {
+		s.boxSettingsWriteMu.Lock()
+		defer s.boxSettingsWriteMu.Unlock()
+	}
 	if strings.TrimSpace(source) == "" {
 		return errors.New("snapshot source is required")
 	}
@@ -1356,6 +1363,13 @@ func (s *Store) restoreSnapshotTables(source string, contentsOnly bool) error {
 		return err
 	}
 	defer tx.Rollback()
+	var spotifyPolicy ProviderSettings
+	if !contentsOnly {
+		spotifyPolicy, err = readSpotifySettings(context.Background(), tx)
+		if err != nil {
+			return fmt.Errorf("read local Spotify settings: %w", err)
+		}
+	}
 	for _, table := range copies {
 		if table.name != "playback_progress" {
 			continue
@@ -1406,6 +1420,16 @@ func (s *Store) restoreSnapshotTables(source string, contentsOnly bool) error {
 			if _, err = tx.Exec(statement); err != nil {
 				return fmt.Errorf("restore database: %w", err)
 			}
+		}
+	}
+	if !contentsOnly {
+		// Consent is specific to the target installation. Import the source
+		// settings while retaining the target's Spotify consent and enablement.
+		_, err = tx.Exec(`UPDATE settings SET value=json_set(value, '$.providers.spotify.enabled', json(?),
+			'$.providers.spotify.terms_accepted', json(?)) WHERE key='box.settings'`,
+			strconv.FormatBool(spotifyPolicy.Spotify.Enabled), strconv.FormatBool(spotifyPolicy.Spotify.TermsAccepted))
+		if err != nil {
+			return fmt.Errorf("restore local Spotify settings: %w", err)
 		}
 	}
 	return tx.Commit()
@@ -4157,6 +4181,26 @@ func cloneInto(dst, src reflect.Value) {
 	}
 }
 func (s *Store) SaveBoxSettings(v BoxSettings) error {
+	return s.saveBoxSettings(v, false)
+}
+
+// SaveBoxSettingsWithSpotifyTerms is used for an explicit Spotify consent
+// edit. Other settings saves preserve the current confirmation even if the
+// caller loaded its settings before the confirmation was changed.
+func (s *Store) SaveBoxSettingsWithSpotifyTerms(v BoxSettings) error {
+	return s.saveBoxSettings(v, true)
+}
+
+func (s *Store) saveBoxSettings(v BoxSettings, updateSpotifyTerms bool) error {
+	s.boxSettingsWriteMu.Lock()
+	defer s.boxSettingsWriteMu.Unlock()
+	if !updateSpotifyTerms {
+		current, _, err := s.LoadBoxSettings()
+		if err != nil {
+			return err
+		}
+		v.Providers.Spotify.TermsAccepted = current.Providers.Spotify.TermsAccepted
+	}
 	normalizeBoxSettings(&v)
 	if err := ValidateBoxSettings(v); err != nil {
 		return err

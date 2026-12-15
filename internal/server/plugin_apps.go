@@ -729,6 +729,8 @@ const frame=document.querySelector("#game");
 const status=document.querySelector("#status");
 const touch=document.body.dataset.touch==="true";
 const token=touch?document.body.dataset.token:"";
+const restart=touch?document.querySelector("#session-restart"):null;
+if(restart)restart.onclick=()=>location.reload();
 const cameraPreapproved=touch&&document.body.dataset.cameraAuto==="true";
 // Paint the chosen QtQuick wallpaper inside Chromium itself. QtWebEngine on
 // Raspberry Pi can show black instead of compositing a transparent WebEngineView
@@ -910,7 +912,15 @@ if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.cap
     body:JSON.stringify({method,payload})
   });
   const data=await response.json();
-  if(!response.ok){const error=Error(data.error||"HTTP "+response.status);if(method.startsWith("library."))error.status=response.status;throw error}
+  if(!response.ok){
+   if(restart&&restart.hidden&&response.status===403&&data.error==="invalid or expired touch session"){
+    restart.hidden=false;
+    restart.focus();
+   }
+   const error=Error(data.error||"HTTP "+response.status);
+   if(method.startsWith("library."))error.status=response.status;
+   throw error;
+  }
   frame.contentWindow.postMessage({kind:"mupi.reply",seq,data},"*");
  }catch(error){frame.contentWindow.postMessage({kind:"mupi.reply",seq,error:String(error.message||error),status:error.status},"*")}
  finally{inFlight=Math.max(0,inFlight-1)}
@@ -1031,6 +1041,7 @@ window.addEventListener("message",(e)=>{
 // documents themselves remain confined to the existing opaque-origin iframe.
 type pluginHostPageData struct {
 	AppID, AppName, Entry, Controller, Background, CameraAuto, TouchToken, AssetLease string
+	SessionRestart string
 }
 
 var (

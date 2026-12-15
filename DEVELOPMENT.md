@@ -56,6 +56,17 @@ services, real hardware or external provider access. Those are not
 validated by the initial source CI. Use synthetic data, not production
 devices or accounts, in development and tests.
 
+## Spotify activation
+
+Admin requires a saved, explicit Spotify terms confirmation for installations used only by adults.
+The provider also has to be enabled. Existing installations and legacy backups do not imply
+confirmation. A full backup restore keeps the target installation’s Spotify confirmation and
+enablement. The check applies to catalog requests, account connection and both Spotify Connect
+playback services. Saving a deactivation stops the Connect services.
+
+The [Spotify Developer Policy](https://developer.spotify.com/policy) governs which products
+and services may use the Spotify platform. It excludes products and services aimed at children.
+
 ## Official installation and updates
 
 Follow the [installation documentation](https://docs.mupibox.de/ng/en/installation/)

@@ -421,6 +421,10 @@ Item {
     property string sendspinArtist: ""
     property string sendspinArtwork: ""
     property string sendspinState: ""
+    property real sendspinPosition: 0
+    property real sendspinDuration: 0
+    property var sendspinProgressClock: null
+    property string sendspinSampleKey: ""
     property double sendspinPollIssued: 0
     property double sendspinPollApplied: 0
     property double sendspinControlGeneration: 0
@@ -1910,7 +1914,7 @@ Item {
     // One shared interpolation rule for local media and Spotify.
     function interpolatedPositionSeconds() {
         root.interpTick // establish binding dependency on the 100ms tick
-        var clock = root.showSpotifyBar ? root.spotifyProgressClock : root.localProgressClock
+        var clock = root.sendspinDisplayed ? root.sendspinProgressClock : (root.showSpotifyBar ? root.spotifyProgressClock : root.localProgressClock)
         return ProgressClock.positionAt(clock, Date.now(), root.currentDurationSeconds())
     }
 
@@ -4722,6 +4726,19 @@ Item {
         root.sendspinArtist = data && data.sendspin_artist ? String(data.sendspin_artist) : ""
         root.sendspinArtwork = data && data.sendspin_artwork ? String(data.sendspin_artwork) : ""
         root.sendspinState = data && data.sendspin_state ? String(data.sendspin_state) : ""
+        root.sendspinPosition = root.sendspinActive ? Number(data.sendspin_position_seconds || 0) : 0
+        root.sendspinDuration = root.sendspinActive ? Number(data.sendspin_duration_seconds || 0) : 0
+        var maIdentity = root.sendspinActive ? String(data.sendspin_media_id || root.sendspinTitle) + "|" + root.sendspinDuration : ""
+        var maSampleKey = root.sendspinActive ? String(data.sendspin_sample_ms || 0) + "|" + maIdentity + "|" + root.sendspinState + "|" + root.sendspinPosition : ""
+        if (!root.sendspinActive) {
+            root.sendspinProgressClock = null
+            root.sendspinSampleKey = ""
+        } else if (maSampleKey !== root.sendspinSampleKey) {
+            root.sendspinProgressClock = ProgressClock.reconcile(
+                root.sendspinProgressClock, root.sendspinPosition, Date.now(),
+                root.sendspinState === "playing", maIdentity, root.sendspinDuration, false)
+            root.sendspinSampleKey = maSampleKey
+        }
         if (root.sendspinActive && data.sendspin_volume_known) {
             root.sendspinVolumeKnown = true
             root.sendspinVolume = Number(data.sendspin_volume)
@@ -5634,8 +5651,16 @@ Item {
             root.refreshUIState()
         }
         requestJson("POST", "/api/ui/music-assistant-control", {"action":action}, function() {
-            if (action === "pause") root.sendspinState = "paused"
-            if (action === "play") root.sendspinState = "playing"
+            if (action === "pause" || action === "play" || action === "next" || action === "previous") {
+                if (root.sendspinProgressClock) {
+                    var clock = root.sendspinProgressClock
+                    root.sendspinProgressClock = ProgressClock.reset(
+                        ProgressClock.positionAt(clock, Date.now(), root.sendspinDuration),
+                        Date.now(), false, clock.identity, root.sendspinDuration)
+                }
+                root.sendspinState = action === "pause" ? "paused" : "buffering"
+                root.sendspinSampleKey = ""
+            }
             finish()
         }, function() {
             finish()
@@ -5658,12 +5683,12 @@ Item {
         else root.command({"action": "next"})
     }
     function currentPositionSeconds() {
-        if (root.sendspinDisplayed) return 0
+        if (root.sendspinDisplayed) return root.sendspinPosition
         if (root.showSpotifyBar) return (spotifyState.track ? Number(spotifyState.track.position_ms || 0) : 0) / 1000
         return Number(root.playerState.position || 0)
     }
     function currentDurationSeconds() {
-        if (root.sendspinDisplayed) return 0
+        if (root.sendspinDisplayed) return root.sendspinDuration
         if (root.showSpotifyBar) return (spotifyState.track ? Number(spotifyState.track.duration_ms || 0) : 0) / 1000
         if (root.isRadioActive()) return 0
         return Number(root.playerState.duration || 0)

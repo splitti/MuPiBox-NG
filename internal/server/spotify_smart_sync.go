@@ -142,6 +142,9 @@ func collectSmartSync(ctx context.Context, c syncCatalog, cfg store.SpotifySmart
 	return items, reports, nil
 }
 func (a *API) startSpotifySmartSync() error {
+	if !a.spotifyUseAllowed() {
+		return spotify.ErrUseDisabled
+	}
 	if a.Store == nil || a.SpotifyWebAPI == nil || a.SpotifyAuth == nil || !a.SpotifyAuth.Connected() {
 		return errors.New("connected Spotify account required")
 	}

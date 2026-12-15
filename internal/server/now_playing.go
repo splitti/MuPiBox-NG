@@ -241,6 +241,20 @@ func (a *API) sendspinCoverURL(raw string) string {
 	return a.nowPlayingCover(raw)
 }
 
+// Keep touch and web player timing consistent.
+func sendspinTiming(player map[string]any) (position, duration float64) {
+	media, _ := player["current_media"].(map[string]any)
+	duration = maNumber(media["duration"])
+	if duration == 0 {
+		duration = maNumber(player["media_duration"])
+	}
+	position = maNumber(player["elapsed_time"])
+	if duration > 0 && position > duration {
+		position = duration
+	}
+	return position, duration
+}
+
 func (a *API) sendspinNowPlaying() (nowPlayingResponse, bool) {
 	state, player, active := a.sendspinPlaybackSnapshot()
 	if !active {
@@ -255,14 +269,7 @@ func (a *API) sendspinNowPlaying() (nowPlayingResponse, bool) {
 	artist := firstText(maText(media["artist"]), maText(player["media_artist"]))
 	album := firstText(maText(media["album"]), maText(player["media_album_name"]))
 	cover := firstText(maText(media["image_url"]), maText(player["media_image_url"]))
-	duration := maNumber(media["duration"])
-	if duration == 0 {
-		duration = maNumber(player["media_duration"])
-	}
-	position := maNumber(player["elapsed_time"])
-	if duration > 0 && position > duration {
-		position = duration
-	}
+	position, duration := sendspinTiming(player)
 	return nowPlayingResponse{
 		Source: "music-assistant", State: playing, Provider: "music-assistant",
 		Title: title, Artist: artist, Album: album, Cover: a.sendspinCoverURL(cover),

@@ -4,9 +4,11 @@ Documentation=https://developer.spotify.com/documentation/soloist
 After=mupibox-ng.service mupibox-wireplumber.service mupibox-audio-bus.service network-online.target
 Wants=network-online.target
 Requires=mupibox-wireplumber.service mupibox-audio-bus.service
+PartOf=mupibox-ng.service
 
 [Service]
 Type=simple
+ExecCondition=/opt/mupibox-release/current/bin/mupibox -config /etc/mupibox-ng/config.json -check-spotify
 User=mupibox
 Group=mupibox
 SupplementaryGroups=audio
