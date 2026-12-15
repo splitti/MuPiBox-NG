@@ -3668,7 +3668,12 @@ Item {
     function requestPeriodicPoll(path, done, failed) {
         if (root.periodicPollsInFlight[path]) return
         root.periodicPollsInFlight[path] = true
-        function release() { delete root.periodicPollsInFlight[path] }
+        var released = false
+        function release() {
+            if (released) return
+            released = true
+            delete root.periodicPollsInFlight[path]
+        }
         try {
             root.requestJson("GET", path, null, function(data, xhr) {
                 release()
@@ -4753,6 +4758,7 @@ Item {
     }
 
     function refreshUIState() {
+        if (root.periodicPollsInFlight["/api/ui-state"]) return
         var sendspinSequence = ++root.sendspinPollIssued
         var sendspinGeneration = root.sendspinControlGeneration
         root.requestPeriodicPoll("/api/ui-state", function(data) {
