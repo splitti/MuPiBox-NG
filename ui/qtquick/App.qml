@@ -360,6 +360,9 @@ Item {
         interval: 30000; repeat: true; running: true; triggeredOnStart: true
         onTriggered: root.refreshFavoriteKeys()
     }
+    // Prevent periodic GETs from piling up if the backend or UI is busy.
+    // Keep the normal polling cadence; each endpoint can have one request in flight.
+    property var periodicPollsInFlight: ({})
     property bool statusRequestRunning: false
     property bool audioAnalysisRequestRunning: false
     property int localMinute: 0
@@ -1188,7 +1191,7 @@ Item {
     property string lastTouchPluginDenial: ""
     function refreshTouchPlugins() {
         if (!root.backendOnline) return
-        root.requestJson("GET", "/api/plugin-apps/touch/apps", null, function(data) {
+        root.requestPeriodicPoll("/api/plugin-apps/touch/apps", function(data) {
             root.lastTouchPluginDenial = ""
             var apps = data && data.apps ? data.apps : []
             // The 30-second poll must not reset the Home ListView model
@@ -3690,6 +3693,29 @@ Item {
     // requestHeaders is optional. A 304 answer (only possible when the caller
     // sent If-None-Match) reaches done with data === null; done also receives
     // the request so callers can read response headers such as ETag.
+    function requestPeriodicPoll(path, done, failed) {
+        if (root.periodicPollsInFlight[path]) return
+        root.periodicPollsInFlight[path] = true
+        var released = false
+        function release() {
+            if (released) return
+            released = true
+            delete root.periodicPollsInFlight[path]
+        }
+        try {
+            root.requestJson("GET", path, null, function(data, xhr) {
+                release()
+                done(data, xhr)
+            }, function(status, xhr) {
+                release()
+                if (failed) failed(status, xhr)
+            })
+        } catch (error) {
+            release()
+            if (failed) failed()
+        }
+    }
+
     function requestJson(method, path, payload, done, failed, timeoutOverrideMs, requestHeaders, candidateBase) {
         var xhr = new XMLHttpRequest()
         var timeoutValue = Number(timeoutOverrideMs || requestTimeoutMs)
@@ -4395,7 +4421,7 @@ Item {
     }
 
     function refreshInfo() {
-        requestJson("GET", "/api/info", null, function(data) {
+        root.requestPeriodicPoll("/api/info", function(data) {
             var effectDisplay = data && data.display ? data.display : ({})
             root.seasonalEffectMode = effectDisplay.effects_mode || (effectDisplay.snow_effect === "always" ? "snow" : effectDisplay.snow_effect === "december" ? "snow-december" : "off")
             root.seasonalEffectIntensity = effectDisplay.effects_intensity || "low"
@@ -4773,9 +4799,10 @@ Item {
     }
 
     function refreshUIState() {
+        if (root.periodicPollsInFlight["/api/ui-state"]) return
         var sendspinSequence = ++root.sendspinPollIssued
         var sendspinGeneration = root.sendspinControlGeneration
-        requestJson("GET", "/api/ui-state", null, function(data) {
+        root.requestPeriodicPoll("/api/ui-state", function(data) {
             var generation = Number(data && data.restart_generation || 0)
             if (uiRestartGeneration < 0) uiRestartGeneration = generation
             else if (generation !== uiRestartGeneration) {
@@ -4801,7 +4828,7 @@ Item {
             var nextProfiles=data && data.touch_profiles ? data.touch_profiles : ({mode:"off",active:"",profiles:[]})
             var previousProfile=root.touchProfiles.active
             var previousMode=root.touchProfiles.mode
-            root.touchProfiles=nextProfiles
+            if (!root.samePollPayload(root.touchProfiles, nextProfiles)) root.touchProfiles=nextProfiles
             if (previousMode!=="off" && previousProfile!==nextProfiles.active && !profileSwitcher.busy) root.resetProfileNavigation()
             if (!root.profileSwitcherVisible && profileSwitcher.opened && !profileSwitcher.busy) profileSwitcher.close()
             var captureGeneration=Number(data && data.screenshot_generation || 0)
@@ -4868,7 +4895,7 @@ Item {
     }
 
     function refreshSystem() {
-        requestJson("GET", "/api/system", null, function(data) {
+        root.requestPeriodicPoll("/api/system", function(data) {
             var reportedOnline = data && data.online !== undefined ? data.online : true
             // An older backend without the fields: internet follows the
             // interface state and Spotify follows internet, as before.
@@ -5175,7 +5202,7 @@ Item {
         }
     }
     function refreshSpotify() {
-        requestJson("GET", "/api/spotify/status", null, function(data) {
+        root.requestPeriodicPoll("/api/spotify/status", function(data) {
             var remoteStart = root.spotifyPlaybackObserved && root.spotifyPlaybackStarted(root.spotifyState, data)
             if (data && (data.playing || !root.samePollPayload(data, spotifyState)))
                 spotifyState = data
