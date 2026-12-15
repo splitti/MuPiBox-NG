@@ -60,16 +60,16 @@ func validWeatherSettings(s weatherSettings) bool {
 // Fixed HTTPS endpoints only, no proxy, no redirect, no private-address
 // connections. DNS is resolved once per dial and the checked IP is dialed.
 var weatherHTTP = &http.Client{
- Timeout: 5*time.Second,
+ Timeout: 3*time.Second,
  CheckRedirect: func(*http.Request, []*http.Request) error {return errors.New("redirect denied")},
  Transport: &http.Transport{
   Proxy:nil, MaxIdleConns:2, MaxIdleConnsPerHost:1, IdleConnTimeout:30*time.Second,
-  TLSHandshakeTimeout:3*time.Second, ResponseHeaderTimeout:4*time.Second,
+  TLSHandshakeTimeout:2*time.Second, ResponseHeaderTimeout:2*time.Second,
   DialContext: func(ctx context.Context, network, address string)(net.Conn,error){
    host,port,err:=net.SplitHostPort(address)
    if err!=nil || port!="443" || (host!="api.open-meteo.com" && host!="geocoding-api.open-meteo.com"){return nil,errors.New("weather host denied")}
    ips,err:=net.DefaultResolver.LookupIPAddr(ctx,host); if err!=nil{return nil,err}
-   dialer:=net.Dialer{Timeout:3*time.Second}
+   dialer:=net.Dialer{Timeout:2*time.Second}
    for _,ip:=range ips{
     if !ip.IP.IsGlobalUnicast() || ip.IP.IsPrivate() || ip.IP.IsLoopback() || ip.IP.IsLinkLocalUnicast() {continue}
     conn,err:=dialer.DialContext(ctx,network,net.JoinHostPort(ip.IP.String(),port));if err==nil{return conn,nil}
@@ -159,7 +159,7 @@ func getWeather(ctx context.Context,s weatherSettings)(weatherResult,error){
  if now.Sub(weatherCache.attempt)<time.Minute{return fallback(errors.New("weather retry later"))}
  weatherCache.attempt=now
  if !same{weatherCache.key=key;weatherCache.value=weatherResult{};weatherCache.geoAt=time.Time{}}
- ctx,cancel:=context.WithTimeout(ctx,11*time.Second);defer cancel()
+ ctx,cancel:=context.WithTimeout(ctx,7*time.Second);defer cancel()
  if now.Sub(weatherCache.geoAt)>24*time.Hour{
   geo,err:=weatherLookup(ctx,weatherHTTP,s);if err!=nil{return fallback(err)}
   weatherCache.geo=geo;weatherCache.geoAt=now

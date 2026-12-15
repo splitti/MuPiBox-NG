@@ -40,7 +40,7 @@ jobs:
         run: >-
           go test -short ./internal/server ./internal/discovery
           ./internal/connectivity ./internal/themepacks
-          -run 'Test(GetHostnameEndpoint|PutHostname.*|NativePowerCapability|UnprotectedAdminAPIRejectsCredentialWrites|SafeInstanceName|SetHostname.*|SyntheticSDKFixtureParity|ImportSyntheticSDKFixtureAndReexport|AboutInfoUsesShippedLegalDocuments|LicenseDisplayName)$'
+          -run 'Test(GetHostnameEndpoint|PutHostname.*|NativePowerCapability|UnprotectedAdminAPIRejectsCredentialWrites|SafeInstanceName|SetHostname.*|SyntheticSDKFixtureParity|ImportSyntheticSDKFixtureAndReexport|AboutInfoUsesShippedLegalDocuments|LicenseDisplayName|WeatherSettings|WeatherCacheDate|WeatherProviderContract)$'
       - name: Frontend syntax and locale JSON
         run: |
           node --check webui/static/admin/admin.js
