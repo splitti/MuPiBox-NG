@@ -61,6 +61,7 @@ var pluginSDKCapabilities = []pluginSDKCapability{
 	{Method: "coloring.list", Permission: "coloring-pages", TouchOnly: true},
 	{Method: "coloring.get", Permission: "coloring-pages", TouchOnly: true},
 	{Method: "links.list", Permission: "links"}, {Method: "links.open", Permission: "links"},
+	{Method: "weather.forecast", Permission: "weather"},
 	{Method: "homeassistant.list", Permission: "homeassistant"},
 	{Method: "homeassistant.command", Permission: "homeassistant"},
 	{Method: "device.info", Permission: "device-status"},

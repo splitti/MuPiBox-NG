@@ -147,11 +147,11 @@ func validPath(s string) bool {
 // Never accept undeclared capabilities merely because an Admin approved them.
 var allowedPermissions = map[string]bool{
 	"storage": true, "controller": true, "audio": true, "camera": true, "photo-save": true, "photo-import": true,
-	"shared-assets": true, "links": true, "homeassistant": true,
+	"shared-assets": true, "links": true, "homeassistant": true, "weather": true,
 	"device-status": true, "playback": true, "playback-control": true, "media-library": true, "media-library-control": true, "optical-media": true, "cover-art": true, "coloring-pages": true,
 }
 
-const permissionNames = "storage, controller, audio, camera, photo-save, photo-import, shared-assets, links, homeassistant, device-status, playback, playback-control, media-library, media-library-control, optical-media, cover-art, coloring-pages"
+const permissionNames = "storage, controller, audio, camera, photo-save, photo-import, shared-assets, links, homeassistant, weather, device-status, playback, playback-control, media-library, media-library-control, optical-media, cover-art, coloring-pages"
 
 // ValidatePermissions runs before any package is unpacked, so an invalid
 // manifest cannot create an installed directory or replace an existing app.

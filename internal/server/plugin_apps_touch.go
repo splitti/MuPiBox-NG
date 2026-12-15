@@ -321,6 +321,12 @@ func (a *API) handlePluginAppBridge(w http.ResponseWriter, r *http.Request, mana
 			return
 		}
 		a.pluginCommunityLinks(w, input.Method, input.Payload)
+	case "weather.forecast":
+		if id != "community.mupi-weather" || !allowed("weather") || !allowed("storage") {
+			problem(w, 403, errors.New("weather permission not granted"))
+			return
+		}
+		a.handlePluginWeather(w, r, manager, id, input.Payload)
 	case "homeassistant.list", "homeassistant.command":
 		if !allowed("homeassistant") {
 			problem(w, 403, errors.New("homeassistant permission not granted"))
