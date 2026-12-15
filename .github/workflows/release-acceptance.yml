@@ -39,5 +39,5 @@ jobs:
           node --check webui/static/admin/admin.js
           node --check webui/static/app.js
           node --check webapp/app.js
-          node --test webui/tests/test_admin_bug_report_details.js webui/tests/test_plugin_shared_bridge.js
+          node --test webui/tests/test_admin_bug_report_details.js webui/tests/test_plugin_shared_bridge.js webui/tests/test_plugin_catalog.js
           node ui/qtquick/tests/test_community_timers.js

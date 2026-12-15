@@ -112,6 +112,7 @@ type Manifest struct {
 	NetworkHosts       []string           `json:"networkHosts,omitempty"`
 	Display            Display            `json:"display,omitempty"`
 	Category           string             `json:"category,omitempty"`
+	StoreCategory      string             `json:"storeCategory,omitempty"`
 	GalleryDirectories []GalleryDirectory `json:"galleryDirectories,omitempty"`
 	SharedDirectories  []string           `json:"sharedDirectories,omitempty"`
 	AdminSettings      *AdminSettingsSpec `json:"adminSettings,omitempty"`
@@ -246,7 +247,7 @@ func validateManifest(a Manifest, assets map[string]bool, notes bool) error {
 	if a.Display.Orientation != "" && a.Display.Orientation != "landscape" && a.Display.Orientation != "portrait" && a.Display.Orientation != "any" {
 		return errors.New("invalid display orientation")
 	}
-	if a.Category != "" && !ValidCategory(a.Category) || a.Display.Background != "" && !ValidBackground(a.Display.Background) {
+	if a.StoreCategory != "" && !ValidStoreCategory(a.StoreCategory) || a.Category != "" && !ValidCategory(a.Category) || a.Display.Background != "" && !ValidBackground(a.Display.Background) {
 		return errors.New("invalid plugin category/background")
 	}
 	if len(a.GalleryDirectories) > 8 {
@@ -470,10 +471,10 @@ func (m *Manager) Install(blob []byte, approved []string) (App, error) {
 	if s.manifest.ID == NotesID {
 		return App{}, errors.New("Lost Notes installs through the signed Qt catalog")
 	}
-	return m.install(s, approved)
+	return m.install(s, approved, false)
 }
 
-func (m *Manager) install(s scanned, approved []string) (App, error) {
+func (m *Manager) install(s scanned, approved []string, updateOnly bool) (App, error) {
 	var empty App
 	if err := ValidatePermissions(approved); err != nil {
 		return empty, fmt.Errorf("invalid permission approval: %w", err)
@@ -483,6 +484,13 @@ func (m *Manager) install(s scanned, approved []string) (App, error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Check under the same lock as Remove and the package replacement.
+	if updateOnly {
+		current, err := m.Lookup(s.manifest.ID)
+		if err != nil || CompareVersions(current.Version, s.manifest.Version) >= 0 {
+			return empty, errors.New("app no longer installed or update no longer newer")
+		}
+	}
 	if err := os.MkdirAll(m.appsDir(), 0700); err != nil {
 		return empty, err
 	}

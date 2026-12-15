@@ -226,3 +226,24 @@ The password-protected Admin can export an inactive profile and restore into a n
 ### Sendspin compatibility gate (issue #36)
 
 Keep the pinned Go and C++ receiver versions until the following matrix has been verified on real receivers with the current and supported older Music Assistant servers. Record the exact server/receiver versions and board model for each run. Required cases: discovery and pairing, availability/state transitions, play/pause/seek/stop, disconnect/reconnect, local/Spotify/MA source handoff, volume, audio clock drift and glitches, CPU/RSS during extended playback, and rollback to the pinned receiver. Automated backend, watchdog, C++ lab and UI polling regression tests cover selected logic only; they do not establish wire protocol or hardware compatibility. Do not infer a passed matrix from these tests.
+
+## Community app store categories and batch updates
+
+The Admin catalog offers category tiles with counts, search by name,
+description, author or ID, and combined views for installed apps, recent
+publications (30 days) and updates. The default order is category then name.
+The optional `storeCategory` metadata in the catalog or app manifest is
+independent of the existing touchscreen `category` setting. Accepted values
+are `games`, `learning`, `music`, `creative`, `information`, `tools` and
+`other`. Older apps retain their existing category or a curated legacy
+mapping; no installed child menu settings are migrated.
+
+Update all apps uses the full installed/catalog intersection, regardless of
+the active search or filter. It processes one app at a time, verifies the
+archive and asks for explicit permission approval per app, then uses the
+existing authenticated catalog install path with `update_only: true`.
+The manager checks that the app still exists and the version is strictly
+newer under its installation lock. A rejected or failed update does not
+stop subsequent apps; the result shows updated, skipped and failed counts.
+The existing package replacement/rollback and disabled-state behavior are
+retained. Do not equate replacement rollback with a post-install health check.

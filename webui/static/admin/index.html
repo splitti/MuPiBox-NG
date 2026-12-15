@@ -945,21 +945,27 @@
  <section class="plugin-catalog-section" data-admin-no-dirty aria-labelledby="plugin-apps-catalog-heading">
   <div class="plugin-catalog-heading"><h3 id="plugin-apps-catalog-heading" data-i18n="plugins_catalog_heading">App-Katalog</h3><button id="plugin-apps-refresh" type="button" data-i18n="plugins_catalog_refresh">Katalog aktualisieren</button></div>
   <p class="hint" data-i18n="plugins_catalog_intro">Apps direkt aus den offiziellen GitHub-Releases installieren. Pakete werden über SHA-256 geprüft; neue Berechtigungen musst du bestätigen.</p>
+  <div id="plugin-apps-category-tiles" class="plugin-catalog-tiles"></div>
   <div class="plugin-catalog-controls">
+   <input type="search" id="plugin-apps-search" maxlength="160" aria-label="Apps suchen">
+   <select id="plugin-apps-view" aria-label="App-Ansicht"></select>
+   <button id="plugin-apps-update-all" type="button" class="primary" disabled>Alle Apps aktualisieren</button>
    <label for="plugin-apps-sort" data-i18n="plugins_catalog_sort_label">Sortieren nach</label>
    <select id="plugin-apps-sort" aria-label="App-Katalog sortieren" data-i18n-aria-label="plugins_catalog_sort_label">
     <option value="name" data-i18n="plugins_catalog_sort_name">Name (A–Z)</option>
     <option value="likes" data-i18n="plugins_catalog_sort_likes">Likes (meiste zuerst)</option>
-    <option value="category" data-i18n="plugins_catalog_sort_category">Kategorie (Spiele, Lernen, Kreativ)</option>
+    <option value="category" selected data-i18n="plugins_catalog_sort_category">Kategorie (A–Z)</option>
     <option value="status" data-i18n="plugins_catalog_sort_status">Status (Updates zuerst)</option>
     <option value="published" data-i18n="plugins_catalog_sort_published">Veröffentlichung (neueste zuerst)</option>
-    <option value="updated" selected data-i18n="plugins_catalog_sort_updated">Zuletzt aktualisiert (neueste zuerst)</option>
+    <option value="updated" data-i18n="plugins_catalog_sort_updated">Zuletzt aktualisiert (neueste zuerst)</option>
    </select>
    <label for="plugin-apps-category" data-i18n="plugins_catalog_category_filter">Kategorie</label>
    <select id="plugin-apps-category" aria-label="App-Kategorie filtern" data-i18n-aria-label="plugins_catalog_category_filter">
     <option value="all" data-i18n="plugins_catalog_category_all">Alle Apps</option>
     <option value="games" data-i18n="plugins_catalog_category_games">Spiele</option>
     <option value="learning" data-i18n="plugins_catalog_category_learning">Lernen</option>
+    <option value="music" data-i18n="plugins_catalog_category_music">Musik &amp; Audio</option>
+    <option value="information" data-i18n="plugins_catalog_category_information">Alltag &amp; Information</option>
     <option value="creative" data-i18n="plugins_catalog_category_creative">Kreativ</option>
     <option value="tools" data-i18n="plugins_catalog_category_tools">Werkzeuge</option>
     <option value="other" data-i18n="plugins_catalog_category_other">Sonstige</option>
