@@ -23,10 +23,24 @@ body:
       label: Steps to reproduce, expected and actual behavior
     validations:
       required: true
+  - type: dropdown
+    id: diagnostic_status
+    attributes:
+      label: Diagnostic ZIP / Diagnose-ZIP
+      description: |
+        **EN:** If possible, reproduce the bug and create the diagnostic ZIP before restarting. In the admin UI, open **Report a bug / Create diagnostics** under **System & Maintenance** and choose a time range that covers the bug. Check the ZIP for private information and keep it ready to share privately if a maintainer asks for it. Keep device logs and ZIP files out of this public issue.
+
+        **DE:** Stellt den Fehler möglichst nach und erstellt die Diagnose-ZIP vor einem Neustart. Öffnet im Admin unter **System & Wartung** den Punkt **Fehler melden / Diagnose erstellen** und wählt einen Zeitraum, der den Fehler abdeckt. Prüft die ZIP auf private Daten und haltet sie für eine private Weitergabe auf Anfrage bereit. Geräte-Logs und ZIP-Dateien gehören nicht in dieses öffentliche Issue.
+      options:
+        - "ZIP ready for private sharing / ZIP liegt zur privaten Weitergabe bereit"
+        - "Diagnostic ZIP unavailable / Diagnose-ZIP nicht verfügbar"
+    validations:
+      required: true
   - type: textarea
     id: diagnostics
     attributes:
-      label: Redacted diagnostic details (optional)
+      label: Diagnostic observations / Beobachtungen zur Diagnose (optional)
+      description: Summarize relevant observations in your own words. / Fasst relevante Beobachtungen in eigenen Worten zusammen.
   - type: checkboxes
     id: privacy
     attributes:
