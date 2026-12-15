@@ -3,7 +3,6 @@ package server
 import (
 	"bufio"
 	"bytes"
-	"compress/gzip"
 	_ "embed"
 	"errors"
 	"regexp"
@@ -12,9 +11,9 @@ import (
 )
 
 // Public, approximate GeoNames DE postal code centroids (CC BY 4.0).
-// The compressed source is embedded: no extra network service or device data.
+// The plain-text source is embedded: no extra network service or device data.
 //
-//go:embed weatherdata/de-postcodes.tsv.gz
+//go:embed weatherdata/de-postcodes.tsv
 var germanPostalCodes []byte
 
 var weatherNumericPostcode = regexp.MustCompile(`^[0-9]+$`)
@@ -24,12 +23,7 @@ func weatherLookupGermanPostcode(code string) (weatherLocation, bool, error) {
 	if !weatherGermanPostcode.MatchString(code) {
 		return weatherLocation{}, false, nil
 	}
-	reader, err := gzip.NewReader(bytes.NewReader(germanPostalCodes))
-	if err != nil {
-		return weatherLocation{}, false, errors.New("postal lookup unavailable")
-	}
-	defer reader.Close()
-	scanner := bufio.NewScanner(reader)
+	scanner := bufio.NewScanner(bytes.NewReader(germanPostalCodes))
 	for scanner.Scan() {
 		cols := strings.Split(scanner.Text(), "\t")
 		if len(cols) != 5 {
