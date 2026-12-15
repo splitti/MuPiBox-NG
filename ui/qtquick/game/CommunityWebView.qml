@@ -14,6 +14,7 @@ Item {
     readonly property bool german: language.toLowerCase().startsWith("de")
     property string loadError: ""
     property bool loadedSuccessfully: false
+    property double sessionStartedAt: 0
     // Reserve the native chrome only if the host/user enables it. Apps can
     // choose full screen with their own touch-sized Back button.
     property real chromeInset: 74
@@ -22,6 +23,13 @@ Item {
     property string wallpaperURL: ""
     property int wallpaperAdjustment: 0
     signal exitRequested(string reason)
+    function notifyTimer(slot) {
+        if (!loadedSuccessfully || (slot !== 1 && slot !== 2)) return
+        // A scheduled launch may arrive after the host token has expired.
+        // The freshly opened app discovers the due slot through timer.list.
+        if (Date.now() - sessionStartedAt >= 2 * 60 * 60 * 1000) { page.reload(); return }
+        page.runJavaScript("window.dispatchEvent(new CustomEvent('mupi-timer-due',{detail:" + String(slot) + "}))")
+    }
     Keys.onEscapePressed: browser.exitRequested("qt_escape")
     Keys.onBackPressed: browser.exitRequested("qt_back")
 
@@ -82,6 +90,7 @@ Item {
             } else if (info.status === WebEngineView.LoadSucceededStatus) {
                 browser.loadError = ""
                 browser.loadedSuccessfully = !!browser.appID && String(info.url).indexOf(browser.apiBase + "/plugin-apps/touch?id=") === 0
+                browser.sessionStartedAt = Date.now()
                 page.forceActiveFocus()
                 if (browser.appID)
                     console.log("MUPIBOX_PLUGIN_WEB_READY: " + browser.appID)

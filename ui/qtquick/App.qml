@@ -1161,6 +1161,30 @@ Item {
             root.launchTouchPluginFromElsewhere(app)
         }, function() { root.rfidAppClaimPending = false })
     }
+    property bool communityTimerClaimPending: false
+    function claimCommunityTimer() {
+        if (!root.startupAutostartChecked || root.startupAutostartLoading || root.communityTimerClaimPending ||
+                root.rfidAppClaimPending || root.standbyBlack || profileSwitcher.opened || profileSwitcher.busy ||
+                root.criticalBatteryScreenVisible || root.haPairingCode || root.haPairingWaiting) return
+        root.communityTimerClaimPending = true
+        root.requestJson("POST", "/api/plugin-apps/touch/timer-launch", {}, function(data) {
+            root.communityTimerClaimPending = false
+            var app = data && data.app
+            if (!app || !app.id || app.runtime !== "web") return
+            root.wakeDisplay()
+            if (root.pluginActive() && root.activeTouchPlugin.id === app.id) {
+                if (communityWebLoader.item) communityWebLoader.item.notifyTimer(Number(data.slot))
+                return
+            }
+            var apps = root.touchPlugins.slice()
+            var index = apps.findIndex(function(item) { return item.id === app.id })
+            if (index < 0) apps.push(app)
+            else apps[index] = app
+            root.touchPlugins = apps
+            if (root.pluginActive()) root.exitTouchPlugin("timer_app_switch")
+            root.launchTouchPluginFromElsewhere(app)
+        }, function() { root.communityTimerClaimPending = false })
+    }
     property string lastTouchPluginDenial: ""
     function refreshTouchPlugins() {
         if (!root.backendOnline) return
@@ -4785,6 +4809,7 @@ Item {
             root.applyHAPairingDisplay(data && data.ha_pairing ? data.ha_pairing : null)
             if (data && data.rfid_app_pending && !data.ha_pairing) root.claimRFIDApp()
             else root.presentRFIDPlayer(data)
+            if (data && data.community_timer_pending && !data.rfid_app_pending && !data.ha_pairing) root.claimCommunityTimer()
 
             var remote = data && data.message ? data.message : null
             var id = Number(remote && remote.id || 0)

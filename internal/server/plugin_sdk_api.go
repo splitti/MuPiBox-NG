@@ -30,6 +30,7 @@ var pluginSDKCapabilities = []pluginSDKCapability{
 	{Method: "host.context"}, {Method: "host.capabilities"}, {Method: "app.exit"},
 	{Method: "storage.get", Permission: "storage"}, {Method: "storage.set", Permission: "storage"},
 	{Method: "config.get", Permission: "storage"},
+	{Method: "timer.set", Permission: "timers", TouchOnly: true}, {Method: "timer.list", Permission: "timers", TouchOnly: true}, {Method: "timer.cancel", Permission: "timers", TouchOnly: true},
 	{Method: "audio.note", Permission: "audio"}, {Method: "audio.chord", Permission: "audio"},
 	{Method: "audio.clip", Permission: "audio"}, {Method: "audio.sample.prepare", Permission: "audio"},
 	{Method: "audio.sample.play", Permission: "audio"}, {Method: "audio.sample.stop", Permission: "audio"},
