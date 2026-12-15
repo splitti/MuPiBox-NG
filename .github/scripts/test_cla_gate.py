@@ -1,6 +1,6 @@
 import hashlib
 import unittest
-from cla_gate import evaluate, matching_prs
+from cla_gate import evaluate, matching_prs, protected_open_prs, reconcile
 class Tests(unittest.TestCase):
     def setUp(self):
         self.owner=1
@@ -31,4 +31,18 @@ class Tests(unittest.TestCase):
         self.assertEqual(matching_prs(run,[{**pr,"state":"closed"}]),[])
         self.assertEqual(matching_prs(run,[{**pr,"base":{"ref":"feature/demo"}}]),[])
         self.assertEqual(matching_prs({**run,"pull_requests":[]},[pr]),[7])
+    def test_schedule_only_open_protected(self):
+        def pr(n,state,base):return {"number":n,"state":state,"base":{"ref":base}}
+        self.assertEqual(protected_open_prs([pr(1,"open","develop"),pr(2,"closed","main"),
+                         pr(3,"open","feature"),pr(4,"open","main")]),[1,4])
+    def test_reconciliation_continues_after_refusal_and_error(self):
+        seen=[]
+        def verify(number):
+            seen.append(number)
+            if number==1:return False
+            if number==2:raise RuntimeError("synthetic")
+            return True
+        self.assertFalse(reconcile([1,2,3],verify))
+        self.assertEqual(seen,[1,2,3])
+        self.assertTrue(reconcile([3],verify))
 if __name__=="__main__":unittest.main()
