@@ -99,3 +99,13 @@ test('paired browser sends the app bridge call only to the scoped session endpoi
  assert.equal(instance.requests[0].url,'/plugin-apps/share/community.buecherkiste/bridge');
  assert.equal(instance.requests[0].options.headers['X-MuPiBox-Touch-Session'],undefined);
 });
+
+test('paired browser reads only through its own scoped endpoint',async()=>{
+ const instance=runner(false,undefined,true);
+ await instance.send('shared.list',{path:'books'});
+ const read=await instance.send('shared.read',{path:'books/Ole/book.json'});
+ assert.equal(read.data.blob.type,'application/json');
+ assert.equal(instance.requests[1].url,'/plugin-apps/share/community.buecherkiste/shared/books/Ole/book.json');
+ assert.equal(instance.requests[1].options.headers['X-MuPiBox-Shared-Read'],'1');
+ assert.equal(instance.requests[1].options.headers['X-MuPiBox-Touch-Session'],undefined);
+});

@@ -493,6 +493,16 @@
     sv: ['Visa QR-kod', 'Återkalla webbåtkomst', 'Skanna en gång. Koden upphör att gälla efter två minuter.', 'Öppna webbvy', 'Webbåtkomst återkallad.']
   };
 
+  const shareFilesLabels = {
+    de:'Freigegebene App-Medienordner auch im gekoppelten Browser lesbar machen',
+    en:'Allow the paired browser to read approved app media folders',
+    es:'Permitir al navegador vinculado leer las carpetas multimedia autorizadas',
+    fr:'Autoriser le navigateur associé à lire les dossiers multimédias approuvés',
+    it:'Consenti al browser associato di leggere le cartelle multimediali approvate',
+    nl:'De gekoppelde browser toegang geven tot goedgekeurde mediamappen',
+    sv:'Tillåt den parkopplade webbläsaren att läsa godkända mediemappar'
+  };
+
   function appendAppWebShare(panel, actions, app){
     const [showLabel, revokeLabel, hint, linkLabel, revoked] = shareLabels[lang()] || shareLabels.en;
     const id = encodeURIComponent(app.id);
@@ -501,11 +511,22 @@
     const show = element('button',showLabel);
     const revoke = element('button',revokeLabel);
     show.type = revoke.type = 'button';
+    const files = element('input');
+    files.type = 'checkbox';
+    const mayShareFiles = Array.isArray(app.permissions) && app.permissions.includes('shared-assets') &&
+      ((Array.isArray(app.sharedDirectories) && app.sharedDirectories.length>0) ||
+       ['community.buecherkiste','community.fotospass'].includes(app.id));
+    if(mayShareFiles){
+      const label = element('label');
+      label.append(files,document.createTextNode(' '+(shareFilesLabels[lang()] || shareFilesLabels.en)));
+      panel.append(label);
+    }
     show.addEventListener('click',async()=>{
       show.disabled = revoke.disabled = true;
       result.replaceChildren();
       try{
-        const data = await req(route,{method:'POST'});
+        const data = await req(route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({includeSharedAssets:mayShareFiles&&files.checked})});
+        files.checked=false;
         const url = new URL(data.url);
         if(url.origin!==window.location.origin || url.pathname!=='/plugin-apps/share/'+id+'/join' ||
            url.search || !/^#[a-f0-9]{64}$/.test(url.hash) || typeof data.png!=='string')throw new Error(linkLabel);

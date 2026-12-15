@@ -839,15 +839,15 @@ if(cameraLive)cameraLive.onclick=()=>{
  emit("camera.stopped",{});
 };
 async function sharedRequest(payload){
- if(!touch)throw Error("Shared files are available only on the MuPiBox touchscreen");
+ if(!touch&&!shared)throw Error("Shared files are available only on the MuPiBox touchscreen or an authorized paired browser");
  const target=payload&&payload.path;
  if(typeof target!=="string"||target.length<1||target.length>240||
     target.split("/").some(part=>!part||part[0]==="."||part.includes("\\")||part.includes(":")))
   throw Error("invalid shared file path");
- const url="/api/plugin-apps/touch/"+encodeURIComponent(id)+"/shared/"+
+ const url=(shared?shareRoute:"/api/plugin-apps/touch/"+encodeURIComponent(id))+"/shared/"+
    target.split("/").map(encodeURIComponent).join("/");
  const response=await fetch(url,{method:"GET",cache:"no-store",
-   headers:{"X-MuPiBox-Touch-Session":token}});
+   headers:shared?{"X-MuPiBox-Shared-Read":"1"}:{"X-MuPiBox-Touch-Session":token}});
  if(!response.ok)throw Error("shared file HTTP "+response.status);
  return {blob:await response.blob()};
 }

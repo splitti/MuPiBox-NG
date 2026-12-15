@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -109,6 +111,86 @@ func TestPluginWebShareAuthorization(t *testing.T) {
 	if !strings.Contains(stored.Body.String(), "\"value\":4") {
 		t.Fatal("app storage did not survive the round trip")
 	}
+	call("POST", adminRoute, `{"includeSharedAssets":true}`, origin, admin, 403)
+	books, err := manager.Install(photoFixturePackage(t, "community.buecherkiste", []string{"shared-assets"}), []string{"shared-assets"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	t.Setenv("MUPIBOX_PLUGIN_SHARED_ROOT", root)
+	dir := filepath.Join(root, books.ID, "books")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "book.json"), []byte(`{"title":"Synthetic"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, books.ID, "private.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bookAdmin := "/api/admin/plugin-apps/" + books.ID + "/web-share"
+	bookView := pluginSharePath(books.ID)
+	pairBook := func(opt string) *http.Cookie {
+		t.Helper()
+		resp := call("POST", bookAdmin, opt, origin, admin, 200)
+		var q struct{ URL string }
+		if err := json.Unmarshal(resp.Body.Bytes(), &q); err != nil {
+			t.Fatal(err)
+		}
+		u, err := url.Parse(q.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return call("POST", bookView+"/join", `{"code":"`+u.Fragment+`"}`, origin, nil, 204).Result().Cookies()[0]
+	}
+	defaultPair := pairBook("")
+	call("POST", bookView+"/bridge", `{"method":"shared.list"}`, origin, defaultPair, 403)
+	bookPair := pairBook(`{"includeSharedAssets":true}`)
+	listed := call("POST", bookView+"/bridge", `{"method":"shared.list","payload":{"path":"books"}}`, origin, bookPair, 200)
+	if !strings.Contains(listed.Body.String(), "book.json") {
+		t.Fatal("missing approved asset")
+	}
+	caps := call("POST", bookView+"/bridge", `{"method":"host.capabilities"}`, origin, bookPair, 200)
+	var result struct {
+		Methods []struct {
+			Method    string
+			Available bool
+		}
+	}
+	if err := json.Unmarshal(caps.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range result.Methods {
+		if (m.Method == "shared.list" || m.Method == "shared.read") && !m.Available {
+			t.Fatal("missing scoped file capability")
+		}
+		if m.Method == "camera.capture" && m.Available {
+			t.Fatal("unrelated capability enabled")
+		}
+	}
+	read := func(path string, cookie *http.Cookie, header bool, want int) {
+		t.Helper()
+		req := httptest.NewRequest("GET", origin+bookView+"/shared/"+path, nil)
+		req.AddCookie(cookie)
+		if header {
+			req.Header.Set("X-MuPiBox-Shared-Read", "1")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("shared read: got %d want %d: %s", w.Code, want, w.Body.String())
+		}
+		if want == 200 && (w.Header().Get("Content-Disposition") != "attachment" || !strings.Contains(w.Body.String(), "Synthetic")) {
+			t.Fatal("unsafe or unexpected shared response")
+		}
+	}
+	read("books/book.json", bookPair, true, 200)
+	read("books/book.json", bookPair, false, 403)
+	read("books/book.json", defaultPair, true, 403)
+	read("private.json", bookPair, true, 404)
+	read("books/book.json", paired, true, 403)
+	call("DELETE", bookAdmin, "", origin, admin, 204)
+	read("books/book.json", bookPair, true, 403)
 	call("DELETE", adminRoute, "", origin, paired, 401)
 	call("DELETE", adminRoute, "", origin, admin, 204)
 	call("POST", pairBridge, "{\"method\":\"host.context\"}", origin, paired, 403)
@@ -119,7 +201,7 @@ func TestPluginWebShareGrantExpiryAndScope(t *testing.T) {
 	now := time.Now()
 	invite := strings.Repeat("a", 64)
 	session := strings.Repeat("b", 64)
-	if !shares.addInvite("community.first", invite, now) {
+	if !shares.addInvite("community.first", invite, now, "") {
 		t.Fatal("failed to issue invite")
 	}
 	if shares.redeem("community.second", invite, session, now) ||
@@ -138,5 +220,26 @@ func TestPluginWebShareGrantExpiryAndScope(t *testing.T) {
 	shares.closeSession("community.first", session)
 	if shares.sessionValid("community.first", session, now) {
 		t.Fatal("closed session was accepted")
+	}
+}
+
+func TestPluginWebShareAssetsScope(t *testing.T) {
+	shares := &pluginWebShares{grants: make(map[[32]byte]pluginShareGrant)}
+	now := time.Now()
+	invite, session := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	scope := `["books"]`
+	if !shares.addInvite("community.first", invite, now, scope) || !shares.redeem("community.first", invite, session, now) {
+		t.Fatal("pairing failed")
+	}
+	if len(shares.assetsAllowed("community.first", session, scope, now)) != 1 {
+		t.Fatal("approved directory denied")
+	}
+	for _, bad := range []string{"", `["books","private"]`, `["private"]`} {
+		if len(shares.assetsAllowed("community.first", session, bad, now)) != 0 {
+			t.Fatal("changed directory scope accepted")
+		}
+	}
+	if len(shares.assetsAllowed("community.first", session, scope, now.Add(pluginShareSessionTTL))) != 0 {
+		t.Fatal("expired scope accepted")
 	}
 }

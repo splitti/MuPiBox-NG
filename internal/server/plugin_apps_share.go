@@ -4,11 +4,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"html/template"
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -25,9 +27,10 @@ const (
 )
 
 type pluginShareGrant struct {
-	appID   string
-	expires time.Time
-	invite  bool
+	appID       string
+	expires     time.Time
+	invite      bool
+	assetsScope string
 }
 
 type pluginWebShares struct {
@@ -47,7 +50,7 @@ func shareTokenKey(token string) [sha256.Size]byte {
 	return sha256.Sum256([]byte(token))
 }
 
-func (s *pluginWebShares) addInvite(id, token string, now time.Time) bool {
+func (s *pluginWebShares) addInvite(id, token string, now time.Time, scope string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for key, grant := range s.grants {
@@ -58,7 +61,7 @@ func (s *pluginWebShares) addInvite(id, token string, now time.Time) bool {
 	if len(s.grants) >= pluginShareLimit {
 		return false
 	}
-	s.grants[shareTokenKey(token)] = pluginShareGrant{id, now.Add(pluginShareInviteTTL), true}
+	s.grants[shareTokenKey(token)] = pluginShareGrant{appID: id, expires: now.Add(pluginShareInviteTTL), invite: true, assetsScope: scope}
 	return true
 }
 
@@ -74,7 +77,7 @@ func (s *pluginWebShares) redeem(id, invite, session string, now time.Time) bool
 		return false
 	}
 	delete(s.grants, key)
-	s.grants[shareTokenKey(session)] = pluginShareGrant{id, now.Add(pluginShareSessionTTL), false}
+	s.grants[shareTokenKey(session)] = pluginShareGrant{appID: id, expires: now.Add(pluginShareSessionTTL), assetsScope: grant.assetsScope}
 	return true
 }
 
@@ -86,6 +89,39 @@ func (s *pluginWebShares) sessionValid(id, token string, now time.Time) bool {
 	defer s.mu.Unlock()
 	grant := s.grants[shareTokenKey(token)]
 	return grant.appID == id && !grant.invite && now.Before(grant.expires)
+}
+
+// Bind web access to the exact currently approved directory set. A changed
+// manifest or revoked permission requires a fresh, explicit pairing.
+func pluginShareAssetsScope(manager *pluginapps.Manager, id string) string {
+	directories, ok := pluginSharedPolicy(manager, id)
+	if !ok || len(directories) == 0 {
+		return ""
+	}
+	dirs := append([]string(nil), directories...)
+	sort.Strings(dirs)
+	encoded, err := json.Marshal(dirs)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
+}
+
+func (s *pluginWebShares) assetsAllowed(id, token, scope string, now time.Time) []string {
+	if len(token) != 64 || scope == "" {
+		return nil
+	}
+	s.mu.Lock()
+	grant := s.grants[shareTokenKey(token)]
+	s.mu.Unlock()
+	if grant.appID != id || grant.invite || !now.Before(grant.expires) || grant.assetsScope != scope {
+		return nil
+	}
+	var directories []string
+	if json.Unmarshal([]byte(grant.assetsScope), &directories) != nil {
+		return nil
+	}
+	return directories
 }
 
 func (s *pluginWebShares) revokeApp(id string) {
@@ -204,6 +240,24 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 			return
 		}
 		origin, _ := pluginShareOrigin(r)
+		var input struct {
+			IncludeSharedAssets bool `json:"includeSharedAssets"`
+		}
+		if r.ContentLength != 0 {
+			r.Body = http.MaxBytesReader(w, r.Body, 256)
+			if err := decode(w, r, &input); err != nil {
+				problem(w, 400, errors.New("invalid web share options"))
+				return
+			}
+		}
+		scope := ""
+		if input.IncludeSharedAssets {
+			scope = pluginShareAssetsScope(manager, id)
+			if scope == "" {
+				problem(w, 403, errors.New("no approved shared directories"))
+				return
+			}
+		}
 		token, err := newPluginShareToken()
 		if err != nil {
 			problem(w, 500, errors.New("could not create access code"))
@@ -215,7 +269,7 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 			problem(w, 400, errors.New("could not encode app URL"))
 			return
 		}
-		if !shares.addInvite(id, token, time.Now()) {
+		if !shares.addInvite(id, token, time.Now(), scope) {
 			problem(w, 429, errors.New("too many active community app shares"))
 			return
 		}
@@ -284,8 +338,33 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 		}
 		id := r.PathValue("id")
 		if _, ok := allowedApp(w, id); ok {
-			a.handlePluginAppBridgeForView(w, r, manager, id, true)
+			cookie, _ := r.Cookie(pluginShareCookie)
+			var assets []string
+			if cookie != nil {
+				assets = shares.assetsAllowed(id, cookie.Value, pluginShareAssetsScope(manager, id), time.Now())
+			}
+			a.handlePluginAppBridgeForView(w, r, manager, id, true, assets)
 		}
+	})
+	mux.HandleFunc("GET /plugin-apps/share/{id}/shared/{asset...}", func(w http.ResponseWriter, r *http.Request) {
+		pluginShareHeaders(w)
+		if !validSession(w, r) {
+			return
+		}
+		id := r.PathValue("id")
+		if _, ok := allowedApp(w, id); !ok {
+			return
+		}
+		cookie, _ := r.Cookie(pluginShareCookie)
+		var assets []string
+		if cookie != nil {
+			assets = shares.assetsAllowed(id, cookie.Value, pluginShareAssetsScope(manager, id), time.Now())
+		}
+		if r.Header.Get("X-MuPiBox-Shared-Read") != "1" || len(assets) == 0 {
+			problem(w, 403, errors.New("shared files not authorized for this session"))
+			return
+		}
+		a.servePluginSharedRead(w, id, r.PathValue("asset"), assets)
 	})
 	mux.HandleFunc("POST /plugin-apps/share/{id}/close", func(w http.ResponseWriter, r *http.Request) {
 		pluginShareHeaders(w)
