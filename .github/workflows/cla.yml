@@ -8,6 +8,9 @@ on:
     types: [completed]
   issue_comment:
     types: [created, edited, deleted]
+  schedule:
+    # Repair missing event runs and recheck changed/revoked acceptances.
+    - cron: "17,47 * * * *"
   workflow_dispatch:
     inputs:
       pr:
@@ -20,7 +23,7 @@ permissions:
   issues: read
   statuses: write
 concurrency:
-  group: cla-${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr || github.event.workflow_run.id || github.run_id }}
+  group: cla-${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr || github.event.workflow_run.id || (github.event_name == 'schedule' && 'periodic') || github.run_id }}
   cancel-in-progress: false
 jobs:
   verify:
