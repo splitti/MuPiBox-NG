@@ -229,10 +229,10 @@ func (s *touchTokenStore) revokeLocked(token string) {
 // Reuse this tightly scoped bridge both for the Admin browser preview and
 // native Qt. Neither caller trusts app-supplied identity or capabilities.
 func (a *API) handlePluginAppBridge(w http.ResponseWriter, r *http.Request, manager *pluginapps.Manager, id string) {
-	a.handlePluginAppBridgeForView(w, r, manager, id, false)
+	a.handlePluginAppBridgeForView(w, r, manager, id, false, nil)
 }
 
-func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Request, manager *pluginapps.Manager, id string, shared bool) {
+func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Request, manager *pluginapps.Manager, id string, shared bool, sharedAssets []string) {
 	if !a.communityAppsEnabled() {
 		problem(w, http.StatusForbidden, errors.New("community apps disabled"))
 		return
@@ -269,6 +269,18 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 	if shared {
 		switch input.Method {
 		case "host.context", "host.capabilities", "config.get", "storage.get", "storage.set":
+		case "shared.list":
+			if len(sharedAssets) == 0 {
+				problem(w, 403, errors.New("shared files not authorized for this session"))
+				return
+			}
+			raw, err := json.Marshal(input)
+			if err != nil {
+				problem(w, 400, err)
+				return
+			}
+			a.servePluginSharedList(w, id, raw, sharedAssets)
+			return
 		default:
 			problem(w, 403, errors.New("method not available in a shared app session"))
 			return
@@ -303,6 +315,15 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 			}
 			caps := pluginSDKCapabilityList(permissions, false)
 			caps["libraryTrackReferences"] = false
+			if len(sharedAssets) > 0 && allowed("shared-assets") {
+				if methods, ok := caps["methods"].([]map[string]any); ok {
+					for _, method := range methods {
+						if method["method"] == "shared.list" || method["method"] == "shared.read" {
+							method["granted"], method["available"], method["touchOnly"] = true, true, false
+						}
+					}
+				}
+			}
 			jsonResponse(w, 200, caps)
 			return
 		}

@@ -93,8 +93,13 @@ the two-minute, single-use code and verify the app opens in a browser with no
 Admin session. Test app storage, expiry and revocation. The app session lasts
 up to two hours. Revoke web access from the catalog to end sessions immediately.
 
-The browser runner reuses the app sandbox and only exposes app-local
-configuration and storage with the existing grant. Access to the box media,
+The browser runner reuses the app sandbox and exposes app-local
+configuration and storage with the existing grant. An administrator may
+additionally opt in to read-only access to the app's approved shared-assets
+directories when generating each QR code. The consent is scoped to the paired
+session and exact directory declaration; permission revocation or changes
+require a fresh pairing. No writes or other app directories are exposed.
+The authenticated preview remains unchanged. Access to the general box media,
 camera, Home Assistant and touchscreen-only resources requires its respective
 existing runner. The browser never receives an Admin or touch session. Pair
 over a trusted network, using the box's HTTPS address where configured.

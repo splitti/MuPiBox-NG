@@ -84,7 +84,9 @@ func pluginSharedPolicy(manager *pluginapps.Manager, id string) ([]string, bool)
 	}
 	permitted := false
 	effective, err := manager.EffectivePermissions(id)
-	if err != nil { return nil, false }
+	if err != nil {
+		return nil, false
+	}
 	for _, permission := range effective {
 		if permission == "shared-assets" {
 			permitted = true
@@ -342,6 +344,10 @@ func (a *API) handlePluginSharedList(w http.ResponseWriter, r *http.Request, man
 		problem(w, 403, errors.New("shared-assets requires approved app-specific directories"))
 		return
 	}
+	a.servePluginSharedList(w, id, raw, allowed)
+}
+
+func (a *API) servePluginSharedList(w http.ResponseWriter, id string, raw []byte, allowed []string) {
 	var input struct {
 		Method  string `json:"method"`
 		Payload struct {
@@ -366,6 +372,10 @@ func (a *API) handlePluginSharedRead(w http.ResponseWriter, manager *pluginapps.
 		problem(w, 403, errors.New("shared-assets requires approved app-specific directories"))
 		return
 	}
+	a.servePluginSharedRead(w, id, asset, allowed)
+}
+
+func (a *API) servePluginSharedRead(w http.ResponseWriter, id, asset string, allowed []string) {
 	data, media, err := pluginSharedRead(id, asset, allowed)
 	if err != nil {
 		problem(w, 404, errors.New("shared asset unavailable"))
