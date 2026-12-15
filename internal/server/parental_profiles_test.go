@@ -187,3 +187,51 @@ func TestProfileCreateRenameAreNotUpserts(t *testing.T) {
 		t.Fatal("active profile deleted")
 	}
 }
+
+func TestAudibleProgressChoiceRequiresInactiveProfileAndAdmin(t *testing.T) {
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &API{Store: db}
+	change := func(in parentProfileInput) {
+		t.Helper()
+		if _, err := a.selectProfileRequest(context.Background(), in, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change(parentProfileInput{Action: "create", ID: "one", Name: "One"})
+	change(parentProfileInput{Action: "create", ID: "two", Name: "Two"})
+	change(parentProfileInput{Action: "select", ID: "one"})
+	if a.activeProgressPolicy().AudibleCloudSync() {
+		t.Fatal("named profile must be isolated by default")
+	}
+	enabled := true
+	if _, err := a.selectProfileRequest(context.Background(), parentProfileInput{Action: "audible_progress", ID: "one", AudibleSharedProgress: &enabled}, nil); err == nil {
+		t.Fatal("active profile mode changed")
+	}
+	req := httptest.NewRequest("POST", "/api/admin/parental/profiles", strings.NewReader(`{"action":"audible_progress","id":"two","audible_shared_progress":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	a.handleProfileChange(w, req, false)
+	if w.Code != 403 {
+		t.Fatalf("remote profile control changed provider policy: %d", w.Code)
+	}
+	change(parentProfileInput{Action: "audible_progress", ID: "two", AudibleSharedProgress: &enabled})
+	change(parentProfileInput{Action: "select", ID: "two"})
+	if !a.activeProgressPolicy().AudibleCloudSync() || a.activeProgressPolicy().Account("audible", "") != "" {
+		t.Fatal("explicit account scope not installed")
+	}
+	fresh := &API{Store: db}
+	if !fresh.activeProgressPolicy().AudibleCloudSync() {
+		t.Fatal("choice not persisted")
+	}
+	change(parentProfileInput{Action: "select", ID: "one"})
+	enabled = false
+	change(parentProfileInput{Action: "audible_progress", ID: "two", AudibleSharedProgress: &enabled})
+	change(parentProfileInput{Action: "select", ID: "two"})
+	if a.activeProgressPolicy().AudibleCloudSync() {
+		t.Fatal("local scope not restored")
+	}
+}

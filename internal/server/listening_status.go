@@ -379,14 +379,15 @@ func (a *API) registerListeningStatusRoutes(mux *http.ServeMux) {
 		}
 		a.profileSwitchMu.Lock()
 		defer a.profileSwitchMu.Unlock()
-		profile := a.activeProgressProfile()
+		policy := a.activeProgressPolicy()
+		profile := policy.Profile
 		a.listeningStatusMu.Lock()
 		defer a.listeningStatusMu.Unlock()
 		if len(request.Items) > 200 {
 			problem(w, http.StatusBadRequest, errors.New("maximum 200 items"))
 			return
 		}
-		history, err := a.Store.ListListeningHistoryForProfile(profile)
+		history, err := a.Store.ListListeningHistoryWithPolicy(profile, policy.AudibleShared)
 		if err != nil {
 			problem(w, 500, err)
 			return

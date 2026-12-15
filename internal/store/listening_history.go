@@ -75,7 +75,11 @@ func (s *Store) ListListeningHistory() ([]ListeningRecord, error) {
 	return s.ListListeningHistoryForProfile("")
 }
 func (s *Store) ListListeningHistoryForProfile(profile string) ([]ListeningRecord, error) {
-	filter, args := profileAccountFilter("account_id", profile)
+	return s.ListListeningHistoryWithPolicy(profile, false)
+}
+
+func (s *Store) ListListeningHistoryWithPolicy(profile string, audibleShared bool) ([]ListeningRecord, error) {
+	filter, args := profileAccountFilter("account_id", profile, audibleShared)
 	rows, err := s.db.Query(`SELECT provider,account_id,media_id,context_id,position_ms,duration_ms,completed,play_count
         FROM listening_history WHERE `+filter, args...)
 	if err != nil {

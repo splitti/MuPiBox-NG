@@ -178,3 +178,16 @@ gh api --method POST repos/splitti/MuPiBox-NG/dependency-graph/snapshots \
 
 Check the resulting dependency graph and alert state. This manual maintainer
 operation deliberately does not grant write credentials to pull request CI.
+
+## Audible progress ownership
+
+Named profiles default to private, locally managed Audible positions. A
+protected administrator can opt an inactive profile into the connected
+Audible account's existing shared positions. No private checkpoints are
+copied, merged or uploaded during the change. Returning to private mode
+restores that profile's previous local positions. Changing modes requires
+switching away from the profile first so playback has one owner. Favorites,
+manual listening-status marks, parental rules and per-profile history resets
+remain private; the shared playback position follows the existing Audible
+account conflict resolution. Real provider tests must verify switching,
+resume, and synchronization without leaking private positions.

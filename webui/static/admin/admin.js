@@ -1994,6 +1994,10 @@ function renderParentProfileFields(){
  renderParentLibraryRows(selected);
  renderParentSpotifyChoices(selected);
  renderParentQuietWindows(selected);
+ $('parent-profile-audible').hidden=!selected;
+ $('parent-profile-audible-mode').value=selected?.audible_shared_progress?'shared':'local';
+ $('parent-profile-audible-mode').disabled=!selected||selected.id===parentProfileData?.active;
+ $('parent-profile-audible-save').disabled=!selected||selected.id===parentProfileData?.active;
  $('parent-profile-appearance').hidden=!selected;
  const themeSelect=$('parent-profile-theme'),inherit=document.createElement('option');
  inherit.value='';inherit.textContent=t('parent_profiles_box','Box-wide mode');
@@ -2009,6 +2013,12 @@ function renderParentProfileFields(){
  $('parent-touch-pin').disabled=!selected;$('parent-touch-pin-save').disabled=!selected;$('parent-touch-pin-clear').disabled=!selected;
  $('parent-profile-photo-mode').value=photos.independent?'independent':photos.shared?'shared':'off';$('parent-profile-photo-limit').value=photos.limits?.[day]??0;
 }
+$('parent-profile-audible-save').onclick=()=>{
+ const id=$('parent-profile-select').value,shared=$('parent-profile-audible-mode').value==='shared';
+ if(!id||id===parentProfileData?.active)return;
+ if(shared&&!window.confirm(t('profile_audible_progress_confirm','Allow this profile to read and update the shared Audible account position?')))return;
+ void loadParentProfiles({action:'audible_progress',id,audible_shared_progress:shared})
+};
 $('parent-profile-appearance-save').onclick=()=>{
  const id=$('parent-profile-select').value,brightness=Number($('parent-profile-brightness').value);
  const raw=$('parent-profile-volume').value,volume_percent=raw===''?null:Number(raw);

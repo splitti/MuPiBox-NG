@@ -132,3 +132,80 @@ func TestProfileListeningHistoryResetOnlySelectedProfile(t *testing.T) {
 		}
 	}
 }
+
+func TestExplicitSharedAudibleProgressPreservesPrivatePositions(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	private := ProfileProgressRepository{Store: s, Profile: "child"}
+	shared := ProfileProgressRepository{Store: s, Profile: "child", AudibleShared: true}
+	box := ProfileProgressRepository{Store: s}
+	other := ProfileProgressRepository{Store: s, Profile: "other"}
+	if err = s.SetAudibleCloudPosition("book", 20000); err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range []ProfileProgressRepository{box, private, other} {
+		if err = r.PutProgress("audible", "", "book", int64(20000+i*25000), 120000, "book", 0, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = private.PutProgress("local", "", "track", 30000, 120000, "folder", 0, false); err != nil {
+		t.Fatal(err)
+	}
+	if private.AudibleCloudSync() || !shared.AudibleCloudSync() || shared.Account("local", "") != private.Account("local", "") {
+		t.Fatal("incorrect provider policy")
+	}
+	pos, _, _, found, err := shared.GetProgress("audible", "", "book")
+	if err != nil || !found || pos != 20000 {
+		t.Fatalf("shared did not select account checkpoint: %d %v", pos, err)
+	}
+	if err = shared.PutProgress("audible", "", "book", 60000, 120000, "book", 0, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []struct {
+		repo ProfileProgressRepository
+		want int64
+	}{{private, 45000}, {other, 70000}, {box, 60000}} {
+		pos, _, _, found, err = item.repo.GetProgress("audible", "", "book")
+		if err != nil || !found || pos != item.want {
+			t.Fatalf("profile %s checkpoint changed: %d %v", item.repo.Profile, pos, err)
+		}
+	}
+	for _, sharedMode := range []bool{false, true} {
+		want := int64(45000)
+		if sharedMode {
+			want = 60000
+		}
+		rows, err := s.ListRecentProgressWithPolicy("child", sharedMode, 10)
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("resume rows: %+v %v", rows, err)
+		}
+		for _, row := range rows {
+			if row.Provider == "audible" && row.PositionMS != want {
+				t.Fatalf("wrong audible resume: %+v", row)
+			}
+		}
+		history, err := s.ListListeningHistoryWithPolicy("child", sharedMode)
+		if err != nil || len(history) != 2 {
+			t.Fatalf("history rows: %+v %v", history, err)
+		}
+		for _, row := range history {
+			if row.Provider == "audible" && row.PositionMS != want {
+				t.Fatalf("wrong audible history: %+v", row)
+			}
+		}
+	}
+	pending, err := s.PendingAudiblePositions(10)
+	if err != nil || len(pending) != 1 || pending[0].LocalMS != 60000 {
+		t.Fatalf("private positions leaked or shared position missing: %+v %v", pending, err)
+	}
+	if _, err = s.ResetListeningHistoryForProfile("child", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	pos, _, _, found, err = box.GetProgress("audible", "", "book")
+	if err != nil || !found || pos != 60000 {
+		t.Fatal("private reset changed account position")
+	}
+}

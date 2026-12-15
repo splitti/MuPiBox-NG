@@ -549,7 +549,8 @@ func (a *API) rfidResumeTarget(target PlaybackTarget) (*ResumeTarget, error) {
 	if a.Store == nil {
 		return nil, nil
 	}
-	entries, err := a.Store.ListRecentProgressForProfile(a.activeProgressProfile(), 500)
+	policy := a.activeProgressPolicy()
+	entries, err := a.Store.ListRecentProgressWithPolicy(policy.Profile, policy.AudibleShared, 500)
 	if err != nil {
 		return nil, err
 	}
@@ -794,7 +795,7 @@ func (a *API) resolveRFIDBindingLabel(b store.RFIDBinding) (label string, resolv
 			}
 		}
 		if a.Store != nil {
-			if progress, found, err := a.Store.LoadProgress("audible", store.ProfileProgressAccount(a.activeProgressProfile(), "audible", ""), b.TargetID); err == nil && found && strings.TrimSpace(progress.Title) != "" {
+			if progress, found, err := a.Store.LoadProgress("audible", a.activeProgressPolicy().Account("audible", ""), b.TargetID); err == nil && found && strings.TrimSpace(progress.Title) != "" {
 				return "Audible · " + strings.TrimSpace(progress.Title), true
 			}
 		}

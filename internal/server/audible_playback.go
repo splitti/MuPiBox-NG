@@ -246,8 +246,8 @@ func (a *API) playAudibleWithRestart(ctx context.Context, asin string, restart b
 		return errors.New("player unavailable")
 	}
 	asin = strings.TrimSpace(asin)
-	profile := a.activeProgressProfile()
-	localOnly := profile != ""
+	policy := a.activeProgressPolicy()
+	localOnly := !policy.AudibleCloudSync()
 	if err := a.checkTileKeys(a.mediaTileKeys("audible", asin, asin), time.Now()); err != nil {
 		return err
 	}
@@ -266,7 +266,7 @@ func (a *API) playAudibleWithRestart(ctx context.Context, asin string, restart b
 	}
 	if a.Store != nil {
 		var loadErr error
-		if local, localFound, loadErr = a.Store.LoadProgress("audible", store.ProfileProgressAccount(profile, "audible", ""), asin); loadErr != nil {
+		if local, localFound, loadErr = a.Store.LoadProgress("audible", policy.Account("audible", ""), asin); loadErr != nil {
 			return loadErr
 		}
 		if !localOnly {
@@ -334,7 +334,7 @@ func (a *API) playAudibleWithRestart(ctx context.Context, asin string, restart b
 	// Do not apply a position selected for another profile after a slow license or stream lookup.
 	a.profileSwitchMu.Lock()
 	defer a.profileSwitchMu.Unlock()
-	if profile != a.activeProgressProfile() {
+	if policy != a.activeProgressPolicy() {
 		return errors.New("profile changed; select the book again")
 	}
 	if err := a.pauseSpotifyIfPlaying("audible"); err != nil {
@@ -521,7 +521,7 @@ func (a *API) StartAudiblePositionPush(ctx context.Context) {
 // 30 s throttle (shutdown). It never blocks playback: it only reads the
 // player status and runs while no library sync compares positions.
 func (a *API) pushPendingAudiblePositions(ctx context.Context, backoff *audiblePushBackoff, final bool) {
-	if a.Store == nil || !a.audibleProviderEnabled() || a.activeProgressProfile() != "" {
+	if a.Store == nil || !a.audibleProviderEnabled() || !a.activeProgressPolicy().AudibleCloudSync() {
 		return
 	}
 	pending, err := a.Store.PendingAudiblePositions(4 * audiblePushBatch)
