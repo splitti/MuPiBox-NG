@@ -203,6 +203,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		}
 	}
 	a.registerPluginAppsTouchRoutes(mux, manager)
+	webShares := a.registerPluginAppsShareRoutes(mux, manager)
 	a.registerPluginAutostartRoutes(mux, manager)
 	a.registerPluginAdminSettingsRoutes(mux, manager)
 	a.registerPluginAdminPageRoutes(mux, manager)
@@ -520,6 +521,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		}
 		if !*input.Enabled {
 			pluginTouchTokens.revokeApp(r.PathValue("id"))
+			webShares.revokeApp(r.PathValue("id"))
 		}
 		app, err := manager.Lookup(r.PathValue("id"))
 		if err != nil {
@@ -547,6 +549,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			problem(w, 404, err)
 			return
 		}
+		webShares.revokeApp(r.PathValue("id"))
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /api/admin/plugin-apps/{id}/bridge", func(w http.ResponseWriter, r *http.Request) {
@@ -718,7 +721,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 	})
 }
 
-const pluginAppRunnerPage = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>MuPiBox Community App</title><style>html,body{margin:0;height:100%;background:#101e36;color:white;font-family:system-ui}body{display:flex;flex-direction:column}header{display:flex;justify-content:space-between;align-items:center;padding:7px 14px;font-size:14px}button{background:#4d8cff;color:#fff;border:0;padding:7px 16px;border-radius:8px}iframe{flex:1;border:0;width:100%;min-height:0}#status{font-size:12px;color:#cdd6e0;margin-left:12px}</style></head><body data-app-id="{{.AppID}}" data-entry="{{.Entry}}" data-controller="{{.Controller}}"><header><span>MuPiBox · Community App <span id="status"></span></span><button id="close" type="button">Schließen</button></header><iframe id="game" title="Community App" sandbox="allow-scripts"></iframe><script src="/plugin-apps/runner.js"></script></body></html>`
+const pluginAppRunnerPage = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>MuPiBox Community App</title><style>html,body{margin:0;height:100%;background:#101e36;color:white;font-family:system-ui}body{display:flex;flex-direction:column}header{display:flex;justify-content:space-between;align-items:center;padding:7px 14px;font-size:14px}button{background:#4d8cff;color:#fff;border:0;padding:7px 16px;border-radius:8px}iframe{flex:1;border:0;width:100%;min-height:0}#status{font-size:12px;color:#cdd6e0;margin-left:12px}</style></head><body data-app-id="{{.AppID}}" data-entry="{{.Entry}}" data-controller="{{.Controller}}"{{if .Shared}} data-shared="true" data-share-message="{{.SessionRestart}}"{{end}}><header><span>MuPiBox · Community App <span id="status"></span></span><button id="close" type="button">Schließen</button></header><iframe id="game" title="Community App" sandbox="allow-scripts"></iframe><script src="{{if .Shared}}/plugin-apps/share-assets/runner.js{{else}}/plugin-apps/runner.js{{end}}"></script></body></html>`
 
 // The iframe does NOT get allow-same-origin. The parent retains the Admin
 // cookie; the app never sees it. Only message.source is trusted, not app input.
@@ -728,6 +731,8 @@ const id=document.body.dataset.appId;
 const frame=document.querySelector("#game");
 const status=document.querySelector("#status");
 const touch=document.body.dataset.touch==="true";
+const shared=document.body.dataset.shared==="true";
+const shareRoute="/plugin-apps/share/"+encodeURIComponent(id);
 const token=touch?document.body.dataset.token:"";
 const restart=touch?document.querySelector("#session-restart"):null;
 if(restart)restart.onclick=()=>location.reload();
@@ -763,6 +768,12 @@ if(touch&&document.body.dataset.background==="system"){
 
 document.querySelector("#close").onclick=()=>{
  if(touch){location.href="/plugin-apps/touch-exit";return}
+ if(shared){
+  frame.remove();
+  void fetch(shareRoute+"/close",{method:"POST",keepalive:true})
+   .catch(()=>{}).finally(()=>location.replace("about:blank"));
+  return;
+ }
  window.close();if(!window.closed)location.href="/admin/"
 };
 let ready=false;
@@ -904,7 +915,7 @@ if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.cap
    frame.contentWindow.postMessage({kind:"mupi.reply",seq,data:result},"*");
    return;
   }
-  const route=touch?"/api/plugin-apps/touch/"+encodeURIComponent(id)+"/bridge":"/api/admin/plugin-apps/"+encodeURIComponent(id)+"/bridge";
+  const route=shared?shareRoute+"/bridge":touch?"/api/plugin-apps/touch/"+encodeURIComponent(id)+"/bridge":"/api/admin/plugin-apps/"+encodeURIComponent(id)+"/bridge";
   const headers={"Content-Type":"application/json"};
   if(touch)headers["X-MuPiBox-Touch-Session"]=token;
   const response=await fetch(route,{
@@ -913,6 +924,10 @@ if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.cap
   });
   const data=await response.json();
   if(!response.ok){
+   if(shared&&response.status===403&&data.error==="community app session expired or revoked"){
+    status.textContent=document.body.dataset.shareMessage;
+    status.setAttribute("role","status");
+   }
    if(restart&&restart.hidden&&response.status===403&&data.error==="invalid or expired touch session"){
     restart.hidden=false;
     restart.focus();
@@ -929,11 +944,11 @@ frame.addEventListener("load",()=>{ready=true;status.textContent="";emit("lifecy
 window.addEventListener("pagehide",()=>{
  emit("lifecycle.pause",{});
  // A remote Admin preview also owns audio; it must stop on navigation.
- if(!touch)void fetch("/api/admin/plugin-apps/"+encodeURIComponent(id)+"/bridge",{
+ if(!touch&&!shared)void fetch("/api/admin/plugin-apps/"+encodeURIComponent(id)+"/bridge",{
    method:"POST",headers:{"Content-Type":"application/json"},keepalive:true,
    body:JSON.stringify({method:"tts.stop",payload:{}})
  }).catch(()=>{});
- if(!touch)void fetch("/api/admin/plugin-apps/"+encodeURIComponent(id)+"/bridge",{
+ if(!touch&&!shared)void fetch("/api/admin/plugin-apps/"+encodeURIComponent(id)+"/bridge",{
    method:"POST",headers:{"Content-Type":"application/json"},keepalive:true,
    body:JSON.stringify({method:"audio.sample.stop",payload:{}})
  }).catch(()=>{});
@@ -1041,7 +1056,8 @@ window.addEventListener("message",(e)=>{
 // documents themselves remain confined to the existing opaque-origin iframe.
 type pluginHostPageData struct {
 	AppID, AppName, Entry, Controller, Background, CameraAuto, TouchToken, AssetLease string
-	SessionRestart string
+	SessionRestart                                                                    string
+	Shared                                                                            bool
 }
 
 var (

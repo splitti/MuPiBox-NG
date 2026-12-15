@@ -85,6 +85,20 @@ for compatibility. See [SECURITY.md](SECURITY.md). Do not use the installation
 scripts on a production device for development testing.
 
 
+## Community app browser pairing
+
+In the Admin Community Apps catalog, show a QR code for an installed and
+enabled web app. On a second device that can reach the same box address, scan
+the two-minute, single-use code and verify the app opens in a browser with no
+Admin session. Test app storage, expiry and revocation. The app session lasts
+up to two hours. Revoke web access from the catalog to end sessions immediately.
+
+The browser runner reuses the app sandbox and only exposes app-local
+configuration and storage with the existing grant. Access to the box media,
+camera, Home Assistant and touchscreen-only resources requires its respective
+existing runner. The browser never receives an Admin or touch session. Pair
+over a trusted network, using the box's HTTPS address where configured.
+
 ## Development and release separation
 
 The main and develop branches contain the reviewed product source.
