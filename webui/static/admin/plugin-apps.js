@@ -483,6 +483,59 @@
     return true;
   }
 
+  const shareLabels = {
+    de: ['QR-Code anzeigen', 'Webzugriffe widerrufen', 'Einmalig scannen. Der Code ist zwei Minuten gültig.', 'Webansicht öffnen', 'Webzugriffe widerrufen.'],
+    en: ['Show QR code', 'Revoke web access', 'Scan once. This code expires in two minutes.', 'Open web view', 'Web access revoked.'],
+    es: ['Mostrar código QR', 'Revocar acceso web', 'Escanea una vez. El código caduca en dos minutos.', 'Abrir vista web', 'Acceso web revocado.'],
+    fr: ['Afficher le code QR', 'Révoquer les accès web', 'Scannez une fois. Le code expire dans deux minutes.', 'Ouvrir la vue web', 'Accès web révoqués.'],
+    it: ['Mostra codice QR', 'Revoca accessi web', 'Scansiona una volta. Il codice scade tra due minuti.', 'Apri vista web', 'Accessi web revocati.'],
+    nl: ['QR-code tonen', 'Webtoegang intrekken', 'Scan één keer. De code verloopt na twee minuten.', 'Webweergave openen', 'Webtoegang ingetrokken.'],
+    sv: ['Visa QR-kod', 'Återkalla webbåtkomst', 'Skanna en gång. Koden upphör att gälla efter två minuter.', 'Öppna webbvy', 'Webbåtkomst återkallad.']
+  };
+
+  function appendAppWebShare(panel, actions, app){
+    const [showLabel, revokeLabel, hint, linkLabel, revoked] = shareLabels[lang()] || shareLabels.en;
+    const id = encodeURIComponent(app.id);
+    const route = '/api/admin/plugin-apps/'+id+'/web-share';
+    const result = element('div',null,'plugin-app-management');
+    const show = element('button',showLabel);
+    const revoke = element('button',revokeLabel);
+    show.type = revoke.type = 'button';
+    show.addEventListener('click',async()=>{
+      show.disabled = revoke.disabled = true;
+      result.replaceChildren();
+      try{
+        const data = await req(route,{method:'POST'});
+        const url = new URL(data.url);
+        if(url.origin!==window.location.origin || url.pathname!=='/plugin-apps/share/'+id+'/join' ||
+           url.search || !/^#[a-f0-9]{64}$/.test(url.hash) || typeof data.png!=='string')throw new Error(linkLabel);
+        const image = element('img');
+        image.src = 'data:image/png;base64,'+data.png;
+        image.alt = showLabel+' · '+String(app.name||app.id);
+        image.width = image.height = 192;
+        const link = element('a',linkLabel);
+        link.href = url.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        result.append(element('p',hint,'hint'), image, element('p'));
+        result.lastChild.append(link);
+        link.focus();
+      }catch(error){status(tr('error')+': '+error.message,true)}
+      finally{show.disabled = revoke.disabled = false}
+    });
+    revoke.addEventListener('click',async()=>{
+      show.disabled = revoke.disabled = true;
+      try{
+        await req(route,{method:'DELETE'});
+        result.replaceChildren();
+        status(revoked);
+      }catch(error){status(tr('error')+': '+error.message,true)}
+      finally{show.disabled = revoke.disabled = false}
+    });
+    actions.append(show,revoke);
+    panel.append(result);
+  }
+
   function installedControls(app){
     const panel=element('div',null,'plugin-app-installed-settings');
     const details=element('small',
@@ -534,7 +587,9 @@
       ?'App verwalten · Berechtigungen, Einstellungen & Darstellung'
       :'Manage app · permissions, settings & appearance'));
     management.append(permissionEditor(app),adminSettingsEditor(app),presentationEditor(app));
-    panel.append(actions,management);
+    panel.append(actions);
+    if(app.enabled && app.runtime==='web')appendAppWebShare(panel,actions,app);
+    panel.append(management);
     if(app.enabled&&typeof renderRFIDAssignControl==='function'&&typeof rfidIsEnabled==='function'){
       const slot=element('div',null,'plugin-app-installed-actions');
       panel.append(slot);

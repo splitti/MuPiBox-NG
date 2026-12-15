@@ -11,14 +11,14 @@ const start = source.indexOf(marker);
 assert.ok(start >= 0, 'runner missing');
 const script = source.slice(start + marker.length, source.indexOf('`\n', start + marker.length));
 
-function runner(touch = true, bridgeError) {
+function runner(touch = true, bridgeError, shared = false) {
  const callbacks = new Map(), replies = [], requests = [];
  let focusCount = 0, reloadCount = 0;
  const restart = {hidden:true, focus:()=>{focusCount++;}};
  const frame = {contentWindow: {postMessage: response => replies.push(response)}, addEventListener: () => {}, src: '', dataset: {}}; // a real <iframe> always has a dataset
  const document = {
   body: {dataset: {appId: 'community.buecherkiste', entry: 'index.html', controller: 'false',
-                  touch: String(touch), token: 'b'.repeat(64)}},
+                  touch: String(touch), shared: String(shared), token: 'b'.repeat(64)}},
   hidden: false,
   querySelector: selector => ({
    '#game': frame, '#status': {textContent: ''},
@@ -90,4 +90,12 @@ test('other bridge denials do not offer a session restart',async()=>{
  const result = await instance.send('storage.set',{key:'day',value:1});
  assert.equal(result.error,'storage permission not granted');
  assert.equal(instance.restart.hidden,true);
+});
+
+test('paired browser sends the app bridge call only to the scoped session endpoint',async()=>{
+ const instance = runner(false, undefined, true);
+ await instance.send('storage.get',{key:'example'});
+ assert.equal(instance.requests.length,1);
+ assert.equal(instance.requests[0].url,'/plugin-apps/share/community.buecherkiste/bridge');
+ assert.equal(instance.requests[0].options.headers['X-MuPiBox-Touch-Session'],undefined);
 });

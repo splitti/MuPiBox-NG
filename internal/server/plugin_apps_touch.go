@@ -229,6 +229,10 @@ func (s *touchTokenStore) revokeLocked(token string) {
 // Reuse this tightly scoped bridge both for the Admin browser preview and
 // native Qt. Neither caller trusts app-supplied identity or capabilities.
 func (a *API) handlePluginAppBridge(w http.ResponseWriter, r *http.Request, manager *pluginapps.Manager, id string) {
+	a.handlePluginAppBridgeForView(w, r, manager, id, false)
+}
+
+func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Request, manager *pluginapps.Manager, id string, shared bool) {
 	if !a.communityAppsEnabled() {
 		problem(w, http.StatusForbidden, errors.New("community apps disabled"))
 		return
@@ -262,6 +266,14 @@ func (a *API) handlePluginAppBridge(w http.ResponseWriter, r *http.Request, mana
 		problem(w, 400, errors.New("unexpected trailing bridge request"))
 		return
 	}
+	if shared {
+		switch input.Method {
+		case "host.context", "host.capabilities", "config.get", "storage.get", "storage.set":
+		default:
+			problem(w, 403, errors.New("method not available in a shared app session"))
+			return
+		}
+	}
 	effectivePermissions, grantsErr := manager.EffectivePermissions(id)
 	if grantsErr != nil {
 		problem(w, http.StatusForbidden, errors.New("app permissions unavailable"))
@@ -278,8 +290,22 @@ func (a *API) handlePluginAppBridge(w http.ResponseWriter, r *http.Request, mana
 	}
 	switch input.Method {
 	case "host.context":
+		if shared {
+			jsonResponse(w, 200, map[string]any{"apiVersion": "1", "sdkRevision": "1.2", "appId": id, "language": a.boxLanguage(), "preview": false, "shared": true})
+			return
+		}
 		jsonResponse(w, 200, map[string]any{"apiVersion": "1", "sdkRevision": "1.2", "appId": id, "language": a.boxLanguage(), "preview": false, "audioSamples": true, "audioSamplePreload": true, "audioMusic": true, "audioMusicPreload": true, "audioMusicPauseResume": true, "audioMusicHoldRestore": true, "audioVolumeControl": true})
 	case "host.capabilities":
+		if shared {
+			var permissions []string
+			if allowed("storage") {
+				permissions = []string{"storage"}
+			}
+			caps := pluginSDKCapabilityList(permissions, false)
+			caps["libraryTrackReferences"] = false
+			jsonResponse(w, 200, caps)
+			return
+		}
 		touchSession := touchRequestIsLocal(r) && pluginTouchTokens.valid(id, r.Header.Get("X-MuPiBox-Touch-Session"))
 		jsonResponse(w, 200, pluginSDKCapabilityList(effectivePermissions, touchSession))
 	case "device.info", "device.system", "device.display", "device.audio", "device.metrics", "playback.status", "playback.queue", "playback.transport", "playback.control", "playback.seek", "playback.volume", "playback.select":
