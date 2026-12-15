@@ -46,6 +46,7 @@ type weatherDay struct {
 type weatherResult struct {
  Place string `json:"place"`
  Timezone string `json:"timezone"`
+ Hemisphere string `json:"hemisphere"`
  Updated time.Time `json:"updated"`
  Stale bool `json:"stale"`
  Days []weatherDay `json:"days"`
@@ -124,7 +125,9 @@ func weatherFetch(ctx context.Context, client *http.Client, l weatherLocation)(w
  if len(d.Time)!=3 || len(d.Code)!=3 || len(d.Min)!=3 || len(d.Max)!=3 || len(d.Rain)!=3 || len(d.Wind)!=3 || len(d.UV)!=3 || len(d.Sunrise)!=3 || len(d.Sunset)!=3{return weatherResult{},errors.New("incomplete weather forecast")}
  zone,err:=time.LoadLocation(res.Timezone);if err!=nil{return weatherResult{},errors.New("invalid forecast timezone")}
  now:=time.Now()
- out:=weatherResult{Place:strings.Trim(strings.Join([]string{l.Name,l.Admin1,l.Country},", "),", "),Timezone:res.Timezone,Updated:now,Days:make([]weatherDay,0,3)}
+ hemisphere:="north"
+ if l.Latitude<0{hemisphere="south"}
+ out:=weatherResult{Place:strings.Trim(strings.Join([]string{l.Name,l.Admin1,l.Country},", "),", "),Timezone:res.Timezone,Hemisphere:hemisphere,Updated:now,Days:make([]weatherDay,0,3)}
  for i,date:=range d.Time{
   if date!=now.In(zone).AddDate(0,0,i).Format("2006-01-02"){return weatherResult{},errors.New("forecast date mismatch")}
   out.Days=append(out.Days,weatherDay{date,d.Code[i],d.Min[i],d.Max[i],d.Rain[i],d.Wind[i],d.UV[i],d.Sunrise[i],d.Sunset[i]})

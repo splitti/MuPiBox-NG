@@ -44,5 +44,5 @@ func TestWeatherProviderContract(t *testing.T){
  if err!=nil{t.Fatal(err)}
  v,err:=weatherFetch(context.Background(),client,l)
  if err!=nil{t.Fatal(err)}
- if calls!=2 || len(v.Days)!=3 || v.Days[0].Code==nil || *v.Days[0].Code!=0 || v.Days[2].Code!=nil || v.Days[2].Max!=nil {t.Fatal("invalid decoded forecast")}
+ if calls!=2 || v.Hemisphere!="north" || len(v.Days)!=3 || v.Days[0].Code==nil || *v.Days[0].Code!=0 || v.Days[2].Code!=nil || v.Days[2].Max!=nil {t.Fatal("invalid decoded forecast")}
 }
