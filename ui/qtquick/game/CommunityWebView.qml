@@ -126,7 +126,8 @@ Item {
                 page.forceActiveFocus()
                 if (browser.loadedSuccessfully) {
                     var elapsed = browser.loadStartedMs > 0 ? Math.max(0, Date.now() - browser.loadStartedMs) : -1
-                    console.log("MUPIBOX_PLUGIN_WEB_READY: " + browser.appID + " load_ms=" + elapsed)
+                    console.log("MUPIBOX_PLUGIN_WEB_READY: " + browser.appID)
+                    console.log("MUPIBOX_PLUGIN_LOAD_TIMING: app=" + browser.appID + " load_ms=" + elapsed)
                 }
             }
         }
