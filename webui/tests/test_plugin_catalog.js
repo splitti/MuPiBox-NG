@@ -26,7 +26,7 @@ function traverse(e,predicate){
  return null;
 }
 function setup(initialInstalled=[],catalogOffline=false,withPrerequisites=false,likesOffline=false){
- const elements=Object.fromEntries(['plugin-apps-catalog','plugin-apps-status','plugin-apps-catalog-status','plugin-apps-refresh','plugin-apps-sort','plugin-apps-category','plugin-apps-install','plugin-apps-upload','plugin-apps-prerequisites-status','plugin-apps-install-webengine','plugin-apps-repair-camera','plugin-apps-rating-erase'].map(id=>[id,new FakeElement('div',id)]));
+ const elements=Object.fromEntries(['plugin-apps-category-tiles','plugin-apps-search','plugin-apps-view','plugin-apps-update-all','plugin-apps-catalog','plugin-apps-status','plugin-apps-catalog-status','plugin-apps-refresh','plugin-apps-sort','plugin-apps-category','plugin-apps-install','plugin-apps-upload','plugin-apps-prerequisites-status','plugin-apps-install-webengine','plugin-apps-repair-camera','plugin-apps-rating-erase'].map(id=>[id,new FakeElement('div',id)]));
  const handlers={};
  const requests=[];
  const fail={install:false,enabled:false,remove:false};
@@ -38,6 +38,7 @@ function setup(initialInstalled=[],catalogOffline=false,withPrerequisites=false,
   documentElement:{lang:'de'},
   getElementById:id=>elements[id]||null,
   createElement:tag=>new FakeElement(tag),
+  createTextNode:text=>({textContent:text,children:[]}),
   addEventListener:(type,fn)=>handlers[type]=fn
  };
  const window={
@@ -113,7 +114,7 @@ function setup(initialInstalled=[],catalogOffline=false,withPrerequisites=false,
    return{ok:true,status:200,json:async()=>({...app,permissionReasons:{storage:'Speichert Spielstände'},admin:null})};
   }
   if(url.includes('/catalog/')&&url.endsWith('/install')){
-   if(fail.install)return{ok:false,status:503,json:async()=>({error:'installation failed'})};
+   if(fail.install===true||fail.install===decodeURIComponent(url.split('/')[5]))return{ok:false,status:503,json:async()=>({error:'installation failed'})};
    const input=JSON.parse(options.body);
    const app=published.find(e=>e.id===decodeURIComponent(url.split('/')[5]));
    assert.ok(app);
@@ -197,7 +198,7 @@ test('category filter, category sort and localized category labels',async()=>{
  await flush();
  const catalog=ctx.elements['plugin-apps-catalog'];
  const names=()=>catalog.children.map(c=>c.children[1].children[0].textContent);
- assert.deepEqual(names(),['Klang-Memory','Schach','Tic Tac Toe']);
+ assert.deepEqual(names(),['Schach','Klang-Memory','Tic Tac Toe']);
  const filter=ctx.elements['plugin-apps-category'];
  filter.listeners.change({target:{value:'learning'}});
  assert.deepEqual(names(),['Klang-Memory']);
@@ -220,16 +221,18 @@ test('category filter, category sort and localized category labels',async()=>{
  assert.deepEqual(names(),['Tic Tac Toe']);
 });
 
-test('latest updated is the initial catalog sort, also reflected in the select UI',async()=>{
+test('category alphabetical is the initial catalog sort and latest updated remains selectable',async()=>{
  const html=fs.readFileSync(path.join(ROOT,'index.html'),'utf8');
- assert.match(html,/<option value="updated" selected data-i18n="plugins_catalog_sort_updated">/);
+ assert.match(html,/<option value="category" selected data-i18n="plugins_catalog_sort_category">/);
  const ctx=setup();
  ctx.published[0].updatedAt='2026-11-18T08:00:00Z'; // Tic Tac Toe
  ctx.published[1].updatedAt='2026-11-12T08:00:00Z'; // Klang-Memory
  ctx.handlers.DOMContentLoaded();
  await flush();
  const names=()=>ctx.elements['plugin-apps-catalog'].children.map(c=>c.children[1].children[0].textContent);
- assert.deepEqual(names(),['Tic Tac Toe','Klang-Memory'],'Latest update must sort first without a user interaction');
+ assert.deepEqual(names(),['Klang-Memory','Tic Tac Toe'],'Categories must default to alphabetical order');
+ ctx.elements['plugin-apps-sort'].listeners.change({target:{value:'updated'}});
+ assert.deepEqual(names(),['Tic Tac Toe','Klang-Memory']);
  ctx.elements['plugin-apps-sort'].listeners.change({target:{value:'name'}});
  assert.deepEqual(names(),['Klang-Memory','Tic Tac Toe'],'Name sorting must remain selectable');
 });
@@ -495,7 +498,7 @@ test('community app settings expose scoped responsive cards and retain photo pri
  const ctx=setup([app]);
  ctx.handlers.DOMContentLoaded();await flush();
  const card=ctx.elements['plugin-apps-catalog'].children.find(c=>c.children[1]?.children[0]?.textContent==='Tic Tac Toe');
- const management=traverse(card,e=>e.className==='plugin-app-management');
+ const management=traverse(card,e=>e.tagName==='DETAILS'&&e.className==='plugin-app-management');
  assert.ok(management);
  const permissions=traverse(management,e=>e.attributes['data-panel']==='permissions');
  const appearance=traverse(management,e=>e.attributes['data-panel']==='appearance');
@@ -548,4 +551,55 @@ test('catalog refreshes on every authenticated page entry, not on duplicate rout
  ctx.handlers['mupibox-admin-logout']();
  ctx.handlers['mupibox-admin-route']({detail:{view:'providers',subview:'plugins'}});
  await flush();assert.equal(count(),3);
+});
+
+
+test('store category tiles, search and status filters compose',async()=>{
+ const ctx=setup([{id:'community.tictactoe',name:'Tic Tac Toe',version:'0.0.9',runtime:'web',enabled:false,permissions:[]}]);
+ ctx.published[1].storeCategory='music';
+ ctx.handlers.DOMContentLoaded();await flush();
+ const host=ctx.elements['plugin-apps-catalog'];
+ const tiles=ctx.elements['plugin-apps-category-tiles'];
+ assert.ok(tiles.children.some(e=>e.textContent.includes('Musik & Audio (1)')));
+ const search=ctx.elements['plugin-apps-search'];
+ search.listeners.input({target:{value:'Two players'}});
+ assert.equal(host.children.length,1);
+ assert.equal(host.children[0].children[1].children[0].textContent,'Tic Tac Toe');
+ search.listeners.input({target:{value:''}});
+ ctx.elements['plugin-apps-view'].listeners.change({target:{value:'updates'}});
+ assert.equal(host.children.length,1);
+ assert.equal(host.children[0].children[1].children[0].textContent,'Tic Tac Toe');
+ assert.match(ctx.elements['plugin-apps-update-all'].textContent,/\(1\)/);
+});
+
+test('bulk update is sequential, excludes uninstalled apps, retains disabled state and reports failures',async()=>{
+ const local=[
+  {id:'community.tictactoe',name:'Tic Tac Toe',version:'0.0.9',runtime:'web',enabled:false,permissions:[]},
+  {id:'official.klang-memory',name:'Klang-Memory',version:'0.0.9',runtime:'web',enabled:true,permissions:[]}
+ ];
+ const ctx=setup(local);
+ ctx.published.push({id:'community.uninstalled',name:'Uninstalled',version:'1.0.0',category:'other',permissions:[],sha256:'c'.repeat(64)});
+ ctx.fail.install='official.klang-memory';
+ ctx.handlers.DOMContentLoaded();await flush();
+ const button=ctx.elements['plugin-apps-update-all'];
+ assert.equal(button.disabled,false);
+ await button.click();
+ const writes=ctx.requests.filter(r=>r.url.endsWith('/install'));
+ assert.equal(writes.length,2);
+ for(const write of writes)assert.equal(JSON.parse(write.options.body).update_only,true);
+ assert.ok(writes.every(w=>!w.url.includes('uninstalled')));
+ assert.equal(ctx.local.find(a=>a.id==='community.tictactoe').version,'0.1.0');
+ assert.equal(ctx.local.find(a=>a.id==='community.tictactoe').enabled,false);
+ assert.match(ctx.elements['plugin-apps-catalog-status'].textContent,/Aktualisiert: 1.*Fehlgeschlagen: 1/);
+ assert.match(button.textContent,/\(1\)/);
+});
+
+test('declining permission review skips bulk update and never sends install',async()=>{
+ const ctx=setup([{id:'community.tictactoe',name:'Tic Tac Toe',version:'0.1.0-beta.1',runtime:'web',enabled:true,permissions:[]}]);
+ ctx.window.confirm=()=>false;
+ ctx.handlers.DOMContentLoaded();await flush();
+ await ctx.elements['plugin-apps-update-all'].click();
+ assert.ok(ctx.requests.some(r=>r.url.endsWith('/details')));
+ assert.ok(!ctx.requests.some(r=>r.url.endsWith('/install')));
+ assert.match(ctx.elements['plugin-apps-catalog-status'].textContent,/Übersprungen: 1/);
 });

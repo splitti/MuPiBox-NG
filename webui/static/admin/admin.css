@@ -2047,3 +2047,7 @@ html:not([data-admin-expert="1"]) [data-admin-expert-only="true"]{display:none!i
 #local-album-rules .local-album-row select{width:100%;max-width:340px;min-width:0}
 #local-album-rules .local-album-override{border-color:var(--accent)}
 .local-album-pages{justify-content:center}
+
+.plugin-catalog-tiles{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.plugin-catalog-tiles button[aria-pressed="true"]{font-weight:700;outline:2px solid currentColor;outline-offset:1px}
+#plugin-apps-search{width:min(100%,260px);margin:0}

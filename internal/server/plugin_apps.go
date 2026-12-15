@@ -335,6 +335,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			Version             string   `json:"version"`
 			SHA256              string   `json:"sha256"`
 			ApprovedPermissions []string `json:"approved_permissions"`
+			UpdateOnly          bool     `json:"update_only,omitempty"`
 		}
 		decoder := json.NewDecoder(io.LimitReader(r.Body, 4096))
 		decoder.DisallowUnknownFields()
@@ -366,6 +367,13 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			problem(w, 403, errors.New("catalog permissions not explicitly approved"))
 			return
 		}
+		if input.UpdateOnly {
+			current, err := manager.Lookup(id)
+			if err != nil || pluginapps.CompareVersions(current.Version, entry.Version) >= 0 {
+				problem(w, 409, errors.New("app no longer installed or update no longer newer"))
+				return
+			}
+		}
 		if installed, err := manager.Lookup(id); err == nil && pluginapps.CompareVersions(installed.Version, entry.Version) > 0 {
 			problem(w, 409, errors.New("refusing to downgrade an installed app"))
 			return
@@ -391,7 +399,11 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			problem(w, 500, errors.New("could not persist timer removal"))
 			return
 		}
-		installed, err := manager.InstallCatalog(packageBytes, input.ApprovedPermissions, entry)
+		install := manager.InstallCatalog
+		if input.UpdateOnly {
+			install = manager.UpdateCatalog
+		}
+		installed, err := install(packageBytes, input.ApprovedPermissions, entry)
 		if err != nil {
 			problem(w, 400, err)
 			return

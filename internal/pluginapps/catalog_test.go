@@ -340,3 +340,77 @@ func TestCatalogPackageDownloadSeparateDeadline(t *testing.T) {
 		t.Fatalf("caller cancellation not preserved: %v", err)
 	}
 }
+
+func TestStoreCategoryIndependentOfPresentation(t *testing.T) {
+	catalog, _ := makeCatalogFixture(t)
+	for _, category := range []string{"", "games", "music", "information", "learning", "creative", "tools", "other"} {
+		catalog.Apps[0].StoreCategory = category
+		if err := ValidateCatalog(catalog); err != nil {
+			t.Fatalf("store category %q: %v", category, err)
+		}
+	}
+	catalog.Apps[0].StoreCategory = "unknown"
+	if ValidateCatalog(catalog) == nil {
+		t.Fatal("unknown store category accepted")
+	}
+	if ValidCategory("music") || ValidCategory("information") {
+		t.Fatal("store-only categories changed the touchscreen menu")
+	}
+}
+
+func TestUpdateCatalogOnlyUpdatesExistingOlderApp(t *testing.T) {
+	catalog, blob := makeCatalogFixture(t)
+	entry := catalog.Apps[0]
+	manager := &Manager{Root: t.TempDir()}
+	if _, err := manager.UpdateCatalog(blob, entry.Permissions, entry); err == nil {
+		t.Fatal("update installed a missing app")
+	}
+	if _, err := manager.Lookup(entry.ID); !os.IsNotExist(err) {
+		t.Fatalf("missing app was created: %v", err)
+	}
+	if _, err := manager.InstallCatalog(blob, entry.Permissions, entry); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.SetEnabled(entry.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.UpdateCatalog(blob, entry.Permissions, entry); err == nil {
+		t.Fatal("equal version accepted as update")
+	}
+	// Build a new synthetic archive, keeping its identity and permissions.
+	var out bytes.Buffer
+	zw := zip.NewWriter(&out)
+	for name, content := range map[string]string{
+		"manifest.json": `{"apiVersion":"1","id":"community.tictactoe","name":"Tic Tac Toe","version":"0.2.0","runtime":"web","entry":"index.html","category":"games","storeCategory":"music","permissions":["storage","controller"]}`,
+		"index.html":    "<html><body>New version</body></html>",
+	} {
+		f, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = io.WriteString(f, content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	newEntry := entry
+	newEntry.Version = "0.2.0"
+	if _, err := manager.UpdateCatalog(out.Bytes(), []string{"storage"}, newEntry); err == nil {
+		t.Fatal("update without complete permission approval")
+	}
+	got, err := manager.UpdateCatalog(out.Bytes(), newEntry.Permissions, newEntry)
+	if err != nil || got.Version != newEntry.Version || got.Enabled || got.StoreCategory != "music" || got.Settings.Category != "games" {
+		t.Fatalf("update did not preserve disabled/menu state: %+v %v", got, err)
+	}
+	if _, err := manager.UpdateCatalog(blob, entry.Permissions, entry); err == nil {
+		t.Fatal("downgrade accepted as update")
+	}
+	if err := manager.Remove(entry.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.UpdateCatalog(out.Bytes(), newEntry.Permissions, newEntry); err == nil {
+		t.Fatal("removed app reinstalled")
+	}
+}
