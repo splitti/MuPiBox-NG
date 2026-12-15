@@ -55,6 +55,22 @@ def matching_prs(run, pulls):
             and (p["head"].get("repo") or {}).get("id")==repo
             and (not refs or p["number"] in refs)]
 
+def protected_open_prs(pulls):
+    return [p["number"] for p in pulls if p.get("state")=="open"
+            and p["base"]["ref"] in PROTECTED_BRANCHES]
+
+def reconcile(numbers, verify):
+    # A refused or broken PR must not prevent verification of the others.
+    failed = False
+    for number in numbers:
+        try:
+            if verify(number) is False:
+                failed = True
+        except Exception as exc:
+            print("CLA check error:", type(exc).__name__)
+            failed = True
+    return not failed
+
 def main():
     repo=os.environ["GITHUB_REPOSITORY"]
     if repo != "splitti/MuPiBox-NG":
@@ -83,23 +99,39 @@ def main():
         if run.get("name")!="Source CI" or run.get("status")!="completed":
             return
         numbers=matching_prs(run,pages("/pulls"))
+    elif os.environ.get("GITHUB_EVENT_NAME")=="schedule":
+        if os.environ.get("GITHUB_REF")!="refs/heads/main":
+            raise RuntimeError("Scheduled CLA verification requires main")
+        numbers=protected_open_prs(pages("/pulls"))
     else:
         if not isinstance(number,int) or number<=0:
             raise RuntimeError("Missing pull request number")
         numbers=[number]
-    for n in numbers:
-        verify_pr(api,pages,repo,n)
+    periodic = os.environ.get("GITHUB_EVENT_NAME")=="schedule"
+    if not reconcile(numbers, lambda n: verify_pr(api,pages,repo,n,periodic)):
+        sys.exit(1)
 
-def verify_pr(api,pages,repo,number):
+def verify_pr(api,pages,repo,number,periodic=False):
     pr=api(f"/pulls/{number}")
     if pr["state"]!="open" or pr["base"]["ref"] not in PROTECTED_BRANCHES:
         return
     sha=pr["head"]["sha"]
     if not SHA.fullmatch(sha):raise RuntimeError("Invalid SHA")
+    target=f"https://github.com/{repo}/blob/main/CLA.md"
     def status(state,description):
-        api("/statuses/"+sha,{"state":state,"context":CONTEXT,"description":description[:140],
-                             "target_url":f"https://github.com/{repo}/blob/main/CLA.md"})
-    status("pending","Checking contributor rights")
+        description=description[:140]
+        if periodic:
+            # GitHub limits the number of statuses per context/revision.
+            # Do not write a duplicate final result every half hour.
+            current=api("/commits/"+sha+"/status")
+            if any(s.get("context")==CONTEXT and s.get("state")==state
+                   and s.get("description")==description and s.get("target_url")==target
+                   for s in current.get("statuses",[])):
+                return
+        api("/statuses/"+sha,{"state":state,"context":CONTEXT,"description":description,
+                             "target_url":target})
+    if not periodic:
+        status("pending","Checking contributor rights")
     try:
         owner=api("")["owner"]["id"]
         commits=pages(f"/pulls/{number}/commits")
@@ -112,7 +144,7 @@ def verify_pr(api,pages,repo,number):
             raise RuntimeError("Pull request revision changed")
         status("success" if ok else "failure",reason)
         print(reason)
-        if not ok:sys.exit(1)
+        return ok
     except Exception:
         status("failure","CLA verification failed; manual review required")
         raise
