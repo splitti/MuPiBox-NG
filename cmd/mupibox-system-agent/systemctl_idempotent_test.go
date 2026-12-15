@@ -105,6 +105,7 @@ func TestUnitStatesReadsTheLastStdoutWord(t *testing.T) {
 
 func TestSpotifyPolicyControlsOnlyInstalledSpotifyServices(t *testing.T) {
 	states := map[string]string{
+		"mupibox-soloist-update.timer":         "enabled",
 		"mupibox-spotify.service":              "enabled",
 		"mupibox-soloist.service":              "enabled",
 		"mupibox-soloist-update@auto.service":  "static",
@@ -114,17 +115,33 @@ func TestSpotifyPolicyControlsOnlyInstalledSpotifyServices(t *testing.T) {
 	if err := setSpotifyServices(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
-	want := [][]string{{"stop", "mupibox-spotify.service", "mupibox-soloist.service", "mupibox-soloist-update@auto.service", "mupibox-soloist-update@force.service"}}
+	want := [][]string{
+		{"disable", "--now", "mupibox-soloist-update.timer"},
+		{"stop", "mupibox-soloist-update@auto.service", "mupibox-soloist-update@force.service"},
+		{"disable", "--now", "mupibox-spotify.service", "mupibox-soloist.service"},
+	}
 	if !reflect.DeepEqual(*calls, want) {
 		t.Fatalf("revocation ran %v, want %v", *calls, want)
 	}
 	states["mupibox-spotify.service"] = "not-found"
+	states["mupibox-soloist.service"] = "disabled"
+	states["mupibox-soloist-update.timer"] = "disabled"
 	*calls = nil
 	if err := setSpotifyServices(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
-	want = [][]string{{"start", "mupibox-soloist.service"}}
+	want = [][]string{
+		{"enable", "mupibox-soloist-update.timer", "mupibox-soloist.service"},
+		{"start", "mupibox-soloist-update.timer", "mupibox-soloist.service"},
+		{"start", "--no-block", "mupibox-soloist-update@auto.service"},
+	}
 	if !reflect.DeepEqual(*calls, want) {
 		t.Fatalf("activation ran %v, want %v", *calls, want)
+	}
+	states["mupibox-soloist.service"] = "masked"
+	states["mupibox-soloist-update.timer"] = "not-found"
+	*calls = nil
+	if err := setSpotifyServices(context.Background(), true); err != nil || len(*calls) != 0 {
+		t.Fatalf("missing/masked units: %v, error %v", *calls, err)
 	}
 }

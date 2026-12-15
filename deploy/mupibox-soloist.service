@@ -16,6 +16,7 @@ Environment=XDG_RUNTIME_DIR=/run/mupibox-pipewire
 Environment=PIPEWIRE_RUNTIME_DIR=/run/mupibox-pipewire
 ExecCondition=/bin/sh -c '[ "$(cat /var/lib/mupibox-ng/spotify/playback-backend 2>/dev/null || true)" = "soloist" ]'
 ExecCondition=/usr/bin/test -s /var/lib/mupibox-ng/spotify/soloist-api-key
+ExecCondition=/usr/bin/test -x /usr/local/lib/mupibox-ng/soloist
 ExecStart=/usr/local/lib/mupibox-ng/run-soloist.sh
 Restart=on-failure
 RestartSec=3

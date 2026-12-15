@@ -32,6 +32,9 @@ type bgTaskQueue struct {
 // enqueueBackground schedules fn once per key (a second enqueue of a queued or
 // running key is ignored). fn runs with the background priority context.
 func (a *API) enqueueBackground(key string, fn func(context.Context) error) {
+	if !a.spotifyUseAllowed() {
+		return
+	}
 	q := &a.bg
 	q.mu.Lock()
 	if q.tasks == nil {
@@ -81,8 +84,9 @@ func (a *API) bgWorker(ctx context.Context) {
 				return
 			}
 		}
-		if a.crawlWaitTurn(ctx, false) {
-			if err := fn(ctx); err != nil && ctx.Err() == nil {
+		jobCtx := spotify.WithBackground(a.spotifyJobContext())
+		if a.crawlWaitTurn(jobCtx, false) {
+			if err := fn(jobCtx); err != nil && ctx.Err() == nil {
 				if _, limited := spotify.IsRateLimited(err); !limited && !errors.Is(err, errWebAPIFallbackOff) && !errors.Is(err, spotify.ErrNoSession) {
 					log.Printf("spotify: background refresh %s failed: %v", key, err)
 				}

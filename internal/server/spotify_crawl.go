@@ -335,7 +335,7 @@ func (a *API) enqueueCrawlNext(id string) {
 }
 
 func (a *API) enqueueCrawlAt(id string, urgent, front bool) {
-	if a.SpotifyWebAPI == nil || a.Store == nil || id == "" {
+	if !a.spotifyUseAllowed() || a.SpotifyWebAPI == nil || a.Store == nil || id == "" {
 		return
 	}
 	q := &a.crawl
@@ -422,7 +422,7 @@ func (a *API) crawlWorker(ctx context.Context) {
 				return
 			}
 		}
-		if a.crawlArtistStep(ctx, id, urgent) && ctx.Err() == nil {
+		if a.crawlArtistStep(spotify.WithBackground(a.spotifyJobContext()), id, urgent) && ctx.Err() == nil {
 			q.requeue(id)
 			continue
 		}
@@ -551,7 +551,8 @@ func (a *API) ResumeSpotifyCrawls() {
 	if t.Rescan <= 0 || a.SpotifyWebAPI == nil || a.Store == nil {
 		return
 	}
-	a.runBackground(func(ctx context.Context) {
+	ctx := a.spotifyJobContext()
+	a.runBackground(func(_ context.Context) {
 		if !sleepCtx(ctx, t.StartDelay) {
 			return
 		}

@@ -1188,27 +1188,56 @@ func restartIfActive(ctx context.Context, unit string) error {
 	return runCommand(ctx, "systemctl", "restart", unit)
 }
 
-// setSpotifyServices leaves boot enablement alone. The units independently
-// check the saved policy and their selected playback backend before starting.
+// setSpotifyServices reconciles the optional Spotify units with consent.
+// Do not unmask administrator-masked units or enable missing units.
 func setSpotifyServices(ctx context.Context, enabled bool) error {
-	action := "stop"
-	candidates := []string{"mupibox-spotify.service", "mupibox-soloist.service"}
+	units := []string{"mupibox-soloist-update.timer", "mupibox-spotify.service", "mupibox-soloist.service"}
+	states, active := unitStates(ctx, units)
 	if enabled {
-		action = "start"
-	} else {
-		candidates = append(candidates, "mupibox-soloist-update@auto.service", "mupibox-soloist-update@force.service")
-	}
-	args := []string{action}
-	for _, unit := range candidates {
-		state := systemctlQuery(ctx, "is-enabled", unit)
-		if state != "" && state != "not-found" && (!enabled || !strings.HasPrefix(state, "masked")) {
-			args = append(args, unit)
+		var installed []string
+		for _, unit := range units {
+			state := states[unit]
+			if state != "" && state != "not-found" && !strings.HasPrefix(state, "masked") {
+				installed = append(installed, unit)
+			}
 		}
-	}
-	if len(args) == 1 {
+		// The backend ExecConditions select exactly one playback process.
+		if err := runSystemctlCommands(ctx, enableUnitsCommands(installed, states, active, true)); err != nil {
+			return err
+		}
+		if !active[units[0]] && states[units[0]] != "" && states[units[0]] != "not-found" && !strings.HasPrefix(states[units[0]], "masked") {
+			// Also provisions Soloist on first consent. Do not block Admin on a download.
+			return privilegedSystemctl(ctx, "start", "--no-block", "mupibox-soloist-update@auto.service")
+		}
 		return ctx.Err()
 	}
-	return privilegedSystemctl(ctx, args...)
+	// Stop the timer, cancel updates, then stop playback. Even an
+	// activating (not yet active) unit must not survive consent revocation.
+	var errs []error
+	stopUnits := func(group []string) {
+		for _, unit := range group {
+			if state := states[unit]; state != "" && state != "not-found" {
+				active[unit] = true
+			}
+		}
+		if err := runSystemctlCommands(ctx, disableUnitsCommands(group, states, active)); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	stopUnits(units[:1])
+	var updates []string
+	for _, unit := range []string{"mupibox-soloist-update@auto.service", "mupibox-soloist-update@force.service"} {
+		if state := systemctlQuery(ctx, "is-enabled", unit); state != "" && state != "not-found" {
+			updates = append(updates, unit)
+		}
+	}
+	if len(updates) > 0 {
+		if err := privilegedSystemctl(ctx, append([]string{"stop"}, updates...)...); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	stopUnits(units[1:])
+	return errors.Join(append(errs, ctx.Err())...)
 }
 
 // restartSpotifyService picks up a regenerated go-librespot config.yml

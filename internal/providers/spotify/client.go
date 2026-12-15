@@ -242,7 +242,14 @@ func (m *Manager) currentHandler() func(eventType string, status Status) {
 // interpolatedPositionSeconds) then smooths the 1s-granularity updates
 // into continuous on-screen motion.
 func (m *Manager) Run(ctx context.Context) {
-	go m.periodicRefresh(ctx)
+	refreshDone := make(chan struct{})
+	go func() { defer close(refreshDone); m.periodicRefresh(ctx) }()
+	defer func() {
+		<-refreshDone
+		m.mu.Lock()
+		m.status = disconnectedStatus(m.status)
+		m.mu.Unlock()
+	}()
 	backoff := time.Second
 	const maxBackoff = 30 * time.Second
 	for {

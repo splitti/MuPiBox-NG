@@ -425,6 +425,10 @@ type API struct {
 	// disables that source. See spotify_sources.go.
 	SpotifyEmbed               *spotify.EmbedClient
 	SpotifyAllowed             func() bool
+	spotifyRuntimeMu           sync.Mutex
+	spotifyRuntimeCtx          context.Context
+	spotifyRuntimeCancel       context.CancelFunc
+	spotifyManagerMu           sync.Mutex
 	spotifyServiceSyncPending  bool // guarded by cppPolicyMu during settings saves
 	SpotifyConfigDir           string
 	AudibleHelperPath          string
@@ -2817,6 +2821,9 @@ func (a *API) Handler() http.Handler {
 		}
 		hardwareWarnings := []string{}
 		spotifyEnabled := saved.Providers.SpotifyAllowed()
+		if current.Providers.SpotifyAllowed() != spotifyEnabled {
+			a.syncSpotifyRuntime(spotifyEnabled)
+		}
 		if a.Connectivity != nil && (current.Providers.SpotifyAllowed() != spotifyEnabled || a.spotifyServiceSyncPending) {
 			if err := a.syncSpotifyServices(spotifyEnabled); err != nil {
 				hardwareWarnings = append(hardwareWarnings, "Spotify: "+err.Error())
