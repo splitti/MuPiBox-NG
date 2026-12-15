@@ -11,7 +11,7 @@ import (
 )
 
 func TestWeatherSettings(t *testing.T) {
-	for _, s := range []weatherSettings{{true, "Berlin", "DE"}, {true, "46047", "DE"}, {true, "München, Bayern", "DE"}} {
+	for _, s := range []weatherSettings{{true, "Berlin", "DE"}, {true, "10115", "DE"}, {true, "München, Bayern", "DE"}} {
 		if !validWeatherSettings(s) {
 			t.Fatal("valid place rejected")
 		}
@@ -45,12 +45,12 @@ func TestWeatherProviderContract(t *testing.T) {
 		calls++
 		var body string
 		if r.URL.Host == "geocoding-api.open-meteo.com" {
-			if r.URL.Scheme != "https" || r.URL.Path != "/v1/search" || r.URL.Query().Get("name") != "46047" || r.URL.Query().Get("countryCode") != "DE" {
+			if r.URL.Scheme != "https" || r.URL.Path != "/v1/search" || r.URL.Query().Get("name") != "Berlin" || r.URL.Query().Get("countryCode") != "DE" {
 				t.Fatal("unexpected geocoding request")
 			}
-			body = `{"results":[{"name":"Oberhausen","admin1":"North Rhine-Westphalia","country":"Germany","latitude":51.47,"longitude":6.85}]}`
+			body = `{"results":[{"name":"Berlin","admin1":"Berlin","country":"Germany","latitude":52.52,"longitude":13.41}]}`
 		} else if r.URL.Host == "api.open-meteo.com" {
-			if r.URL.Scheme != "https" || r.URL.Path != "/v1/forecast" || r.URL.Query().Get("forecast_days") != "3" || r.URL.Query().Has("name") || r.URL.Query().Get("latitude") != "51.47" {
+			if r.URL.Scheme != "https" || r.URL.Path != "/v1/forecast" || r.URL.Query().Get("forecast_days") != "3" || r.URL.Query().Has("name") || r.URL.Query().Get("latitude") != "52.52" {
 				t.Fatal("unexpected forecast request")
 			}
 			blob, _ := json.Marshal(map[string]any{"timezone": "UTC", "daily": map[string]any{"time": dates, "weather_code": []any{0, 63, nil}, "temperature_2m_min": []any{3, 5, nil}, "temperature_2m_max": []any{12, 10, nil}, "precipitation_probability_max": []any{0, 95, nil}, "wind_speed_10m_max": []any{8, 20, nil}, "uv_index_max": []any{3, 1, nil}, "sunrise": []any{dates[0] + "T07:00", dates[1] + "T07:00", nil}, "sunset": []any{dates[0] + "T17:00", dates[1] + "T17:00", nil}}})
@@ -60,7 +60,7 @@ func TestWeatherProviderContract(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 	})}
-	l, err := weatherLookup(context.Background(), client, weatherSettings{true, "46047", "DE"})
+	l, err := weatherLookup(context.Background(), client, weatherSettings{true, "Berlin", "DE"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,5 +70,22 @@ func TestWeatherProviderContract(t *testing.T) {
 	}
 	if calls != 2 || v.Hemisphere != "north" || len(v.Days) != 3 || v.Days[0].Code == nil || *v.Days[0].Code != 0 || v.Days[2].Code != nil || v.Days[2].Max != nil {
 		t.Fatal("invalid decoded forecast")
+	}
+}
+
+func TestWeatherGermanPostcode(t *testing.T) {
+	// The local path must not use a network client at all.
+	client := &http.Client{Transport: weatherTestTransport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("unexpected external postcode lookup")
+		return nil, nil
+	})}
+	v, err := weatherLookup(context.Background(), client, weatherSettings{true, "10115", "DE"})
+	if err != nil || !strings.Contains(v.Name, "10115") || v.Latitude < 52 || v.Latitude > 53 || v.Longitude < 13 || v.Longitude > 14 {
+		t.Fatalf("valid German postcode: %+v %v", v, err)
+	}
+	for _, s := range []weatherSettings{{true, "00000", "DE"}, {true, "10115", ""}, {true, "123456", "DE"}} {
+		if _, err := weatherLookup(context.Background(), client, s); err == nil {
+			t.Fatal("invalid or ambiguous postcode accepted")
+		}
 	}
 }

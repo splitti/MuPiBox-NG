@@ -79,3 +79,14 @@ test('automatic categories can be moved without overriding configured category o
  const groups=[...configured,{id:'community-games'},{id:'community-tools'}]
  assert.deepEqual(Array.from(scope.orderCategories(groups,configured,['community-games','radio','community-tools','music']),x=>x.id),['community-games','music','community-tools','radio'])
 })
+
+test('weather card title and category follow the box language', () => {
+    const weather={id:'community.mupi-weather',name:'MuPi Wetter'}
+    assert.equal(scope.appTitle(weather,'en-GB'),'MuPi Weather')
+    assert.equal(scope.appTitle(weather,'de-DE'),'MuPi Wetter')
+    assert.equal(scope.categoryLabels('learning').en,'Learning')
+    assert.equal(scope.categoryLabels('learning').de,'Lernen')
+    assert.equal(scope.appTitle({id:'community.other',name:'Other'},'en'),'Other')
+    const qml=fs.readFileSync(path.join(directory,'App.qml'),'utf8')
+    assert.match(qml,/subtitle:root.localized\(CommunityHome.categoryLabels\(category\)/)
+})

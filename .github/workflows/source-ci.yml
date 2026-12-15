@@ -40,7 +40,7 @@ jobs:
         run: >-
           go test -short ./internal/server ./internal/discovery
           ./internal/connectivity ./internal/themepacks ./cmd/mupibox-system-agent
-          -run 'Test(GetHostnameEndpoint|PutHostname.*|NativePowerCapability|UnprotectedAdminAPIRejectsCredentialWrites|SafeInstanceName|SetHostname.*|SyntheticSDKFixtureParity|ImportSyntheticSDKFixtureAndReexport|AboutInfoUsesShippedLegalDocuments|LicenseDisplayName|SpotifyPolicy.*|SpotifyRuntime.*|WeatherSettings|WeatherCacheDate|WeatherProviderContract)$'
+          -run 'Test(GetHostnameEndpoint|PutHostname.*|NativePowerCapability|UnprotectedAdminAPIRejectsCredentialWrites|SafeInstanceName|SetHostname.*|SyntheticSDKFixtureParity|ImportSyntheticSDKFixtureAndReexport|AboutInfoUsesShippedLegalDocuments|LicenseDisplayName|SpotifyPolicy.*|SpotifyRuntime.*|WeatherSettings|WeatherCacheDate|WeatherProviderContract|WeatherGermanPostcode)$'
       - name: Spotify consent lifecycle regressions
         run: |
           go test ./internal/providers/spotify -run 'TestPolicyTransport' -count=1
@@ -54,6 +54,7 @@ jobs:
           node webui/tests/test_admin_global_search.js
           node webui/tests/test_admin_route_scroll.js
           node --test webui/tests/test_admin_bug_report_details.js webui/tests/test_plugin_shared_bridge.js
+          node --test ui/qtquick/tests/community-home.test.cjs ui/qtquick/tests/test_plugin_card_art.js
           python3 -c 'import json,pathlib; files=list(pathlib.Path("webui/static/admin/locales").glob("*.json")); assert files; [json.loads(p.read_text()) for p in files]'
       - name: Translation coverage and localized media regression
         run: |
