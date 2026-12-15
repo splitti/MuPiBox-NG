@@ -3299,8 +3299,8 @@
   "box_language_legacy": "vorige taal, vertaling onvolledig"
 ,
   "diagnostics_title": "Diagnose / Bug melden",
-  "diagnostics_intro": "Een probleem? Download een diagnosebundel met systeeminformatie en recente logs, controleer deze op privégegevens en voeg de bundel toe aan een probleemmelding op GitHub.",
-  "diagnostics_github_issue": "Meld een probleem op GitHub",
+  "diagnostics_intro": "Meld bugs op GitHub. Download de diagnose-zip zo mogelijk vóór het herstarten, controleer deze op privégegevens en houd hem klaar om op verzoek privé te delen.",
+  "diagnostics_report_github": "Een bug melden op GitHub",
   "diagnostics_quick": "Bug melden / Diagnose",
   "diagnostics_range": "Logboeken van de laatste",
   "diagnostics_export": "Diagnose-ZIP downloaden",

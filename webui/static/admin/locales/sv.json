@@ -3299,8 +3299,8 @@
   "box_language_legacy": "tidigare språk, ofullständig översättning"
 ,
   "diagnostics_title": "Diagnostik / Rapportera fel",
-  "diagnostics_intro": "Problem? Hämta ett diagnostikpaket med systeminformation och senaste loggar, kontrollera att det inte innehåller privata uppgifter och bifoga det till en felrapport på GitHub.",
-  "diagnostics_github_issue": "Rapportera ett fel på GitHub",
+  "diagnostics_intro": "Rapportera fel på GitHub. Ladda om möjligt ned diagnostikfilen före omstart, kontrollera om den innehåller privata uppgifter och ha den redo att dela privat på begäran.",
+  "diagnostics_report_github": "Rapportera ett fel på GitHub",
   "diagnostics_quick": "Rapportera fel / Diagnostik",
   "diagnostics_range": "Loggar från de senaste",
   "diagnostics_export": "Hämta diagnostik-ZIP",
