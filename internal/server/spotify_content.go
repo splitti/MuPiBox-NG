@@ -35,7 +35,7 @@ import (
 // Home contract explicit instead of treating every unknown Spotify type as a
 // browse container.
 func (a *API) spotifyContentItemsForRow(row HomeRowConfig) []HomeItem {
-	if a.Store == nil {
+	if a.Store == nil || !a.spotifyUseAllowed() {
 		return []HomeItem{}
 	}
 	items, err := a.Store.ListSpotifyContentItems(row.ID)
@@ -353,6 +353,9 @@ func providerTypeLabel(t string) string {
 // (an app registered by SpotifyAuth.SetClientID, and a completed account
 // pairing) are present, and returns a clear error naming whichever is not.
 func (a *API) spotifyReady() error {
+	if !a.spotifyUseAllowed() {
+		return spotify.ErrUseDisabled
+	}
 	if a.SpotifyAuth == nil || a.SpotifyWebAPI == nil {
 		return errors.New("spotify web api is not available")
 	}
@@ -380,7 +383,7 @@ func spotifyProblem(w http.ResponseWriter, err error) {
 func (a *API) registerSpotifyAuthRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/spotify/status", func(w http.ResponseWriter, r *http.Request) {
 		resp := map[string]any{
-			"configured": false, "connected": false, "redirect_uri": spotify.HostedRedirectURI,
+			"configured": false, "connected": false, "enabled": a.spotifyUseAllowed(), "redirect_uri": spotify.HostedRedirectURI,
 			"soloist_key_configured": false, "playback_scopes_granted": false, "reauthorization_required": false,
 		}
 		if a.SpotifyAuth != nil {

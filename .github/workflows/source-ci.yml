@@ -39,8 +39,8 @@ jobs:
           CGO_ENABLED: '1'
         run: >-
           go test -short ./internal/server ./internal/discovery
-          ./internal/connectivity ./internal/themepacks
-          -run 'Test(GetHostnameEndpoint|PutHostname.*|NativePowerCapability|UnprotectedAdminAPIRejectsCredentialWrites|SafeInstanceName|SetHostname.*|SyntheticSDKFixtureParity|ImportSyntheticSDKFixtureAndReexport|AboutInfoUsesShippedLegalDocuments|LicenseDisplayName)$'
+          ./internal/connectivity ./internal/themepacks ./cmd/mupibox-system-agent
+          -run 'Test(GetHostnameEndpoint|PutHostname.*|NativePowerCapability|UnprotectedAdminAPIRejectsCredentialWrites|SafeInstanceName|SetHostname.*|SyntheticSDKFixtureParity|ImportSyntheticSDKFixtureAndReexport|AboutInfoUsesShippedLegalDocuments|LicenseDisplayName|SpotifyPolicy.*)$'
       - name: Frontend syntax and locale JSON
         run: |
           node --check webui/static/admin/admin.js
@@ -49,6 +49,7 @@ jobs:
           node webui/tests/test_admin_navigation.js
           node webui/tests/test_admin_global_search.js
           node webui/tests/test_admin_route_scroll.js
+          node --test webui/tests/test_admin_bug_report_details.js webui/tests/test_plugin_shared_bridge.js
           python3 -c 'import json,pathlib; files=list(pathlib.Path("webui/static/admin/locales").glob("*.json")); assert files; [json.loads(p.read_text()) for p in files]'
       - name: Translation coverage and localized media regression
         run: |

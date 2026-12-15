@@ -1176,7 +1176,13 @@
  </div>
  <p class="hint" data-i18n="sendspin_audio_hint">Sendspin verwendet denselben in MuPiBox gewählten Audio-Ausgang. Der Dienst läuft lokal auf der Box; Audiodaten werden nicht über die MuPiBox-Cloud geleitet.</p>
 </fieldset><fieldset><legend>Spotify</legend>
- <label class="toggle"><input name="spotify_enabled" type="checkbox"> <span data-i18n="provider_enabled">Provider aktiv</span></label>
+ <div class="spotify-autoplay-info" role="group" aria-labelledby="spotify-terms-title">
+  <strong id="spotify-terms-title" data-i18n="spotify_terms_title">Spotify-Nutzungsbedingungen</strong>
+  <p id="spotify-terms-policy"><span data-i18n="spotify_terms_policy">Spotify untersagt den Einsatz seiner Plattform in Angeboten, die sich an Kinder richten. Lass Spotify auf Boxen für Kinder deaktiviert.</span> <a href="https://developer.spotify.com/policy" target="_blank" rel="noopener noreferrer" data-i18n="spotify_terms_policy_link">Spotify Developer Policy</a> · <a href="https://www.spotify.com/legal/end-user-agreement/" target="_blank" rel="noopener noreferrer" data-i18n="spotify_terms_user_link">Spotify-Nutzungsbedingungen</a></p>
+  <label class="toggle"><input name="spotify_terms_accepted" type="checkbox" aria-describedby="spotify-terms-policy spotify-terms-required"> <span data-i18n="spotify_terms_accept">Ich bestätige, dass diese MuPiBox ausschließlich von Erwachsenen genutzt wird und ich Spotify gemäß den geltenden Spotify-Bedingungen nutze.</span></label>
+  <p id="spotify-terms-required" data-i18n="spotify_terms_required">Spotify bleibt gesperrt, bis du die Bestätigung und die Aktivierung des Anbieters gespeichert hast.</p>
+ </div>
+ <label class="toggle"><input name="spotify_enabled" type="checkbox" disabled> <span data-i18n="provider_enabled">Provider aktiv</span></label>
  <div id="spotify-password-warning" class="warning-inline" hidden><span data-i18n="spotify_password_required">Client ID, Soloist API Key und Spotify-Anmeldung sind Zugangsdaten: Zum Speichern muss zuerst ein Admin-Passwort gesetzt werden.</span> <button id="spotify-open-security" type="button" data-i18n="parental_open_security">Sicherheit öffnen</button></div>
 
  <div class="spotify-autoplay-info" role="note">
@@ -1213,7 +1219,7 @@
  <div class="toolbar"><button id="spotify-save-client-secret" class="primary" type="button" data-i18n="spotify_save_client_secret">Client Secret speichern</button></div>
  <div id="spotify-auth-status" class="status-grid"></div>
  <div class="toolbar">
-  <button id="spotify-connect" type="button" data-i18n="spotify_connect">Spotify verbinden</button>
+  <button id="spotify-connect" type="button" data-i18n="spotify_connect" disabled>Spotify verbinden</button>
   <button id="spotify-disconnect" type="button" data-i18n="spotify_disconnect" hidden>Verbindung trennen</button>
  </div>
  <div id="spotify-auth-flow" hidden>
@@ -2018,15 +2024,31 @@
 <section id="maintenance-view" data-admin-view="maintenance" hidden><h1 data-i18n="maintenance">Wartung</h1>
 <fieldset id="diagnostics-fieldset" data-admin-subview="diagnostics">
  <legend data-i18n="diagnostics_title">Diagnose / Fehler melden</legend>
- <p class="hint" data-i18n="diagnostics_intro">Ein Problem aufgetreten? Lade einen Diagnosebericht herunter, prüfe ihn auf private Daten und füge ihn einer Fehlermeldung unter GitHub Issues hinzu.</p>
+ <p class="hint" data-i18n="diagnostics_intro">Melde Fehler auf GitHub. Lade die Diagnose-ZIP möglichst vor einem Neustart herunter, prüfe sie auf private Daten und halte sie zur privaten Weitergabe auf Anfrage bereit.</p>
+ <div class="row-grid">
+  <div>
+   <label><span id="diagnostics-report-version-label" data-i18n="diagnostics_report_version">MuPiBox-NG-Version und Update-Kanal</span>
+    <textarea id="diagnostics-report-version" rows="2" readonly data-i18n-placeholder="unknown"></textarea>
+   </label>
+   <button id="diagnostics-copy-version" type="button" aria-describedby="diagnostics-report-version-label" data-i18n="diagnostics_report_copy" disabled>Kopieren</button>
+  </div>
+  <div>
+   <label><span id="diagnostics-report-hardware-label" data-i18n="diagnostics_report_hardware">Raspberry-Pi-Modell und konfigurierte Hardware</span>
+    <textarea id="diagnostics-report-hardware" rows="2" readonly data-i18n-placeholder="unknown"></textarea>
+   </label>
+   <button id="diagnostics-copy-hardware" type="button" aria-describedby="diagnostics-report-hardware-label" data-i18n="diagnostics_report_copy" disabled>Kopieren</button>
+  </div>
+ </div>
+ <p class="hint" data-i18n="diagnostics_report_hardware_hint">Ergänze bei Bedarf Display, Soundkarte oder anderes Zubehör im GitHub-Formular.</p>
+ <p id="diagnostics-copy-state" class="hint" role="status" aria-live="polite"></p>
  <div class="toolbar">
   <label><span data-i18n="diagnostics_range">Logs der letzten</span>
    <select id="diagnostics-minutes"><option value="15" data-i18n="diagnostics_15m">15 Minuten</option><option value="60" selected data-i18n="diagnostics_60m">60 Minuten</option><option value="180" data-i18n="diagnostics_180m">3 Stunden</option></select>
   </label>
   <button class="primary" type="button" id="diagnostics-export" data-i18n="diagnostics_export">Diagnose-ZIP herunterladen</button>
+  <a class="button-link" href="https://github.com/splitti/MuPiBox-NG/issues" target="_blank" rel="noopener noreferrer" data-i18n="diagnostics_report_github">Fehler auf GitHub melden</a>
   <button type="button" id="diagnostics-debug" data-i18n="diagnostics_debug">Ausführliche Player-Logs 1 Stunde aktivieren</button>
  </div>
- <p><a class="button-link" href="https://github.com/splitti/MuPiBox-NG/issues/new/choose" target="_blank" rel="noopener noreferrer" data-i18n="diagnostics_github_issue">Fehler auf GitHub melden</a></p>
  <p id="diagnostics-state" class="hint" role="status" aria-live="polite"></p>
  <p class="warning-inline" data-i18n="diagnostics_privacy">IP- und MAC-Adressen, E-Mails, URLs und gängige Zugangsdaten werden automatisch gefiltert. Freitext lässt sich nicht garantiert anonymisieren: Bitte die Dateien vor dem Teilen prüfen. Es erfolgt kein automatischer Upload.</p>
  <p class="hint" data-i18n="diagnostics_persistent">Das ZIP enthält Logs seit dem letzten Neustart. Ältere Logs findest du bei aktivierter dauerhafter Speicherung unter Protokolle.</p>

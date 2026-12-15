@@ -102,3 +102,29 @@ func TestUnitStatesReadsTheLastStdoutWord(t *testing.T) {
 		t.Fatalf("%v %v", state, active)
 	}
 }
+
+func TestSpotifyPolicyControlsOnlyInstalledSpotifyServices(t *testing.T) {
+	states := map[string]string{
+		"mupibox-spotify.service":              "enabled",
+		"mupibox-soloist.service":              "enabled",
+		"mupibox-soloist-update@auto.service":  "static",
+		"mupibox-soloist-update@force.service": "static",
+	}
+	calls := fakeSystemctl(t, states, nil)
+	if err := setSpotifyServices(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{"stop", "mupibox-spotify.service", "mupibox-soloist.service", "mupibox-soloist-update@auto.service", "mupibox-soloist-update@force.service"}}
+	if !reflect.DeepEqual(*calls, want) {
+		t.Fatalf("revocation ran %v, want %v", *calls, want)
+	}
+	states["mupibox-spotify.service"] = "not-found"
+	*calls = nil
+	if err := setSpotifyServices(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	want = [][]string{{"start", "mupibox-soloist.service"}}
+	if !reflect.DeepEqual(*calls, want) {
+		t.Fatalf("activation ran %v, want %v", *calls, want)
+	}
+}

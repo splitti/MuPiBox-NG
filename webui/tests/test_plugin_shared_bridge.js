@@ -11,8 +11,10 @@ const start = source.indexOf(marker);
 assert.ok(start >= 0, 'runner missing');
 const script = source.slice(start + marker.length, source.indexOf('`\n', start + marker.length));
 
-function runner(touch = true) {
+function runner(touch = true, bridgeError) {
  const callbacks = new Map(), replies = [], requests = [];
+ let focusCount = 0, reloadCount = 0;
+ const restart = {hidden:true, focus:()=>{focusCount++;}};
  const frame = {contentWindow: {postMessage: response => replies.push(response)}, addEventListener: () => {}, src: '', dataset: {}}; // a real <iframe> always has a dataset
  const document = {
   body: {dataset: {appId: 'community.buecherkiste', entry: 'index.html', controller: 'false',
@@ -20,6 +22,7 @@ function runner(touch = true) {
   hidden: false,
   querySelector: selector => ({
    '#game': frame, '#status': {textContent: ''},
+   '#session-restart': touch ? restart : undefined,
    '#close': {click:()=>{},onclick:null},
    '#camera-live': {hidden:true}, '#camera-consent': {hidden:true}
   })[selector],
@@ -28,18 +31,19 @@ function runner(touch = true) {
  const window = {addEventListener: (event, callback) => callbacks.set(event, callback)};
  const fetch = async (url, options) => {
   requests.push({url, options});
+  if(bridgeError)return {ok:false,status:403,json:async()=>({error:bridgeError})};
   return {ok:true,status:200,
     json: async()=>({entries:[{name:'Ole',path:'books/Ole',isDir:true}],revision:'abc',truncated:false}),
     blob: async()=>new Blob(['{"title":"Ole"}'],{type:'application/json'})};
  };
  vm.runInNewContext(script,{window,document,fetch,Blob,console,
-   location:{hostname:'127.0.0.1',href:''},setInterval:()=>{}});
+   location:{hostname:'127.0.0.1',href:'',reload:()=>{reloadCount++;}},setInterval:()=>{}});
  const send = async (method,payload) => {
   const seq = replies.length+1;
   await callbacks.get('message')({source:frame.contentWindow,data:{kind:'mupi.invoke',seq,method,payload}});
   return replies[replies.length-1];
  };
- return {send,requests};
+ return {send,requests,restart,focusCount:()=>focusCount,reloadCount:()=>reloadCount};
 }
 
 test('SMB list stays inside trusted touch bridge; read uses scoped binary URL',async()=>{
@@ -66,4 +70,24 @@ test('preview cannot read shared files; invalid names never reach the host',asyn
   assert.match(result.error,/invalid shared file path/);
  }
  assert.equal(local.requests.length,0);
+});
+
+test('expired touch bridge prompts for an explicit reload without replaying the write',async()=>{
+ const instance = runner(true,'invalid or expired touch session');
+ const result = await instance.send('storage.set',{key:'day',value:1});
+ assert.equal(result.error,'invalid or expired touch session');
+ assert.equal(instance.restart.hidden,false);
+ assert.equal(instance.focusCount(),1);
+ assert.equal(instance.reloadCount(),0);
+ assert.equal(instance.requests.length,1);
+ instance.restart.onclick();
+ assert.equal(instance.reloadCount(),1);
+ assert.equal(instance.requests.length,1);
+});
+
+test('other bridge denials do not offer a session restart',async()=>{
+ const instance = runner(true,'storage permission not granted');
+ const result = await instance.send('storage.set',{key:'day',value:1});
+ assert.equal(result.error,'storage permission not granted');
+ assert.equal(instance.restart.hidden,true);
 });

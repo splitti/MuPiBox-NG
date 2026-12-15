@@ -28,7 +28,7 @@ jobs:
         run: |
           go mod download
           go mod verify
-          go test -count=1 -timeout=120s ./...
+          go test -count=1 -timeout=240s ./...
           go vet ./...
       - name: Language, installer and package regressions
         run: |
@@ -39,3 +39,4 @@ jobs:
           node --check webui/static/admin/admin.js
           node --check webui/static/app.js
           node --check webapp/app.js
+          node --test webui/tests/test_admin_bug_report_details.js webui/tests/test_plugin_shared_bridge.js

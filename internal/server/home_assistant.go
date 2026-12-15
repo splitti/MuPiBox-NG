@@ -41,14 +41,18 @@ type uiStateResponse struct {
 	// Playing is true for playing OR paused media sessions. The UI picks its
 	// idle sequence by it, so pause must not activate stopped-only power stages
 	// that can kill audio or strand the touchscreen (see idle_power.go).
-	Playing             bool   `json:"playing"`
-	SendspinActive      bool   `json:"sendspin_active,omitempty"`
-	SendspinVolume      int    `json:"sendspin_volume,omitempty"`
-	SendspinVolumeKnown bool   `json:"sendspin_volume_known,omitempty"`
-	SendspinTitle       string `json:"sendspin_title,omitempty"`
-	SendspinArtist      string `json:"sendspin_artist,omitempty"`
-	SendspinArtwork     string `json:"sendspin_artwork,omitempty"`
-	SendspinState       string `json:"sendspin_state,omitempty"`
+	Playing             bool    `json:"playing"`
+	SendspinActive      bool    `json:"sendspin_active,omitempty"`
+	SendspinVolume      int     `json:"sendspin_volume,omitempty"`
+	SendspinVolumeKnown bool    `json:"sendspin_volume_known,omitempty"`
+	SendspinTitle       string  `json:"sendspin_title,omitempty"`
+	SendspinArtist      string  `json:"sendspin_artist,omitempty"`
+	SendspinArtwork     string  `json:"sendspin_artwork,omitempty"`
+	SendspinState       string  `json:"sendspin_state,omitempty"`
+	SendspinPosition    float64 `json:"sendspin_position_seconds,omitempty"`
+	SendspinDuration    float64 `json:"sendspin_duration_seconds,omitempty"`
+	SendspinMediaID     string  `json:"sendspin_media_id,omitempty"`
+	SendspinSampleMS    int64   `json:"sendspin_sample_ms,omitempty"`
 	// HAPairing carries the Home Assistant pairing display (one-time code or
 	// "waiting") for the local QML process only, so the UI needs no second
 	// 500 ms poll for it. Never set for network peers or remote app calls.
@@ -112,13 +116,21 @@ func (a *API) noteUIActivity() uint64 {
 }
 
 func (a *API) uiStateResponse() uiStateResponse {
-	snapshotState, snapshot, maActive := a.sendspinPlaybackSnapshot()
+	snapshotState, snapshot, sample, maActive := a.sendspinTimedPlaybackSnapshot()
 	maVolume, maKnown := 0, false
 	maTitle, maArtist, maArtwork, maState := "", "", "", ""
+	var maPosition, maDuration float64
+	var maMediaID string
+	var maSampleMS int64
 	if maActive {
 		maVolume, maKnown = a.sendspinVolumeSnapshot()
 		maTitle, maArtist, maArtwork, _ = sendspinMetadata(snapshot)
 		maState = snapshotState
+		maPosition, maDuration = sendspinTiming(snapshot)
+		maMediaID = sendspinMediaIdentity(snapshot)
+		if !sample.IsZero() {
+			maSampleMS = sample.UnixMilli()
+		}
 		if maState == "" {
 			maState = "playing"
 		}
@@ -143,6 +155,10 @@ func (a *API) uiStateResponse() uiStateResponse {
 		SendspinArtist:      maArtist,
 		SendspinArtwork:     maArtwork,
 		SendspinState:       maState,
+		SendspinPosition:    maPosition,
+		SendspinDuration:    maDuration,
+		SendspinMediaID:     maMediaID,
+		SendspinSampleMS:    maSampleMS,
 	}
 }
 
