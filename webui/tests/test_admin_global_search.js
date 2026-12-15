@@ -40,6 +40,8 @@ for(const locale of ['de','en','es','fr','it','nl','sv']){
 }
 console.log('Admin global search: route matching, keyboard-friendly dialog, translations OK.');
 
-assert(html.includes('href="https://github.com/splitti/MuPiBox-NG/issues/new/choose"'));
+const diagnosticsPanel=html.match(/<fieldset id="diagnostics-fieldset"[\s\S]*?<\/fieldset>/)?.[0];
+assert(diagnosticsPanel?.includes('href="https://github.com/splitti/MuPiBox-NG/issues"'),
+ 'The diagnostics panel must link to the GitHub Issues list');
 
 for(const term of ['profile','profiles','user','users','user accounts','Benutzer','Benutzerkonten','Profilverwaltung'])assert.equal(vm.runInContext(`adminGlobalSearchMatches(${JSON.stringify(term)})[0].key`,ctx),'profiles',term+' must lead directly to user profiles');
