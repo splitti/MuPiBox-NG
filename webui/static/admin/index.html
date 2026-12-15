@@ -1176,7 +1176,13 @@
  </div>
  <p class="hint" data-i18n="sendspin_audio_hint">Sendspin verwendet denselben in MuPiBox gewählten Audio-Ausgang. Der Dienst läuft lokal auf der Box; Audiodaten werden nicht über die MuPiBox-Cloud geleitet.</p>
 </fieldset><fieldset><legend>Spotify</legend>
- <label class="toggle"><input name="spotify_enabled" type="checkbox"> <span data-i18n="provider_enabled">Provider aktiv</span></label>
+ <div class="spotify-autoplay-info" role="group" aria-labelledby="spotify-terms-title">
+  <strong id="spotify-terms-title" data-i18n="spotify_terms_title">Spotify-Nutzungsbedingungen</strong>
+  <p id="spotify-terms-policy"><span data-i18n="spotify_terms_policy">Spotify untersagt den Einsatz seiner Plattform in Angeboten, die sich an Kinder richten. Lass Spotify auf Boxen für Kinder deaktiviert.</span> <a href="https://developer.spotify.com/policy" target="_blank" rel="noopener noreferrer" data-i18n="spotify_terms_policy_link">Spotify Developer Policy</a> · <a href="https://www.spotify.com/legal/end-user-agreement/" target="_blank" rel="noopener noreferrer" data-i18n="spotify_terms_user_link">Spotify-Nutzungsbedingungen</a></p>
+  <label class="toggle"><input name="spotify_terms_accepted" type="checkbox" aria-describedby="spotify-terms-policy spotify-terms-required"> <span data-i18n="spotify_terms_accept">Ich bestätige, dass diese MuPiBox ausschließlich von Erwachsenen genutzt wird und ich Spotify gemäß den geltenden Spotify-Bedingungen nutze.</span></label>
+  <p id="spotify-terms-required" data-i18n="spotify_terms_required">Spotify bleibt gesperrt, bis du die Bestätigung und die Aktivierung des Anbieters gespeichert hast.</p>
+ </div>
+ <label class="toggle"><input name="spotify_enabled" type="checkbox" disabled> <span data-i18n="provider_enabled">Provider aktiv</span></label>
  <div id="spotify-password-warning" class="warning-inline" hidden><span data-i18n="spotify_password_required">Client ID, Soloist API Key und Spotify-Anmeldung sind Zugangsdaten: Zum Speichern muss zuerst ein Admin-Passwort gesetzt werden.</span> <button id="spotify-open-security" type="button" data-i18n="parental_open_security">Sicherheit öffnen</button></div>
 
  <div class="spotify-autoplay-info" role="note">
@@ -1213,7 +1219,7 @@
  <div class="toolbar"><button id="spotify-save-client-secret" class="primary" type="button" data-i18n="spotify_save_client_secret">Client Secret speichern</button></div>
  <div id="spotify-auth-status" class="status-grid"></div>
  <div class="toolbar">
-  <button id="spotify-connect" type="button" data-i18n="spotify_connect">Spotify verbinden</button>
+  <button id="spotify-connect" type="button" data-i18n="spotify_connect" disabled>Spotify verbinden</button>
   <button id="spotify-disconnect" type="button" data-i18n="spotify_disconnect" hidden>Verbindung trennen</button>
  </div>
  <div id="spotify-auth-flow" hidden>

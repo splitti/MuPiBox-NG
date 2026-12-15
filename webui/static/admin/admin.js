@@ -1455,7 +1455,10 @@ function fillSettings(v){
    const text=document.createElement('span');text.textContent=cat.labels?.[v.admin_language||'de']||cat.labels?.de||cat.labels?.en||cat.id;
    label.append(input,text);randomCategoryWrap.append(label);
  });
- field('spotify_enabled').checked=!!spotify.enabled;field('spotify_country').value=spotify.country||'DE';field('spotify_playback_backend').value=spotify.playback_backend||'soloist';
+ field('spotify_terms_accepted').checked=spotify.terms_accepted===true;
+ field('spotify_enabled').checked=!!spotify.enabled;
+ syncSpotifyTermsFields();
+ field('spotify_country').value=spotify.country||'DE';field('spotify_playback_backend').value=spotify.playback_backend||'soloist';
  field('sendspin_enabled').checked=!!sendspin.enabled;field('sendspin_engine').value=sendspin.engine||'go';field('tonstudio_enabled').checked=!!tonstudio.enabled;field('tonstudio_live_enabled').checked=!!tonstudio.live_enabled;field('community_apps_enabled').checked=!!v.services?.community_apps?.enabled;field('gallery_enabled').checked=!!gallery.enabled;field('gallery_nas_folder').value=gallery.nas_folder||'Fotos';field('gallery_immich_enabled').checked=!!gallery.immich_enabled;field('gallery_immich_url').value=gallery.immich_url||'';field('gallery_slideshow_interval_seconds').value=Number(gallery.slideshow_interval_seconds||10);field('gallery_slideshow_fade_tenths').value=Number(gallery.slideshow_fade_tenths??0)/10;field('gallery_slideshow_include_subdirs').checked=!!gallery.slideshow_include_subdirs;field('gallery_slideshow_shuffle').value=gallery.slideshow_shuffle||'off';field('gallery_slideshow_motion').value=gallery.slideshow_motion||'subtle';field('gallery_portrait_zoom').value=gallery.portrait_zoom||'medium';field('sendspin_player_name').value=sendspin.player_name||'';field('sendspin_preferred_codec').value=sendspin.preferred_codec||'pcm';field('sendspin_buffer_ms').value=Number(sendspin.buffer_ms||150);field('sendspin_static_delay_ms').value=Number(sendspin.static_delay_ms||0);
  if($('spotify-client-id'))$('spotify-client-id').value=spotify.client_id||'';
  if($('spotify-soloist-api-key'))$('spotify-soloist-api-key').value='';
@@ -2850,7 +2853,7 @@ max_volume:Number(field('max_volume').value),volume_step_percent:Number(field('v
  // Spotify uses PKCE, which needs none (see docs/spotify.md Phase 3B).
  providers:{
   tidal:{enabled:false,acknowledged:false},
-  spotify:{...(settings?.providers?.spotify||{}),enabled:field('spotify_enabled').checked,country:field('spotify_country').value.trim().toUpperCase(),playback_backend:field('spotify_playback_backend').value},
+  spotify:{...(settings?.providers?.spotify||{}),enabled:field('spotify_enabled').checked,terms_accepted:field('spotify_terms_accepted').checked,country:field('spotify_country').value.trim().toUpperCase(),playback_backend:field('spotify_playback_backend').value},
   music_assistant:{...(settings?.providers?.music_assistant||{}),enabled:field('music_assistant_enabled').checked,server_url:field('music_assistant_server_url').value.trim(),player_id:field('music_assistant_player_id').value,keep_browse_after_play:!field('music_assistant_open_now_playing').checked,album_tap_mode:field('music_assistant_album_tap_mode').value,album_tap_overrides:JSON.parse(field('music_assistant_album_tap_overrides').value||'{}')},
   jellyfin:{...(settings?.providers?.jellyfin||{}),enabled:field('jellyfin_enabled').checked,server_url:field('jellyfin_server_url').value.trim(),user_id:field('jellyfin_user_id').value.trim(),library_id:field('jellyfin_library_id').value.trim()},
   audible:{...(settings?.providers?.audible||{}),enabled:field('audible_enabled').checked,country:field('audible_country').value.trim().toUpperCase()}
@@ -3045,7 +3048,9 @@ async function persistSettingsScope(scope,button=null,automatic=false){
   if(systemChanged&&!window.confirm(t('system_change_confirm','Systemoptionen werden jetzt angewendet. Netzwerk und Dienste können kurz unterbrochen werden. Fortfahren?')))return false;
   if(button)button.disabled=true;
   try{
-   const result=await request('/api/admin/settings',{method:'PUT',body:JSON.stringify(next)});
+   const termsChanged=scope==='spotify'&&next.providers.spotify.terms_accepted!==(settings?.providers?.spotify?.terms_accepted===true);
+   const endpoint=termsChanged?'/api/admin/settings?spotify_terms=true':'/api/admin/settings';
+   const result=await request(endpoint,{method:'PUT',body:JSON.stringify(next)});
    settings=result.settings;
    if(scope==='box-language'){field('language').value=settings.language||'de';$('box-language-status').textContent=t('box_language_saved','Box language saved.')}
    if(scope==='theme'){field('theme').value=settings.theme||'modern-dark';fillCustomTheme(settings.custom_theme);updateThemePreview();syncAdminPresentationTheme();await loadSplashStatus()}
@@ -3056,7 +3061,11 @@ async function persistSettingsScope(scope,button=null,automatic=false){
    if(scope==='effects')fillEffects(settings.display);
    if(scope==='splash-mode'){field('splash_mode').value=settings.display?.splash_mode||'theme';toggleSplashSourceUI();await loadSplashStatus()}
    if(scope==='app-background'){field('app_background_source').value=settings.display?.app_background_source||'theme';field('app_background_id').value=settings.display?.app_background_id||'';field('app_background_adjustment').value=String(settings.display?.app_background_adjustment!==undefined?settings.display.app_background_adjustment:(settings.display?.app_background_dim!==undefined?-settings.display.app_background_dim:0));toggleAppBackgroundUI()}
-   if(scope==='spotify')field('spotify_country').value=settings.providers?.spotify?.country||'DE';
+   if(scope==='spotify'){
+    field('spotify_country').value=settings.providers?.spotify?.country||'DE';
+    syncSpotifyTermsFields();
+    void loadSpotifyAuthStatus();
+   }
    if(scope==='audible')field('audible_country').value=settings.providers?.audible?.country||'DE';
    if(scope==='parental'){fillParentalSettings(settings.parental_control||{});await loadParentalStatus()}
    if(scope==='sendspin'){await loadSendspinStatus();await loadMusicAssistantPlayers()}
@@ -9671,6 +9680,14 @@ $('spotify-sync-run').onclick=async()=>{
  try{await request('/api/admin/spotify/smart-sync/run',{method:'POST',body:'{}'});await loadSpotifySmartSync(false)}
  catch(e){$('spotify-sync-status').textContent=e.message}finally{spotifySyncBusy=false}
 };
+function syncSpotifyTermsFields(){
+ const allowed=field('spotify_terms_accepted').checked;
+ const saved=settings?.providers?.spotify;
+ field('spotify_enabled').disabled=!allowed;
+ $('spotify-terms-required').hidden=allowed&&saved?.terms_accepted===true&&saved?.enabled===true;
+ $('spotify-connect').disabled=!allowed||saved?.terms_accepted!==true||saved?.enabled!==true;
+}
+field('spotify_terms_accepted').addEventListener('change',syncSpotifyTermsFields);
 async function loadSpotifyAuthStatus(){
  if($('spotify-password-warning'))$('spotify-password-warning').hidden=!!authState.protected;
  try{
@@ -9690,9 +9707,9 @@ async function loadSpotifyAuthStatus(){
    statusItem(t('spotify_client_secret_status','Client Secret'),status.client_secret_configured?t('spotify_client_secret_set','Hinterlegt – keine 6-Monats-Grenze'):t('spotify_client_secret_missing','Nicht hinterlegt')),
    ...(status.authorization_expires_at&&!status.client_secret_configured?[statusItem(t('spotify_authorization_until','Konto-Anmeldung gültig bis'),formatReleaseDate(status.authorization_expires_at))]:[]),
    statusItem(t('spotify_soloist_key_configured','Soloist API Key'),status.soloist_key_configured?t('yes','Ja'):t('no','Nein')),
-   statusItem(t('spotify_session','Wiedergabe auf der Box'),status.session_ready?t('spotify_session_ready','Bereit'):t('spotify_session_waiting','Wartet auf Spotify-App'))
+   statusItem(t('spotify_session','Wiedergabe auf der Box'),!status.enabled?t('disabled','Deaktiviert'):status.session_ready?t('spotify_session_ready','Bereit'):t('spotify_session_waiting','Wartet auf Spotify-App'))
   );
-  if(status.connected&&!status.session_ready){
+  if(status.enabled&&status.connected&&!status.session_ready){
    const hint=document.createElement('p');
    hint.className='hint';
    hint.textContent=t('spotify_session_hint','Bis die Box eine Spotify-Sitzung hat, bleiben Spotify-Cover auf dem Display grau. Öffne die Spotify-App im selben WLAN und wähle die Box einmal als Wiedergabegerät aus. Ein neu gespeicherter Soloist-Schlüssel wirkt erst nach einem Neustart.');
@@ -9714,6 +9731,7 @@ async function loadSpotifyAuthStatus(){
   }
   renderSoloistUpdateStatus(status.soloist_update);
   const connect=$('spotify-connect');
+  syncSpotifyTermsFields();
   connect.hidden=!!status.connected&&!reauth;
   connect.textContent=reauth?t('spotify_reconnect','Spotify erneut verbinden'):t('spotify_connect','Spotify verbinden');
   $('spotify-disconnect').hidden=!status.connected;

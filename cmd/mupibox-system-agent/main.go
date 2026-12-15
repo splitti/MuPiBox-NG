@@ -1188,6 +1188,29 @@ func restartIfActive(ctx context.Context, unit string) error {
 	return runCommand(ctx, "systemctl", "restart", unit)
 }
 
+// setSpotifyServices leaves boot enablement alone. The units independently
+// check the saved policy and their selected playback backend before starting.
+func setSpotifyServices(ctx context.Context, enabled bool) error {
+	action := "stop"
+	candidates := []string{"mupibox-spotify.service", "mupibox-soloist.service"}
+	if enabled {
+		action = "start"
+	} else {
+		candidates = append(candidates, "mupibox-soloist-update@auto.service", "mupibox-soloist-update@force.service")
+	}
+	args := []string{action}
+	for _, unit := range candidates {
+		state := systemctlQuery(ctx, "is-enabled", unit)
+		if state != "" && state != "not-found" && (!enabled || !strings.HasPrefix(state, "masked")) {
+			args = append(args, unit)
+		}
+	}
+	if len(args) == 1 {
+		return ctx.Err()
+	}
+	return privilegedSystemctl(ctx, args...)
+}
+
 // restartSpotifyService picks up a regenerated go-librespot config.yml
 // (see internal/providers/spotify.WriteConfig, called by mupibox-ng before
 // requesting this) -- e.g. after the device_name changed to follow a new
@@ -2137,6 +2160,10 @@ func handle(connection net.Conn) {
 	case "system-password":
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		err = updateSystemAccountCredentials(ctx, input.Accounts, input.Password)
+		cancel()
+	case "spotify-services":
+		ctx, cancel := context.WithTimeout(context.Background(), 22*time.Second)
+		err = setSpotifyServices(ctx, input.Enabled)
 		cancel()
 	case "spotify-restart":
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

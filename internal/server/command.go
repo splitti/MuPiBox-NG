@@ -68,6 +68,9 @@ func spotifyURIForTarget(t PlaybackTarget) (string, bool) {
 }
 
 func (a *API) executeSpotifyPlaybackTarget(ctx context.Context, target PlaybackTarget) error {
+	if !a.spotifyUseAllowed() {
+		return spotify.ErrUseDisabled
+	}
 	if err := a.checkTargetTiles(target); err != nil {
 		return err
 	}
@@ -415,7 +418,7 @@ func (a *API) transportVolumeStep() int {
 // property exactly (connected && (playing || paused)) so the backend and
 // the touch UI never disagree about which backend is "active" right now.
 func (a *API) spotifyActive() bool {
-	if a.Spotify == nil {
+	if a.Spotify == nil || !a.spotifyUseAllowed() {
 		return false
 	}
 	s := a.Spotify.Status()

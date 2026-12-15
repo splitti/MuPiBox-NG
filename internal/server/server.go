@@ -424,6 +424,8 @@ type API struct {
 	// SpotifyEmbed reads public embed/oEmbed pages (no Web API quota); nil
 	// disables that source. See spotify_sources.go.
 	SpotifyEmbed               *spotify.EmbedClient
+	SpotifyAllowed             func() bool
+	spotifyServiceSyncPending  bool // guarded by cppPolicyMu during settings saves
 	SpotifyConfigDir           string
 	AudibleHelperPath          string
 	AudiblePythonPath          string
@@ -2795,7 +2797,11 @@ func (a *API) Handler() http.Handler {
 				return
 			}
 		}
-		if err = a.Store.SaveBoxSettings(v); err != nil {
+		save := a.Store.SaveBoxSettings
+		if r.URL.Query().Get("spotify_terms") == "true" {
+			save = a.Store.SaveBoxSettingsWithSpotifyTerms
+		}
+		if err = save(v); err != nil {
 			problem(w, 400, err)
 			return
 		}
@@ -2809,6 +2815,12 @@ func (a *API) Handler() http.Handler {
 			log.Printf("boot splash sync failed: %v", err)
 		}
 		hardwareWarnings := []string{}
+		spotifyEnabled := saved.Providers.SpotifyAllowed()
+		if a.Connectivity != nil && (current.Providers.SpotifyAllowed() != spotifyEnabled || a.spotifyServiceSyncPending) {
+			if err := a.syncSpotifyServices(spotifyEnabled); err != nil {
+				hardwareWarnings = append(hardwareWarnings, "Spotify: "+err.Error())
+			}
+		}
 		// On a route change retain the zero cap until a verified retarget.
 		// Ordinary limit changes may raise the policy only after persistence.
 		if cppLimitChanged && !cppRouteChanged && cppLabSettingsSelected(current) && cppLabSettingsSelected(saved) {
@@ -3218,6 +3230,10 @@ func (a *API) Handler() http.Handler {
 			return
 		}
 		if !a.parentalRequestAllowed(w, r) {
+			return
+		}
+		if spotifyRequiresPermission(r) && !a.spotifyUseAllowed() {
+			problem(w, http.StatusForbidden, spotify.ErrUseDisabled)
 			return
 		}
 		mux.ServeHTTP(w, r)

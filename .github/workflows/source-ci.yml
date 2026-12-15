@@ -39,8 +39,35 @@ jobs:
           CGO_ENABLED: '1'
         run: >-
           go test -short ./internal/server ./internal/discovery
-          ./internal/connectivity ./internal/themepacks
-          -run 'Test(GetHostnameEndpoint|PutHostname.*|NativePowerCapability|UnprotectedAdminAPIRejectsCredentialWrites|SafeInstanceName|SetHostname.*|SyntheticSDKFixtureParity|ImportSyntheticSDKFixtureAndReexport|AboutInfoUsesShippedLegalDocuments|LicenseDisplayName)$'
+          ./internal/connectivity ./internal/themepacks ./cmd/mupibox-system-agent
+          -run 'Test(GetHostnameEndpoint|PutHostname.*|NativePowerCapability|UnprotectedAdminAPIRejectsCredentialWrites|SafeInstanceName|SetHostname.*|SyntheticSDKFixtureParity|ImportSyntheticSDKFixtureAndReexport|AboutInfoUsesShippedLegalDocuments|LicenseDisplayName|SpotifyPolicy.*)
+      - name: Frontend syntax and locale JSON
+        run: |
+          node --check webui/static/admin/admin.js
+          node --check webui/static/app.js
+          node --check webapp/app.js
+          python3 -c 'import json,pathlib; files=list(pathlib.Path("webui/static/admin/locales").glob("*.json")); assert files; [json.loads(p.read_text()) for p in files]'
+      - name: Translation coverage and localized media regression
+        run: |
+          python3 -B scripts/check-i18n.py
+          go test ./internal/server -run 'TestLocalizedMediaCounts|TestLocalizedLocalLibraryPresentation' -count=1
+      - name: Shell syntax
+        run: |
+          bash -n scripts/build-source.sh
+          python3 -B scripts/package-device-test.py --help
+          python3 -B scripts/runtime-build-receipt.py --help
+          python3 -B scripts/verify-device-package.py --help
+      - name: Updater archive regression tests
+        run: go test ./internal/updater -run 'TestExtractTarGz|TestEngine' -count=1
+      - name: Migration packaging tests
+        run: |
+          python3 -B scripts/tests/test_package_device_test.py
+          python3 -B scripts/tests/test_fresh_install_archive.py
+          for script in scripts/install-from-release.sh scripts/build-base-image.sh scripts/install-shell-profile.sh scripts/dietpi-autoinstall.sh scripts/build-qt-guest-runner.sh; do bash -n "$script"; done
+          for profile in generic-lan generic-wifi waveshare-5-dsi-lan waveshare-5-dsi-wifi waveshare-4.3-dsi-lan waveshare-4.3-dsi-wifi; do bash scripts/build-base-image.sh --check --profile "$profile"; done
+      - name: CLA gate unit tests
+        run: python3 -B .github/scripts/test_cla_gate.py
+
       - name: Frontend syntax and locale JSON
         run: |
           node --check webui/static/admin/admin.js

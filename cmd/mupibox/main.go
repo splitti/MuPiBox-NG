@@ -157,6 +157,7 @@ func run() error {
 	}
 	path := flag.String("config", "", "JSON configuration file")
 	showVersion := flag.Bool("version", false, "print version")
+	checkSpotify := flag.Bool("check-spotify", false, "exit successfully only if Spotify is enabled and its terms are confirmed")
 	ttsPrintManifest := flag.Bool("tts-print-manifest", false, "print the built-in Piper voice manifest as TSV (id, language, voice_family, quality, tier, model_url, config_url, license, source_url, speaker_id, model_id) and exit")
 	ttsSyncVoicesDir := flag.String("tts-sync-voices", "", "reconcile a downloaded voices directory against the manifest into the database (requires -config) and exit")
 	flag.Parse()
@@ -184,6 +185,18 @@ func run() error {
 			return errors.New("expected one config object")
 		}
 		cfg.migrate()
+	}
+	if *checkSpotify {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		allowed, err := store.SpotifyAllowedOnDisk(ctx, cfg.DatabasePath)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return spotify.ErrUseDisabled
+		}
+		return nil
 	}
 	stateStore, err := store.Open(cfg.DatabasePath)
 	if err != nil {
@@ -398,8 +411,10 @@ func run() error {
 		soloist := spotify.NewSoloistManager(spotify.SoloistWebSocketURL)
 		soloist.SetLoginRecovery(spotify.SoloistLoginRecovery{
 			MarkerPath: filepath.Join(spotifyConfigDir, "soloist-paired"),
-			Reachable:  spotify.SpotifyReachable,
-			Restart:    connectivityManager.RestartSoloist,
+			Reachable: func(ctx context.Context) bool {
+				return stateStore.SpotifyAllowed() && spotify.SpotifyReachable(ctx)
+			},
+			Restart: connectivityManager.RestartSoloist,
 		})
 		spotifyManager = soloist
 		log.Printf("spotify: playback backend=soloist")
@@ -422,6 +437,8 @@ func run() error {
 	spotifyWebAPI.SetUserTokenSource(spotifyAuth.AccessToken)
 	spotifyWebAPI.SetTokenInvalidator(spotifyAuth.InvalidateToken)
 	spotifyWebAPI.SetMarket(settings.Providers.Spotify.Country)
+	spotifyEmbed := spotify.NewEmbedClient()
+	spotify.GateNetwork(stateStore.SpotifyAllowed, spotifyAuth, spotifyWebAPI, spotifyEmbed)
 	// Artwork cache directory lives alongside backups/spotify config under
 	// the database's own directory -- same "runtime state next to the DB,
 	// never inside the read-only install path" rule as everything else
@@ -432,7 +449,7 @@ func run() error {
 	// there) -- the cache must never use the plain default client for
 	// them.
 	artworkCache.Client = artwork.NewSafeClient(artwork.DisallowLocalAndPrivate, 8*time.Second)
-	api := &server.API{Player: p, AudioAnalysis: audioAnalyzer, Library: lib, Store: stateStore, Connectivity: connectivityManager, Version: version, MusicDir: cfg.MusicDir, ColoringPagesDir: filepath.Join(filepath.Dir(cfg.MusicDir), "coloringpages"), GalleryDir: filepath.Join(cfg.MusicDir, "Fotos"), BackupDir: filepath.Join(filepath.Dir(cfg.DatabasePath), "backups"), SplashStateDir: filepath.Dir(cfg.DatabasePath), NASIndexDir: filepath.Dir(cfg.DatabasePath), SplashAssetsDir: "/opt/mupibox-release/current/ui/qtquick/assets", Spotify: spotifyManager, SpotifyAuth: spotifyAuth, SpotifyWebAPI: spotifyWebAPI, SpotifyDeviceName: spotifyDeviceName, SpotifyEmbed: spotify.NewEmbedClient(), SpotifyConfigDir: spotifyConfigDir, ArtworkCache: artworkCache, Lyrics: lyrics.NewResolver(filepath.Join(filepath.Dir(cfg.DatabasePath), "lyrics-cache")), NewAudioBackend: newAudioBackend, TTSVoicesDir: configuredTTSVoicesDir(cfg), Telemetry: telemetry.New(filepath.Dir(cfg.DatabasePath), stateStore), RequireAdminPassword: !cfg.AllowUnprotectedAdmin}
+	api := &server.API{Player: p, AudioAnalysis: audioAnalyzer, Library: lib, Store: stateStore, Connectivity: connectivityManager, Version: version, MusicDir: cfg.MusicDir, ColoringPagesDir: filepath.Join(filepath.Dir(cfg.MusicDir), "coloringpages"), GalleryDir: filepath.Join(cfg.MusicDir, "Fotos"), BackupDir: filepath.Join(filepath.Dir(cfg.DatabasePath), "backups"), SplashStateDir: filepath.Dir(cfg.DatabasePath), NASIndexDir: filepath.Dir(cfg.DatabasePath), SplashAssetsDir: "/opt/mupibox-release/current/ui/qtquick/assets", Spotify: spotifyManager, SpotifyAuth: spotifyAuth, SpotifyWebAPI: spotifyWebAPI, SpotifyDeviceName: spotifyDeviceName, SpotifyEmbed: spotifyEmbed, SpotifyAllowed: stateStore.SpotifyAllowed, SpotifyConfigDir: spotifyConfigDir, ArtworkCache: artworkCache, Lyrics: lyrics.NewResolver(filepath.Join(filepath.Dir(cfg.DatabasePath), "lyrics-cache")), NewAudioBackend: newAudioBackend, TTSVoicesDir: configuredTTSVoicesDir(cfg), Telemetry: telemetry.New(filepath.Dir(cfg.DatabasePath), stateStore), RequireAdminPassword: !cfg.AllowUnprotectedAdmin}
 	discoveryManager, discoveryErr := discovery.NewManager(stateStore, version, cfg.Listen)
 	if discoveryErr != nil {
 		log.Printf("home assistant discovery unavailable, continuing without mDNS: %v", discoveryErr)
@@ -546,6 +563,7 @@ func run() error {
 		},
 	}).Run(ctx)
 	go spotifyManager.Run(ctx)
+	go api.AlignSpotifyServices()
 	// GPIO controls are optional modules: missing/misconfigured hardware must
 	// never block startup. Buttons, the volume rotary and fan control can be
 	// enabled independently and all share the validated BCM pin namespace.
