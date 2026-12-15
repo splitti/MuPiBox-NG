@@ -1751,6 +1751,12 @@
  <p id="parent-touch-pin-status" class="hint"></p>
  <div class="toolbar"><button type="button" id="parent-touch-pin-save" data-i18n="parent_touch_pin_save">Set PIN</button><button type="button" id="parent-touch-pin-clear" data-i18n="parent_touch_pin_clear">Remove PIN</button></div>
  </fieldset>
+ <fieldset id="parent-profile-audible" hidden>
+ <legend data-i18n="profile_audible_progress_title">Audible progress</legend>
+ <label><span data-i18n="profile_audible_progress_title">Audible progress</span><select id="parent-profile-audible-mode"><option value="local" data-i18n="profile_audible_progress_local">Private local progress</option><option value="shared" data-i18n="profile_audible_progress_shared">Shared Audible account progress</option></select></label>
+ <p class="hint" data-i18n="profile_audible_progress_hint">Shared mode reads and updates the connected Audible account's position. Private positions are retained, never copied. Change this setting only for an inactive profile.</p>
+ <button type="button" id="parent-profile-audible-save" data-i18n="save">Save</button>
+ </fieldset>
  <fieldset id="parent-profile-appearance" hidden>
  <legend data-i18n="parent_profile_appearance">Profile appearance</legend>
  <label><span data-i18n="theme">Theme</span><select id="parent-profile-theme"></select></label>

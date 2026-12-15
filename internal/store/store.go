@@ -5304,6 +5304,10 @@ func (s *Store) ListRecentProgress(limit int) ([]Progress, error) {
 }
 
 func (s *Store) ListRecentProgressForProfile(profile string, limit int) ([]Progress, error) {
+	return s.ListRecentProgressWithPolicy(profile, false, limit)
+}
+
+func (s *Store) ListRecentProgressWithPolicy(profile string, audibleShared bool, limit int) ([]Progress, error) {
 	enabled, err := s.resumePositionsEnabled()
 	if err != nil || !enabled {
 		return nil, err
@@ -5313,7 +5317,7 @@ func (s *Store) ListRecentProgressForProfile(profile string, limit int) ([]Progr
 	} else if limit > 1000 {
 		limit = 1000
 	}
-	filter, args := profileAccountFilter("account_id", profile)
+	filter, args := profileAccountFilter("account_id", profile, audibleShared)
 	args = append(args, limit)
 	rows, err := s.db.Query(`SELECT provider,account_id,media_id,position_ms,duration_ms,context_id,item_index,completed,title,subtitle,cover,context_title,updated_at
   FROM playback_progress WHERE completed=0 AND position_ms>0 AND `+filter+` ORDER BY updated_at DESC LIMIT ?`, args...)
