@@ -206,8 +206,7 @@ Cancel a due slot once handled. An open app receives the host event
 on startup to discover due slots. The app chooses its own sound using its
 existing audio grant. No additional background polling is needed.
 
-Timers survive leaving the app but not a core restart or device power-off
-in this initial implementation. The active profile, version, permission
+Timers are persisted in the existing SQLite settings store and survive app exit, core restart and power-off. A due alarm can only launch when the box is running; the existing five-minute grace window prevents stale alarms from launching after long downtime. The claim is persisted before launch to prevent replay after reboot. The active profile, version, permission
 and parental policy are verified at delivery. An expired timer can open
 its app once during a five-minute grace window, not after a long downtime.
 Disable, uninstall, update, profile deletion or timer permission revocation
@@ -215,3 +214,5 @@ clears affected timers. Remote previews and paired browser sessions cannot
 schedule timers. Standby and hardware power-off are not bypassed. A timed
 launch can interrupt the current app/playback, as with RFID app launch.
 Physical touchscreen and alarm-audio acceptance is still required.
+
+Touch web sessions may renew an expired token within a bounded 24-hour grace period, only from the same-origin trusted runner. A server rejection before dispatch permits a single retry; revoked or unknown sessions and other errors never replay a write. Native sessions retain their original lifetime.

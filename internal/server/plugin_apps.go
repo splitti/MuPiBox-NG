@@ -387,7 +387,10 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		}
 		touchCameraSessions.revokeApp(id)
 		pluginTouchTokens.revokeApp(id)
-		a.pluginTimers.clearApp(id)
+		if err := a.pluginTimers.clearApp(id); err != nil {
+			problem(w, 500, errors.New("could not persist timer removal"))
+			return
+		}
 		installed, err := manager.InstallCatalog(packageBytes, input.ApprovedPermissions, entry)
 		if err != nil {
 			problem(w, 400, err)
@@ -473,7 +476,10 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		}
 		touchCameraSessions.revokeApp(manifest.ID)
 		pluginTouchTokens.revokeApp(manifest.ID)
-		a.pluginTimers.clearApp(manifest.ID)
+		if err := a.pluginTimers.clearApp(manifest.ID); err != nil {
+			problem(w, 500, errors.New("could not persist timer removal"))
+			return
+		}
 		installed, err := manager.Install(blob, approved)
 		if err != nil {
 			problem(w, 400, err)
@@ -517,6 +523,10 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			problem(w, 400, errors.New("enabled is required"))
 			return
 		}
+		if err := a.pluginTimers.clearApp(r.PathValue("id")); err != nil {
+			problem(w, 500, errors.New("could not persist timer removal"))
+			return
+		}
 		if err := manager.SetEnabled(r.PathValue("id"), *input.Enabled); err != nil {
 			problem(w, 400, err)
 			return
@@ -524,7 +534,6 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		if !*input.Enabled {
 			pluginTouchTokens.revokeApp(r.PathValue("id"))
 			webShares.revokeApp(r.PathValue("id"))
-			a.pluginTimers.clearApp(r.PathValue("id"))
 		}
 		app, err := manager.Lookup(r.PathValue("id"))
 		if err != nil {
@@ -553,7 +562,10 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			return
 		}
 		webShares.revokeApp(r.PathValue("id"))
-		a.pluginTimers.clearApp(r.PathValue("id"))
+		if err := a.pluginTimers.clearApp(r.PathValue("id")); err != nil {
+			problem(w, 500, errors.New("could not persist timer removal"))
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /api/admin/plugin-apps/{id}/bridge", func(w http.ResponseWriter, r *http.Request) {
@@ -737,9 +749,32 @@ const status=document.querySelector("#status");
 const touch=document.body.dataset.touch==="true";
 const shared=document.body.dataset.shared==="true";
 const shareRoute="/plugin-apps/share/"+encodeURIComponent(id);
-const token=touch?document.body.dataset.token:"";
+let token=touch?document.body.dataset.token:"";
+let renewal=null;
 const restart=touch?document.querySelector("#session-restart"):null;
 if(restart)restart.onclick=()=>location.reload();
+// Retry only a response explicitly rejected by the server before dispatch.
+ // Network errors, denied permissions and revoked sessions are never replayed.
+ async function touchFetch(route,options){
+  if(!touch)return fetch(route,options);
+  const old=token;
+  const makeOptions=()=>({...options,headers:{...options.headers,"X-MuPiBox-Touch-Session":token}});
+  const response=await fetch(route,makeOptions());
+  if(response.status!==403 || !response.headers || response.headers.get("X-MuPiBox-Touch-Renew")!=="1")return response;
+  if(token===old){
+   if(!renewal)renewal=(async()=>{
+    const r=await fetch("/api/plugin-apps/touch/"+encodeURIComponent(id)+"/renew",{
+      method:"POST",headers:{"Content-Type":"application/json","X-MuPiBox-Touch-Session":old},body:"{}"});
+    if(!r.ok)throw Error("touch session renewal failed");
+    const data=await r.json();
+    if(typeof data.token!=="string"||!(/^[a-f0-9]{64}$/).test(data.token))throw Error("invalid renewal token");
+    token=data.token; cameraActive=false;cameraDevice="";
+    if(cameraLive)cameraLive.hidden=true;
+   })().finally(()=>{renewal=null});
+   try{await renewal}catch(_e){return response}
+  }
+  return fetch(route,makeOptions());
+ }
 const cameraPreapproved=touch&&document.body.dataset.cameraAuto==="true";
 // Paint the chosen QtQuick wallpaper inside Chromium itself. QtWebEngine on
 // Raspberry Pi can show black instead of compositing a transparent WebEngineView
@@ -850,7 +885,7 @@ async function sharedRequest(payload){
   throw Error("invalid shared file path");
  const url=(shared?shareRoute:"/api/plugin-apps/touch/"+encodeURIComponent(id))+"/shared/"+
    target.split("/").map(encodeURIComponent).join("/");
- const response=await fetch(url,{method:"GET",cache:"no-store",
+ const response=await touchFetch(url,{method:"GET",cache:"no-store",
    headers:shared?{"X-MuPiBox-Shared-Read":"1"}:{"X-MuPiBox-Touch-Session":token}});
  if(!response.ok)throw Error("shared file HTTP "+response.status);
  return {blob:await response.blob()};
@@ -886,7 +921,7 @@ async function photoRequest(method,payload){
   if(!["photos","originals","edited"].includes(bucket))throw Error("invalid photo bucket");
   url+="?bucket="+encodeURIComponent(bucket);
  }
- const response=await fetch(url,options);
+ const response=await touchFetch(url,options);
  if(!response.ok){
   const problem=await response.json().catch(()=>({}));
   throw Error(problem.error||"photo HTTP "+response.status);
@@ -926,7 +961,7 @@ if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.cap
   const route=shared?shareRoute+"/bridge":touch?"/api/plugin-apps/touch/"+encodeURIComponent(id)+"/bridge":"/api/admin/plugin-apps/"+encodeURIComponent(id)+"/bridge";
   const headers={"Content-Type":"application/json"};
   if(touch)headers["X-MuPiBox-Touch-Session"]=token;
-  const response=await fetch(route,{
+  const response=await touchFetch(route,{
     method:"POST",headers,
     body:JSON.stringify({method,payload})
   });

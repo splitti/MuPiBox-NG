@@ -11,7 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"log"
 	"mupibox/internal/pluginapps"
+	"mupibox/internal/store"
 )
 
 // Timers belong to the running core, not the WebEngine process. No timer
@@ -36,30 +38,88 @@ type pluginTimer struct {
 }
 type pluginTimerState struct {
 	// Serializes scheduling with administrative cancellation.
-	dispatchMu sync.Mutex
-	mu         sync.Mutex
-	timers     map[pluginTimerKey]pluginTimer
+	dispatchMu  sync.Mutex
+	mu          sync.Mutex
+	timers      map[pluginTimerKey]pluginTimer
+	db          *store.Store
+	loadErr     error
+	initialized bool
 }
 
+// Load once when the core builds its HTTP handler. No disk reads on UI
+// polls. Failed persistence never acknowledges a schedule or launches an alarm.
+func (s *pluginTimerState) initialize(db *store.Store) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.initialized {
+		return s.loadErr
+	}
+	s.initialized = true
+	s.db = db
+	if db == nil {
+		return nil
+	}
+	rows, err := db.LoadCommunityTimers()
+	if err != nil {
+		s.loadErr = err
+		return err
+	}
+	s.timers = make(map[pluginTimerKey]pluginTimer)
+	for _, r := range rows {
+		s.timers[pluginTimerKey{r.AppID, r.Profile, r.Slot}] = pluginTimer{Slot: r.Slot, DueAt: r.DueAt, Delivered: r.Delivered, Version: r.Version}
+	}
+	return nil
+}
+func (s *pluginTimerState) copyLocked() map[pluginTimerKey]pluginTimer {
+	next := make(map[pluginTimerKey]pluginTimer, len(s.timers))
+	for k, t := range s.timers {
+		next[k] = t
+	}
+	return next
+}
+func (s *pluginTimerState) commitLocked(next map[pluginTimerKey]pluginTimer) error {
+	if s.loadErr != nil {
+		return s.loadErr
+	}
+	if s.db != nil {
+		rows := make([]store.CommunityTimer, 0, len(next))
+		for k, t := range next {
+			rows = append(rows, store.CommunityTimer{AppID: k.AppID, Profile: k.Profile, Slot: k.Slot, Version: t.Version, DueAt: t.DueAt.UTC(), Delivered: t.Delivered})
+		}
+		sort.Slice(rows, func(i, j int) bool {
+			a, b := rows[i], rows[j]
+			if a.AppID != b.AppID {
+				return a.AppID < b.AppID
+			}
+			if a.Profile != b.Profile {
+				return a.Profile < b.Profile
+			}
+			return a.Slot < b.Slot
+		})
+		if err := s.db.SaveCommunityTimers(rows); err != nil {
+			return err
+		}
+	}
+	s.timers = next
+	return nil
+}
 func (s *pluginTimerState) set(key pluginTimerKey, version string, delay time.Duration, now time.Time) error {
 	if key.Slot < 1 || key.Slot > 2 || delay < pluginTimerMinDelay || delay > pluginTimerMaxDelay || version == "" {
 		return errors.New("invalid timer slot or delay")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.timers == nil {
-		s.timers = make(map[pluginTimerKey]pluginTimer)
-	}
-	for k, t := range s.timers {
+	next := s.copyLocked()
+	for k, t := range next {
 		if now.Sub(t.DueAt) > pluginTimerMaxDelay {
-			delete(s.timers, k)
+			delete(next, k)
 		}
 	}
-	if _, exists := s.timers[key]; !exists && len(s.timers) >= pluginTimerLimit {
+	if _, exists := next[key]; !exists && len(next) >= pluginTimerLimit {
 		return errors.New("community timer limit reached")
 	}
-	s.timers[key] = pluginTimer{Slot: key.Slot, DueAt: now.Add(delay), Version: version}
-	return nil
+	next[key] = pluginTimer{Slot: key.Slot, DueAt: now.Add(delay), Version: version}
+	return s.commitLocked(next)
 }
 func (s *pluginTimerState) list(id, profile, version string) []pluginTimer {
 	s.mu.Lock()
@@ -73,30 +133,42 @@ func (s *pluginTimerState) list(id, profile, version string) []pluginTimer {
 	sort.Slice(result, func(i, j int) bool { return result[i].Slot < result[j].Slot })
 	return result
 }
-func (s *pluginTimerState) cancel(key pluginTimerKey) {
+func (s *pluginTimerState) cancel(key pluginTimerKey) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.timers, key)
+	next := s.copyLocked()
+	delete(next, key)
+	return s.commitLocked(next)
 }
-func (s *pluginTimerState) clearApp(id string) {
+func (s *pluginTimerState) clearApp(id string) error {
 	s.dispatchMu.Lock()
 	defer s.dispatchMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for key := range s.timers {
-		if key.AppID == id {
-			delete(s.timers, key)
+	next := s.copyLocked()
+	for k := range next {
+		if k.AppID == id {
+			delete(next, k)
 		}
 	}
+	if len(next) == len(s.timers) && s.loadErr == nil {
+		return nil
+	}
+	return s.commitLocked(next)
 }
-func (s *pluginTimerState) clearProfile(profile string) {
+func (s *pluginTimerState) clearProfile(profile string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for key := range s.timers {
-		if key.Profile == profile {
-			delete(s.timers, key)
+	next := s.copyLocked()
+	for k := range next {
+		if k.Profile == profile {
+			delete(next, k)
 		}
 	}
+	if len(next) == len(s.timers) && s.loadErr == nil {
+		return nil
+	}
+	return s.commitLocked(next)
 }
 func timerReady(t pluginTimer, now time.Time) bool {
 	return !t.Delivered && !now.Before(t.DueAt) && now.Sub(t.DueAt) <= pluginTimerLaunchGrace
@@ -137,7 +209,12 @@ func (s *pluginTimerState) claim(profile string, now time.Time) (pluginTimerKey,
 	}
 	if found {
 		timer.Delivered = true
-		s.timers[chosen] = timer
+		next := s.copyLocked()
+		next[chosen] = timer
+		if err := s.commitLocked(next); err != nil {
+			log.Print("community timer: delivery persistence failed")
+			return pluginTimerKey{}, pluginTimer{}, false
+		}
 	}
 	return chosen, timer, found
 }
@@ -165,6 +242,10 @@ func (a *API) handlePluginTimer(w http.ResponseWriter, r *http.Request, manager 
 	defer a.profileSwitchMu.Unlock()
 	a.pluginTimers.dispatchMu.Lock()
 	defer a.pluginTimers.dispatchMu.Unlock()
+	if a.pluginTimers.loadErr != nil {
+		problem(w, 503, errors.New("timer storage unavailable"))
+		return
+	}
 	if !touchRequestIsLocal(r) || !pluginTouchTokens.valid(id, r.Header.Get("X-MuPiBox-Touch-Session")) || !timerPermission(manager, id) {
 		problem(w, 403, errors.New("timer requires an approved local touch session"))
 		return
@@ -204,7 +285,10 @@ func (a *API) handlePluginTimer(w http.ResponseWriter, r *http.Request, manager 
 			problem(w, 400, errors.New("invalid timer slot"))
 			return
 		}
-		a.pluginTimers.cancel(key)
+		if err := a.pluginTimers.cancel(key); err != nil {
+			problem(w, 500, errors.New("could not persist timer cancellation"))
+			return
+		}
 	case "timer.list":
 		if payload.Slot != 0 || payload.DelaySeconds != 0 {
 			problem(w, 400, errors.New("timer.list takes no arguments"))

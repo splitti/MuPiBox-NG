@@ -31,7 +31,10 @@ function runner(touch = true, bridgeError, shared = false) {
  const window = {addEventListener: (event, callback) => callbacks.set(event, callback)};
  const fetch = async (url, options) => {
   requests.push({url, options});
-  if(bridgeError)return {ok:false,status:403,json:async()=>({error:bridgeError})};
+  if(bridgeError==="renewable"){
+   if(url.endsWith("/renew"))return {ok:true,status:200,json:async()=>({token:"c".repeat(64)})};
+   if(options.headers["X-MuPiBox-Touch-Session"]==="b".repeat(64))return {ok:false,status:403,headers:{get:n=>n==="X-MuPiBox-Touch-Renew"?"1":null},json:async()=>({error:"invalid or expired touch session"})};
+  }else if(bridgeError)return {ok:false,status:403,json:async()=>({error:bridgeError})};
   return {ok:true,status:200,
     json: async()=>({entries:[{name:'Ole',path:'books/Ole',isDir:true}],revision:'abc',truncated:false}),
     blob: async()=>new Blob(['{"title":"Ole"}'],{type:'application/json'})};
@@ -116,4 +119,17 @@ test('timer SDK sends commands through the existing touch bridge',async()=>{
  assert.equal(instance.requests[0].url,'/api/plugin-apps/touch/community.buecherkiste/bridge');
  assert.equal(JSON.parse(instance.requests[0].options.body).method,'timer.set');
  assert.equal(instance.requests[0].options.headers['X-MuPiBox-Touch-Session'],'b'.repeat(64));
+});
+
+test("expired web session rotates once and retries only the rejected operation",async()=>{
+ const instance=runner(true,"renewable");
+ const result=await instance.send("storage.set",{key:"day",value:1});
+ assert.ok(result.data);
+ assert.equal(instance.requests.length,3);
+ assert.match(instance.requests[1].url,/\/renew$/);
+ assert.equal(instance.requests[2].options.headers["X-MuPiBox-Touch-Session"],"c".repeat(64));
+ assert.equal(instance.requests[0].options.body,instance.requests[2].options.body);
+ assert.equal(instance.reloadCount(),0);
+ await instance.send("storage.get",{key:"day"});
+ assert.equal(instance.requests.length,4);
 });

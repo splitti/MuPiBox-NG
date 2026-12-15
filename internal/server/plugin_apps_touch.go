@@ -28,6 +28,7 @@ type pluginTouchSession struct {
 	appID          string
 	expires        time.Time
 	rendererClosed chan struct{}
+	renewable      bool
 }
 type touchTokenStore struct {
 	mu     sync.Mutex
@@ -37,6 +38,7 @@ type touchTokenStore struct {
 var pluginTouchTokens = touchTokenStore{tokens: map[string]pluginTouchSession{}}
 
 const touchTokenTTL = 2 * time.Hour
+const touchRenewGrace = 24 * time.Hour
 
 var touchSessionRestartLabels = map[string]string{
 	"de": "Sitzung abgelaufen. App neu öffnen",
@@ -115,7 +117,8 @@ func touchRequestIsLocal(r *http.Request) bool {
 	// but preserve the remote Host header; the UI only uses this fixed address.
 	return requestIsLoopback(r) && (r.Host == "127.0.0.1:8090" || r.Host == "localhost:8090" || r.Host == "127.0.0.1:8080" || r.Host == "localhost:8080")
 }
-func (s *touchTokenStore) new(id string) (string, error) {
+func (s *touchTokenStore) new(id string) (string, error) { return s.issue(id, false) }
+func (s *touchTokenStore) issue(id string, renewable bool) (string, error) {
 	bytes := make([]byte, 32)
 	if _, err := rand.Read(bytes); err != nil {
 		return "", err
@@ -125,7 +128,7 @@ func (s *touchTokenStore) new(id string) (string, error) {
 	defer s.mu.Unlock()
 	now := time.Now()
 	for key, session := range s.tokens {
-		if now.After(session.expires) {
+		if now.After(session.expires) && (!session.renewable || now.After(session.expires.Add(touchRenewGrace))) {
 			s.revokeLocked(key)
 		}
 	}
@@ -138,7 +141,7 @@ func (s *touchTokenStore) new(id string) (string, error) {
 			}
 		}
 	}
-	s.tokens[token] = pluginTouchSession{appID: id, expires: now.Add(touchTokenTTL)}
+	s.tokens[token] = pluginTouchSession{appID: id, expires: now.Add(touchTokenTTL), renewable: renewable}
 	return token, nil
 }
 func (s *touchTokenStore) valid(id, token string) bool {
@@ -149,10 +152,40 @@ func (s *touchTokenStore) valid(id, token string) bool {
 	defer s.mu.Unlock()
 	session, found := s.tokens[token]
 	if !found || time.Now().After(session.expires) {
-		s.revokeLocked(token)
+		if found && session.renewable && time.Now().Before(session.expires.Add(touchRenewGrace)) {
+			s.stopResourcesLocked(token)
+		} else {
+			s.revokeLocked(token)
+		}
 		return false
 	}
 	return subtle.ConstantTimeCompare([]byte(session.appID), []byte(id)) == 1
+}
+
+// A renewable web token is never valid after expiry. Only the trusted host
+// can rotate it within a bounded grace period. Revoked or native tokens
+// cannot be renewed, and the previous token is destroyed before issuing one.
+func (s *touchTokenStore) canRenew(id, token string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.tokens[token]
+	return ok && session.renewable && session.appID == id && !now.Before(session.expires) && now.Before(session.expires.Add(touchRenewGrace))
+}
+func (s *touchTokenStore) renew(id, token string, now time.Time) (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	next := hex.EncodeToString(b)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.tokens[token]
+	if !ok || !session.renewable || session.appID != id || now.Before(session.expires) || !now.Before(session.expires.Add(touchRenewGrace)) {
+		return "", errors.New("touch session not renewable")
+	}
+	s.revokeLocked(token)
+	s.tokens[next] = pluginTouchSession{appID: id, expires: now.Add(touchTokenTTL), renewable: true}
+	return next, nil
 }
 
 // Hold one local HTTP connection for the lifetime of the trusted renderer.
@@ -221,6 +254,9 @@ func (s *touchTokenStore) revokeLocked(token string) {
 		close(closed)
 	}
 	delete(s.tokens, token)
+	s.stopResourcesLocked(token)
+}
+func (s *touchTokenStore) stopResourcesLocked(token string) {
 	touchCameraSessions.revoke(token)
 	communitySpeechGate.stop("touch:" + token)
 	stopPluginAudioOwner("touch:" + token)
@@ -647,6 +683,10 @@ func (a *API) registerPluginAppsTouchRoutes(mux *http.ServeMux, manager *plugina
 			return false
 		}
 		if !pluginTouchTokens.valid(id, r.Header.Get("X-MuPiBox-Touch-Session")) {
+			if pluginTouchTokens.canRenew(id, r.Header.Get("X-MuPiBox-Touch-Session"), time.Now()) {
+				// This header is emitted only before any bridge operation runs.
+				w.Header().Set("X-MuPiBox-Touch-Renew", "1")
+			}
 			problem(w, 403, errors.New("invalid or expired touch session"))
 			return false
 		}
@@ -728,6 +768,30 @@ func (a *API) registerPluginAppsTouchRoutes(mux *http.ServeMux, manager *plugina
 		}
 		jsonResponse(w, 200, map[string]any{"token": token, "permissions": effective, "expiresSeconds": int(touchTokenTTL.Seconds())})
 	})
+	mux.HandleFunc("POST /api/plugin-apps/touch/{id}/renew", func(w http.ResponseWriter, r *http.Request) {
+		if !permit(w, r) {
+			return
+		}
+		// The opaque sandbox cannot send this same-origin authenticated request.
+		// No CORS, native client, admin preview or paired-browser renewal.
+		media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || media != "application/json" || r.Header.Get("Origin") != "http://"+r.Host || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			problem(w, 403, errors.New("trusted touch host required"))
+			return
+		}
+		id := r.PathValue("id")
+		app, err := manager.Lookup(id)
+		if err != nil || !app.Enabled || app.Runtime != "web" || a.parentalGameAllowed(id) != nil {
+			problem(w, 403, errors.New("touch app unavailable"))
+			return
+		}
+		token, err := pluginTouchTokens.renew(id, r.Header.Get("X-MuPiBox-Touch-Session"), time.Now())
+		if err != nil {
+			problem(w, 403, err)
+			return
+		}
+		jsonResponse(w, 200, map[string]string{"token": token})
+	})
 	mux.HandleFunc("GET /plugin-apps/touch", func(w http.ResponseWriter, r *http.Request) {
 		if !permit(w, r) {
 			return
@@ -746,7 +810,7 @@ func (a *API) registerPluginAppsTouchRoutes(mux *http.ServeMux, manager *plugina
 			problem(w, http.StatusForbidden, err)
 			return
 		}
-		token, err := pluginTouchTokens.new(id)
+		token, err := pluginTouchTokens.issue(id, true)
 		if err != nil {
 			problem(w, 500, err)
 			return

@@ -123,6 +123,9 @@ func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, err
 		if state.ActiveProfile == id {
 			return parentProfileList{}, errors.New("select another profile before deleting")
 		}
+		if err := a.pluginTimers.clearProfile(id); err != nil {
+			return parentProfileList{}, errors.New("could not persist timer removal")
+		}
 		delete(state.Profiles, id)
 	case "limit":
 		resolved, err := resolveProfileID(state, id, false)
@@ -293,9 +296,7 @@ func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, err
 		a.gameActivityFraction = 0
 	}
 	a.parentalRuntime = state
-	if in.Action == "delete" {
-		a.pluginTimers.clearProfile(id)
-	}
+
 	return profileList(state), nil
 }
 func (a *API) smartHomeProfiles(w http.ResponseWriter, r *http.Request) {

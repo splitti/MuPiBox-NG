@@ -57,6 +57,12 @@ func (a *API) registerPluginAppGrantRoutes(mux *http.ServeMux, manager *pluginap
 				return
 			}
 		}
+		if input.Permission == "timers" {
+			if err := a.pluginTimers.clearApp(r.PathValue("id")); err != nil {
+				problem(w, 500, errors.New("could not persist timer removal"))
+				return
+			}
+		}
 		grants, err := manager.AppPermissionGrantsSet(r.PathValue("id"), input.Permission, *input.Enabled)
 		if err != nil {
 			problem(w, 403, err)
@@ -72,9 +78,7 @@ func (a *API) registerPluginAppGrantRoutes(mux *http.ServeMux, manager *pluginap
 		// session cannot retain an old capability snapshot.
 		pluginTouchTokens.revokeApp(r.PathValue("id"))
 		touchCameraSessions.revokeApp(r.PathValue("id"))
-		if input.Permission == "timers" && !*input.Enabled {
-			a.pluginTimers.clearApp(r.PathValue("id"))
-		}
+
 		jsonResponse(w, 200, map[string]any{"permissions": grants})
 	})
 }

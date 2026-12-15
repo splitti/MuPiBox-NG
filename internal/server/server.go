@@ -1367,6 +1367,9 @@ func selectWiFiAdapter(w http.ResponseWriter, r *http.Request, a *API, iface str
 	jsonResponse(w, http.StatusAccepted, map[string]any{"primary_interface": target.Interface, "primary_mac": settings.WiFi.PrimaryMAC, "switch_scheduled": true})
 }
 func (a *API) Handler() http.Handler {
+	if err := a.pluginTimers.initialize(a.Store); err != nil {
+		log.Print("community timer storage unavailable")
+	}
 	mux := http.NewServeMux()
 	a.registerTelemetryRoutes(mux)
 	a.registerMaintenanceRoutes(mux)
