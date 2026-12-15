@@ -3794,5 +3794,11 @@
   "profile_manage_select": "Manage profile",
   "profile_rename": "Rename profile",
   "profile_create": "Create profile",
-  "profile_new_name": "New profile name"
+  "profile_new_name": "New profile name",
+ "touch_sleep_enabled": "Sleep timer on display",
+ "touch_sleep_pin": "New parental PIN (4 digits)",
+ "touch_sleep_clear": "Remove PIN protection",
+ "touch_sleep_save": "Save display timer settings",
+ "touch_sleep_pin_on": "PIN active",
+ "touch_sleep_pin_off": "No PIN configured"
 }

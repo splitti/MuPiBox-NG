@@ -565,6 +565,9 @@ type API struct {
 	sendspinHandoffMedia    string // identifies the MA title that yielded to local playback
 	sendspinHandoffSawIdle  bool
 	profileSwitchMu         sync.Mutex
+	touchSleepMu            sync.Mutex
+	touchSleepPINFailures   int
+	touchSleepBlockedUntil  time.Time
 	profilePINFailures      int
 	profilePINBlockedUntil  time.Time
 	parentalRuntimeMu       sync.Mutex

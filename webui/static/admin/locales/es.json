@@ -3794,5 +3794,11 @@
   "profile_manage_select": "Gestionar perfil",
   "profile_rename": "Renombrar perfil",
   "profile_create": "Crear perfil",
-  "profile_new_name": "Nombre del nuevo perfil"
+  "profile_new_name": "Nombre del nuevo perfil",
+ "touch_sleep_enabled": "Temporizador en pantalla",
+ "touch_sleep_pin": "Nuevo PIN parental (4 dígitos)",
+ "touch_sleep_clear": "Eliminar protección PIN",
+ "touch_sleep_save": "Guardar temporizador",
+ "touch_sleep_pin_on": "PIN activo",
+ "touch_sleep_pin_off": "Sin PIN"
 }

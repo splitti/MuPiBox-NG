@@ -3794,5 +3794,11 @@
   "profile_manage_select": "Profiel beheren",
   "profile_rename": "Profiel hernoemen",
   "profile_create": "Profiel maken",
-  "profile_new_name": "Naam van het nieuwe profiel"
+  "profile_new_name": "Naam van het nieuwe profiel",
+ "touch_sleep_enabled": "Slaaptimer op scherm",
+ "touch_sleep_pin": "Nieuwe ouderpincode (4 cijfers)",
+ "touch_sleep_clear": "Pincode verwijderen",
+ "touch_sleep_save": "Schermtimer opslaan",
+ "touch_sleep_pin_on": "Pincode actief",
+ "touch_sleep_pin_off": "Geen pincode ingesteld"
 }
