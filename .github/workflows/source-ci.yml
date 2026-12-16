@@ -53,8 +53,8 @@ jobs:
           node webui/tests/test_admin_navigation.js
           node webui/tests/test_admin_global_search.js
           node webui/tests/test_admin_route_scroll.js
-          node --test webui/tests/test_admin_bug_report_details.js webui/tests/test_plugin_shared_bridge.js
-          node --test ui/qtquick/tests/community-home.test.cjs ui/qtquick/tests/test_plugin_card_art.js
+          node --test webui/tests/test_admin_bug_report_details.js webui/tests/test_plugin_shared_bridge.js webui/tests/test_plugin_catalog.js
+          node --test ui/qtquick/tests/community-home.test.cjs ui/qtquick/tests/test_plugin_card_art.js ui/qtquick/tests/test_plugin_webview_scale.js
           python3 -c 'import json,pathlib; files=list(pathlib.Path("webui/static/admin/locales").glob("*.json")); assert files; [json.loads(p.read_text()) for p in files]'
       - name: Translation coverage and localized media regression
         run: |

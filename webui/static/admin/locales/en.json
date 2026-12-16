@@ -3441,7 +3441,7 @@
   "plugins_catalog_sort_label": "Sort by",
   "plugins_catalog_sort_name": "Name (A–Z)",
   "plugins_catalog_sort_likes": "Likes (most first)",
-  "plugins_catalog_sort_category": "Category (Games, Learning, Creative)",
+  "plugins_catalog_sort_category": "Category (A–Z)",
   "plugins_catalog_sort_status": "Status (updates first)",
   "plugins_catalog_sort_published": "First published (newest first)",
   "plugins_catalog_sort_updated": "Last updated (newest first)",
@@ -3449,6 +3449,8 @@
   "plugins_catalog_category_all": "All apps",
   "plugins_catalog_category_games": "Games",
   "plugins_catalog_category_learning": "Learning",
+  "plugins_catalog_category_music": "Music & audio",
+  "plugins_catalog_category_information": "Daily life & information",
   "plugins_catalog_category_creative": "Creative",
   "plugins_catalog_category_tools": "Tools",
   "plugins_catalog_category_other": "Other",
@@ -3794,5 +3796,11 @@
   "profile_manage_select": "Manage profile",
   "profile_rename": "Rename profile",
   "profile_create": "Create profile",
-  "profile_new_name": "New profile name"
+  "profile_new_name": "New profile name",
+ "touch_sleep_enabled": "Sleep timer on display",
+ "touch_sleep_pin": "New parental PIN (4 digits)",
+ "touch_sleep_clear": "Remove PIN protection",
+ "touch_sleep_save": "Save display timer settings",
+ "touch_sleep_pin_on": "PIN active",
+ "touch_sleep_pin_off": "No PIN configured"
 }

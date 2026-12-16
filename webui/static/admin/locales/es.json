@@ -3441,7 +3441,7 @@
   "plugins_catalog_sort_label": "Ordenar por",
   "plugins_catalog_sort_name": "Nombre (A–Z)",
   "plugins_catalog_sort_likes": "Me gusta (más primero)",
-  "plugins_catalog_sort_category": "Categoría (Juegos, Aprender, Creatividad)",
+  "plugins_catalog_sort_category": "Categoría (A–Z)",
   "plugins_catalog_sort_status": "Estado (actualizaciones primero)",
   "plugins_catalog_sort_published": "Publicación (más recientes)",
   "plugins_catalog_sort_updated": "Última actualización (más recientes)",
@@ -3449,6 +3449,8 @@
   "plugins_catalog_category_all": "Todas las apps",
   "plugins_catalog_category_games": "Juegos",
   "plugins_catalog_category_learning": "Aprender",
+  "plugins_catalog_category_music": "Música y audio",
+  "plugins_catalog_category_information": "Vida diaria e información",
   "plugins_catalog_category_creative": "Creatividad",
   "plugins_catalog_category_tools": "Herramientas",
   "plugins_catalog_category_other": "Otros",
@@ -3794,5 +3796,11 @@
   "profile_manage_select": "Gestionar perfil",
   "profile_rename": "Renombrar perfil",
   "profile_create": "Crear perfil",
-  "profile_new_name": "Nombre del nuevo perfil"
+  "profile_new_name": "Nombre del nuevo perfil",
+ "touch_sleep_enabled": "Temporizador en pantalla",
+ "touch_sleep_pin": "Nuevo PIN parental (4 dígitos)",
+ "touch_sleep_clear": "Eliminar protección PIN",
+ "touch_sleep_save": "Guardar temporizador",
+ "touch_sleep_pin_on": "PIN activo",
+ "touch_sleep_pin_off": "Sin PIN"
 }

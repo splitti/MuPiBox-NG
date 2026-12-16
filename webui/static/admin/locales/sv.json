@@ -3441,7 +3441,7 @@
   "plugins_catalog_sort_label": "Sortera efter",
   "plugins_catalog_sort_name": "Namn (A–Ö)",
   "plugins_catalog_sort_likes": "Gilla (flest först)",
-  "plugins_catalog_sort_category": "Kategori (Spel, Lärande, Kreativt)",
+  "plugins_catalog_sort_category": "Kategori (A–Ö)",
   "plugins_catalog_sort_status": "Status (uppdateringar först)",
   "plugins_catalog_sort_published": "Publicerad (nyast först)",
   "plugins_catalog_sort_updated": "Senast uppdaterad (nyast först)",
@@ -3449,6 +3449,8 @@
   "plugins_catalog_category_all": "Alla appar",
   "plugins_catalog_category_games": "Spel",
   "plugins_catalog_category_learning": "Lärande",
+  "plugins_catalog_category_music": "Musik och ljud",
+  "plugins_catalog_category_information": "Vardag och information",
   "plugins_catalog_category_creative": "Kreativt",
   "plugins_catalog_category_tools": "Verktyg",
   "plugins_catalog_category_other": "Övrigt",
@@ -3794,5 +3796,11 @@
   "profile_manage_select": "Hantera profil",
   "profile_rename": "Byt profilnamn",
   "profile_create": "Skapa profil",
-  "profile_new_name": "Namn på den nya profilen"
+  "profile_new_name": "Namn på den nya profilen",
+ "touch_sleep_enabled": "Insomningstimer på skärmen",
+ "touch_sleep_pin": "Ny föräldra-PIN (4 siffror)",
+ "touch_sleep_clear": "Ta bort PIN-skydd",
+ "touch_sleep_save": "Spara skärmtimer",
+ "touch_sleep_pin_on": "PIN aktiv",
+ "touch_sleep_pin_off": "Ingen PIN inställd"
 }

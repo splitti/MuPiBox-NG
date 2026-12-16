@@ -2238,7 +2238,24 @@ $('parent-photo-limit-save').onclick=()=>{const raw=$('parent-profile-photo-limi
 $('parent-photo-extend').onclick=()=>saveParentPhoto({action:'extend',minutes:10});
 $('parent-photo-free').onclick=()=>{if(window.confirm(t('parent_photos_free','Photo time free today')))void saveParentPhoto({action:'free'})};
 $('parent-photo-reset').onclick=()=>{if(window.confirm(t('parent_photos_reset','Reset photo time today')))void saveParentPhoto({action:'reset'})};
+async function loadTouchSleepSettings(){
+ if(!authState.protected||!authState.authenticated)return;
+ try {
+  const state=await request('/api/admin/parental/touch-sleep');
+  $('touch-sleep-enabled').checked=!!state.enabled;
+  $('touch-sleep-status').textContent=state.pin_required?t('touch_sleep_pin_on','PIN active'):t('touch_sleep_pin_off','No PIN configured');
+ } catch(error) { $('touch-sleep-status').textContent=error.message }
+}
+$('touch-sleep-save').addEventListener('click',async()=>{
+ const input=$('touch-sleep-pin'),clear=$('touch-sleep-clear');
+ const data={enabled:$('touch-sleep-enabled').checked};
+ if(clear.checked)data.pin='';else if(input.value)data.pin=input.value;
+ input.value='';
+ try{await request('/api/admin/parental/touch-sleep',{method:'POST',body:JSON.stringify(data)});clear.checked=false;await loadTouchSleepSettings()}
+ catch(error){$('touch-sleep-status').textContent=error.message}
+});
 async function loadParentalStatus(){
+ void loadTouchSleepSettings();
  try{
   let state=await request('/api/parental-control');renderParentalStatus(state);
   if(authState.protected&&authState.authenticated){try{state=await request('/api/parental-control/parent');renderParentalStatus(state);renderParentalHistory(state)}catch{}}

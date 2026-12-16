@@ -4357,6 +4357,29 @@ func (s *Store) SaveSpotifyAuthorizedAt(at time.Time) error {
 	return s.saveSecretSetting("spotify.authorized_at", at.UTC().Format(time.RFC3339))
 }
 
+// TouchSleepConfig is kept outside public BoxSettings, like admin credentials.
+type TouchSleepConfig struct {
+	Enabled bool   `json:"enabled"`
+	PINHash string `json:"pin_hash,omitempty"`
+}
+
+func (s *Store) LoadTouchSleepConfig() (TouchSleepConfig, error) {
+	var c TouchSleepConfig
+	raw, ok, err := s.loadSecretSetting("parental.touch_sleep")
+	if err != nil || !ok {
+		return c, err
+	}
+	err = json.Unmarshal([]byte(raw), &c)
+	return c, err
+}
+func (s *Store) SaveTouchSleepConfig(c TouchSleepConfig) error {
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	return s.saveSecretSetting("parental.touch_sleep", string(raw))
+}
+
 func (s *Store) loadSecretSetting(key string) (string, bool, error) {
 	var value string
 	err := s.db.QueryRow(`SELECT value FROM settings WHERE key=?`, key).Scan(&value)

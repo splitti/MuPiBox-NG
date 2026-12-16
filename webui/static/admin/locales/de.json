@@ -3441,7 +3441,7 @@
   "plugins_catalog_sort_label": "Sortieren nach",
   "plugins_catalog_sort_name": "Name (A–Z)",
   "plugins_catalog_sort_likes": "Likes (meiste zuerst)",
-  "plugins_catalog_sort_category": "Kategorie (Spiele, Lernen, Kreativ)",
+  "plugins_catalog_sort_category": "Kategorie (A–Z)",
   "plugins_catalog_sort_status": "Status (Updates zuerst)",
   "plugins_catalog_sort_published": "Veröffentlichung (neueste zuerst)",
   "plugins_catalog_sort_updated": "Zuletzt aktualisiert (neueste zuerst)",
@@ -3449,6 +3449,8 @@
   "plugins_catalog_category_all": "Alle Apps",
   "plugins_catalog_category_games": "Spiele",
   "plugins_catalog_category_learning": "Lernen",
+  "plugins_catalog_category_music": "Musik & Audio",
+  "plugins_catalog_category_information": "Alltag & Information",
   "plugins_catalog_category_creative": "Kreativ",
   "plugins_catalog_category_tools": "Werkzeuge",
   "plugins_catalog_category_other": "Sonstige",
@@ -3794,5 +3796,11 @@
   "profile_manage_select": "Profil verwalten",
   "profile_rename": "Profil umbenennen",
   "profile_create": "Profil erstellen",
-  "profile_new_name": "Name des neuen Profils"
+  "profile_new_name": "Name des neuen Profils",
+ "touch_sleep_enabled": "Schlaf-Timer am Display",
+ "touch_sleep_pin": "Neue Eltern-PIN (4 Ziffern)",
+ "touch_sleep_clear": "PIN-Schutz entfernen",
+ "touch_sleep_save": "Display-Timer speichern",
+ "touch_sleep_pin_on": "PIN aktiv",
+ "touch_sleep_pin_off": "Keine PIN eingerichtet"
 }

@@ -158,15 +158,30 @@
     el.classList.toggle('error',Boolean(isError));
   };
   function versionCompare(a,b){
-    const parse=v=>String(v||'').split(/[-+]/)[0].split('.').map(Number);
-    const aa=parse(a),bb=parse(b);
-    for(let i=0;i<3;i++){if((aa[i]||0)!==(bb[i]||0))return (aa[i]||0)>(bb[i]||0)?1:-1}
-    return 0;
+    const parse=v=>String(v||'').split('-',2);
+    const [ac,ap]=parse(a),[bc,bp]=parse(b);
+    const aa=ac.split('.'),bb=bc.split('.');
+    for(let i=0;i<3;i++){
+      const delta=Number(aa[i]||0)-Number(bb[i]||0);
+      if(delta)return Math.sign(delta);
+    }
+    if(ap===bp)return 0;
+    if(!ap)return 1;
+    if(!bp)return -1;
+    const av=ap.split('.'),bv=bp.split('.');
+    for(let i=0;i<Math.min(av.length,bv.length);i++){
+      if(av[i]===bv[i])continue;
+      const an=/^\d+$/.test(av[i]),bn=/^\d+$/.test(bv[i]);
+      if(an&&bn)return Math.sign(Number(av[i])-Number(bv[i]));
+      if(an!==bn)return an?-1:1;
+      return av[i]<bv[i]?-1:1;
+    }
+    return Math.sign(av.length-bv.length);
   }
   let catalogEntries=[], catalogInstalled=[], catalogLikes={}, catalogCounts={}, catalogLikesReady=true;
-  let catalogSort='updated', catalogCategory='all';
+  let catalogSort='category', catalogCategory='all', catalogView='all', catalogQuery='', catalogSession=0;
   const catalogCollator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
-  const catalogCategoryOrder=['games','learning','creative','tools','other'];
+  const catalogCategoryOrder=['games','learning','music','creative','information','tools','other'];
   const catalogCategoryLabels={
     de:{games:'Spiele',learning:'Lernen',creative:'Kreativ',tools:'Werkzeuge',other:'Sonstige'},
     en:{games:'Games',learning:'Learning',creative:'Creative',tools:'Tools',other:'Other'},
@@ -176,12 +191,114 @@
     nl:{games:'Spellen',learning:'Leren',creative:'Creatief',tools:'Hulpmiddelen',other:'Overig'},
     sv:{games:'Spel',learning:'Lärande',creative:'Kreativt',tools:'Verktyg',other:'Övrigt'}
   };
-  const categoryName=value=>(catalogCategoryLabels[lang()]||catalogCategoryLabels.en)[value]||String(value||'');
+  // Store grouping is independent of the child's existing main-menu categories.
+  const storeLabels={
+    de:['Musik & Audio','Alltag & Information','Alle Apps','Installiert','Neu (30 Tage)','Updates verfügbar','Apps suchen','Alle Apps aktualisieren','Aktualisiert','Übersprungen','Fehlgeschlagen'],
+    en:['Music & audio','Daily life & information','All apps','Installed','New (30 days)','Updates available','Search apps','Update all apps','Updated','Skipped','Failed'],
+    es:['Música y audio','Vida diaria e información','Todas las apps','Instaladas','Nuevas (30 días)','Actualizaciones disponibles','Buscar apps','Actualizar todas las apps','Actualizadas','Omitidas','Fallidas'],
+    fr:['Musique et audio','Quotidien et information','Toutes les apps','Installées','Nouvelles (30 jours)','Mises à jour disponibles','Rechercher des apps','Tout mettre à jour','Mises à jour','Ignorées','Échecs'],
+    it:['Musica e audio','Vita quotidiana e informazioni','Tutte le app','Installate','Nuove (30 giorni)','Aggiornamenti disponibili','Cerca app','Aggiorna tutte le app','Aggiornate','Ignorate','Non riuscite'],
+    nl:['Muziek en audio','Dagelijks leven en informatie','Alle apps','Geïnstalleerd','Nieuw (30 dagen)','Updates beschikbaar','Apps zoeken','Alle apps bijwerken','Bijgewerkt','Overgeslagen','Mislukt'],
+    sv:['Musik och ljud','Vardag och information','Alla appar','Installerade','Nya (30 dagar)','Uppdateringar tillgängliga','Sök appar','Uppdatera alla appar','Uppdaterade','Överhoppade','Misslyckade']
+  };
+  const sl=i=>(storeLabels[lang()]||storeLabels.en)[i];
+  const storeDefaults={
+    'community.mupi-klavier':'music','community.mupi-beatbox':'music',
+    'community.mupi-rhythm':'music','community.mupi-weather':'information',
+    'community.countdown':'information'
+  };
+  const storeCategory=app=>{
+    const value=app.storeCategory||storeDefaults[app.id]||app.category;
+    return catalogCategoryOrder.includes(value)?value:'other';
+  };
+  const categoryName=value=>value==='music'?sl(0):value==='information'?sl(1):
+    (catalogCategoryLabels[lang()]||catalogCategoryLabels.en)[value]||String(value||'');
+  function updateCandidates(entries, installed){
+    const local=new Map(installed.map(app=>[app.id,app]));
+    return entries.filter(app=>local.has(app.id)&&versionCompare(local.get(app.id).version,app.version)<0);
+  }
+  function matchesCatalog(app,local,official){
+    if(catalogCategory!=='all'&&storeCategory(app)!==catalogCategory)return false;
+    if(catalogView==='installed'&&!local)return false;
+    if(catalogView==='updates'&&(!official||!local||versionCompare(local.version,app.version)>=0))return false;
+    if(catalogView==='new'){
+      const published=Date.parse(app.publishedAt);
+      const age=Date.now()-published;
+      if(!official||!Number.isFinite(age)||age<0||age>30*86400000)return false;
+    }
+    const query=catalogQuery.trim().toLocaleLowerCase();
+    return !query||[app.name,app.description,app.author,app.id].some(value=>String(value||'').toLocaleLowerCase().includes(query));
+  }
+  function renderStoreControls(entries,installed){
+    const ids=new Set(entries.map(app=>app.id));
+    const all=[...entries,...installed.filter(app=>!ids.has(app.id))];
+    const tiles=byId('plugin-apps-category-tiles');
+    if(tiles){
+      tiles.replaceChildren();
+      const icons=['▦','🎮','📚','♫','✎','☀','⚙','…'];
+      ['all',...catalogCategoryOrder].forEach((value,i)=>{
+        const count=value==='all'?all.length:all.filter(app=>storeCategory(app)===value).length;
+        const button=element('button',icons[i]+' '+(value==='all'?sl(2):categoryName(value))+' ('+count+')');
+        button.type='button';button.setAttribute('aria-pressed',String(catalogCategory===value));
+        button.addEventListener('click',()=>{
+          catalogCategory=value;
+          const select=byId('plugin-apps-category');if(select)select.value=value;
+          renderCatalog(catalogEntries,catalogInstalled);
+        });
+        tiles.append(button);
+      });
+    }
+    const view=byId('plugin-apps-view');
+    if(view){
+      const labels=[sl(2),sl(3),sl(4),sl(5)];
+      view.replaceChildren(...['all','installed','new','updates'].map((value,i)=>{
+        const option=element('option',labels[i]);option.value=value;return option;
+      }));
+      view.value=catalogView;view.setAttribute('aria-label',sl(2));
+    }
+    const search=byId('plugin-apps-search');
+    if(search){search.placeholder=sl(6);search.setAttribute('aria-label',sl(6))}
+    const button=byId('plugin-apps-update-all');
+    if(button){
+      const count=updateCandidates(entries,installed).length;
+      button.textContent=sl(7)+' ('+count+')';button.disabled=busy||!count;
+    }
+  }
+  async function updateAll(){
+    if(busy||refreshInFlight)return;
+    const queue=updateCandidates(catalogEntries,catalogInstalled);
+    if(!queue.length)return;
+    busy=true;renderStoreControls(catalogEntries,catalogInstalled);
+    let updated=0,skipped=0;const failures=[];
+    const session=catalogSession;
+    try{
+      for(let i=0;i<queue.length;i++){
+        if(session!==catalogSession){skipped+=queue.length-i;break}
+        const app=queue[i];
+        catalogStatus(sl(7)+' '+(i+1)+'/'+queue.length+' · '+app.name);
+        try{
+          const current=await req('/api/admin/plugin-apps');
+          const local=(current.apps||[]).find(item=>item.id===app.id);
+          if(session!==catalogSession||!local||versionCompare(local.version,app.version)>=0){skipped++;continue}
+          // Keep the existing archive inspection and explicit permission review.
+          if(await installFromCatalog(app,local,true,session))updated++;else skipped++;
+        }catch(error){failures.push(app.name+': '+error.message)}
+      }
+    }finally{
+      busy=false;
+      if(session!==catalogSession)return;
+      await refresh();
+      if(session!==catalogSession)return;
+      catalogStatus(sl(8)+': '+updated+' · '+sl(9)+': '+skipped+' · '+sl(10)+': '+failures.length+
+        (failures.length?' — '+failures.join('; '):''),failures.length>0);
+      renderStoreControls(catalogEntries,catalogInstalled);
+    }
+  }
   const categoryRank=value=>{
     const idx=catalogCategoryOrder.indexOf(String(value||''));
     return idx<0?catalogCategoryOrder.length:idx;
   };
-  function catalogSorted(entries){
+  function catalogSorted(entries,publishedIds){
     const installed=new Map(catalogInstalled.map(app=>[app.id,app]));
     // Updates first, then installed/current (including newer local
     // versions), then not installed. Date sorts are newest first, with
@@ -191,14 +308,14 @@
       if(!local)return 2;
       return versionCompare(local.version,app.version)<0?0:1;
     };
-    return entries.filter(app=>catalogCategory==='all'||app.category===catalogCategory).sort((a,b)=>{
+    return entries.filter(app=>matchesCatalog(app,installed.get(app.id),publishedIds.has(app.id))).sort((a,b)=>{
       const names=catalogCollator.compare(String(a.name||a.id),String(b.name||b.id));
       if(catalogSort==='likes'){
         const votes=Number(catalogCounts[b.id]||0)-Number(catalogCounts[a.id]||0);
         if(votes!==0)return votes;
       }
       if(catalogSort==='category'){
-        const diff=categoryRank(a.category)-categoryRank(b.category);
+        const diff=categoryRank(storeCategory(a))-categoryRank(storeCategory(b));
         if(diff!==0)return diff;
       }
       if(catalogSort==='status'){
@@ -465,7 +582,7 @@
     return area;
   }
 
-  async function installFromCatalog(app,local){
+  async function installFromCatalog(app,local,updateOnly=false,session=catalogSession){
     // A catalog description alone is not an authorization source. Inspect
     // the checksum-validated archive before showing permission details.
     const reviewed=await req('/api/admin/community-plugin-catalog/'+encodeURIComponent(app.id)+'/details');
@@ -474,11 +591,12 @@
     const perms=Array.isArray(reviewed.permissions)?reviewed.permissions:[];
     const prompt=app.name+' ('+app.id+')\n'+tr('status')+': '+app.version+'\n'+ct('permissions')+':\n'+
       permissionConsentDetails(reviewed)+'\n\n'+(local?ct('updateConfirm'):ct('approve'));
-    if(!window.confirm(prompt))return false;
-    await req('/api/admin/plugin-apps/catalog/'+encodeURIComponent(app.id)+'/install',{
+    if(session!==catalogSession||!window.confirm(prompt)||session!==catalogSession)return false;
+    const result=await req('/api/admin/plugin-apps/catalog/'+encodeURIComponent(app.id)+'/install',{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({version:app.version,sha256:app.sha256,approved_permissions:perms})
+      body:JSON.stringify({version:app.version,sha256:app.sha256,approved_permissions:perms,...(updateOnly?{update_only:true}:{})})
     });
+    if(updateOnly&&(result.id!==app.id||result.version!==app.version))throw Error(tr('mismatch'));
     // Package manager preserves a disabled flag across updates.
     return true;
   }
@@ -660,13 +778,12 @@
     catalogEntries=entries;catalogInstalled=installed;
     const host=byId('plugin-apps-catalog');if(!host)return;
     host.replaceChildren();
+    renderStoreControls(entries,installed);
     const existing=new Map(installed.map(app=>[app.id,app]));
     const publishedIds=new Set(entries.map(app=>app.id));
     // Apps installed from a file must remain manageable even without network.
-    const localOnly=installed.filter(app=>!publishedIds.has(app.id)&&
-      (catalogCategory==='all'||app.category===catalogCategory))
-      .sort((a,b)=>catalogCollator.compare(String(a.name||a.id),String(b.name||b.id)));
-    const visible=[...catalogSorted(entries),...localOnly];
+    const localOnly=installed.filter(app=>!publishedIds.has(app.id));
+    const visible=catalogSorted([...entries,...localOnly],publishedIds);
     if(!visible.length){
       host.append(element('p',entries.length||installed.length?ct('noCategoryApps'):ct('empty'),'hint'));
       return;
@@ -678,7 +795,7 @@
       const info=element('div',null,'plugin-app-details');
       info.append(element('strong',String(app.name||app.id)));
       const metadata=element('div',null,'plugin-catalog-meta');
-      if(app.category)metadata.append(element('span',categoryName(app.category),'plugin-catalog-category'));
+      metadata.append(element('span',categoryName(storeCategory(app)),'plugin-catalog-category'));
       // Only the validated installed manifest is authoritative. Do not infer
       // portrait support from a title or a catalog entry without metadata.
       if(local||!official){
@@ -1049,7 +1166,7 @@
         catalogStatus(ct('unavailable')+' ('+error.message+')',true);
       }
       return apps;
-    }catch(error){status(tr('error')+': '+error.message,true);return null}
+    }catch(error){renderCatalog([],[]);status(tr('error')+': '+error.message,true);return null}
   }
   async function install(){
     const input = byId('plugin-apps-upload');
@@ -1109,13 +1226,21 @@
     });
 
     byId('plugin-apps-sort')?.addEventListener('change',event=>{
-      catalogSort=['name','likes','category','status','published','updated'].includes(event.target.value)?event.target.value:'updated';
+      catalogSort=['name','likes','category','status','published','updated'].includes(event.target.value)?event.target.value:'category';
       renderCatalog(catalogEntries,catalogInstalled);
     });
     byId('plugin-apps-category')?.addEventListener('change',event=>{
-      catalogCategory=['all','games','learning','creative','tools','other'].includes(event.target.value)?event.target.value:'all';
+      catalogCategory=['all',...catalogCategoryOrder].includes(event.target.value)?event.target.value:'all';
       renderCatalog(catalogEntries,catalogInstalled);
     });
+    byId('plugin-apps-search')?.addEventListener('input',event=>{
+      catalogQuery=event.target.value;renderCatalog(catalogEntries,catalogInstalled);
+    });
+    byId('plugin-apps-view')?.addEventListener('change',event=>{
+      catalogView=['all','installed','new','updates'].includes(event.target.value)?event.target.value:'all';
+      renderCatalog(catalogEntries,catalogInstalled);
+    });
+    byId('plugin-apps-update-all')?.addEventListener('click',updateAll);
     byId('plugin-apps-install-webengine')?.addEventListener('click',()=>void repairPrerequisite('webengine'));
     byId('plugin-apps-repair-camera')?.addEventListener('click',()=>void repairPrerequisite('camera'));
     byId('plugin-apps-install')?.addEventListener('click',install);
@@ -1126,7 +1251,7 @@
       if(active&&!catalogPageActive)void refresh();
       catalogPageActive=active;
     });
-    document.addEventListener('mupibox-admin-logout',()=>{catalogPageActive=false});
+    document.addEventListener('mupibox-admin-logout',()=>{catalogPageActive=false;catalogSession++;catalogEntries=[];catalogInstalled=[];renderStoreControls([],[])});
     // A direct link is handled by the authenticated route event, not here.
 
   });
