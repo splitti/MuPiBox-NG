@@ -145,6 +145,7 @@ func TestPrepareRadioSearchArtworkCachesLocalPreview(t *testing.T) {
 
 	api, _ := radioTestAPI(t)
 	api.ArtworkCache = artwork.New(t.TempDir())
+	api.ArtworkCache.Client = imageServer.Client()
 	items := []radioSearchItem{{StationUUID: "station-1", Name: "Test Radio", Cover: imageServer.URL + "/logo.png"}}
 	api.prepareRadioSearchArtwork(context.Background(), items)
 	if !strings.HasPrefix(items[0].CoverPreview, "/api/artwork/") {
@@ -291,6 +292,7 @@ func TestRadioStationCachesArtworkOnInsertAndServesIt(t *testing.T) {
 
 	api, _ := radioTestAPI(t)
 	api.ArtworkCache = artwork.New(t.TempDir())
+	api.ArtworkCache.Client = imgSrv.Client()
 	create := `{"row_id":"radio-row","display_name":"WDR 2","stream_url":"http://stream.example/live","cover":"` + imgSrv.URL + `"}`
 	w := ttsRequest(t, api.Handler(), http.MethodPost, "/api/admin/radio/stations", create)
 	if w.Code != 200 {
@@ -435,6 +437,7 @@ func TestRadioStationDeleteRemovesCachedArtworkFile(t *testing.T) {
 	api, _ := radioTestAPI(t)
 	cacheDir := t.TempDir()
 	api.ArtworkCache = artwork.New(cacheDir)
+	api.ArtworkCache.Client = imgSrv.Client()
 	create := `{"row_id":"radio-row","display_name":"Delete Me","stream_url":"http://stream.example/live","cover":"` + imgSrv.URL + `"}`
 	w := ttsRequest(t, api.Handler(), http.MethodPost, "/api/admin/radio/stations", create)
 	var view map[string]any

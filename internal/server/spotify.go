@@ -86,7 +86,7 @@ func (a *API) spotifyStatusResponse(status spotify.Status) spotifyStatusResponse
 func (a *API) spotifyVolumeSync() *spotifyVolumeEnforcer {
 	a.spotifyVolumeEnforcerInit.Do(func() {
 		a.spotifyVolumeEnforcer.send = func(ctx context.Context, volume int) error {
-			if a.Spotify == nil {
+			if a.Spotify == nil || !a.spotifyUseAllowed() {
 				return nil
 			}
 			return a.Spotify.Client().SetVolume(ctx, volume)
@@ -161,6 +161,9 @@ func (a *API) WireSpotifyArbitration() {
 	// whole box silent (see spotify_start_mute.go).
 	go a.spotifyStartMute.recoverExistingBus()
 	a.Spotify.OnEvent(func(eventType string, status spotify.Status) {
+		if !a.spotifyUseAllowed() {
+			return
+		}
 		// Persist provider-neutral progress on every meaningful state change
 		// and at most every ten seconds while position updates stream in.
 		// "poll"/"position_sync" are periodic position refreshes; all other
@@ -293,7 +296,7 @@ func (a *API) activateSpotifyPlaybackSession(ctx context.Context, client spotify
 
 func (a *API) registerSpotifyRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/spotify/status", func(w http.ResponseWriter, r *http.Request) {
-		if a.Spotify == nil {
+		if a.Spotify == nil || !a.spotifyUseAllowed() {
 			jsonResponse(w, http.StatusOK, spotifyStatusResponse{})
 			return
 		}

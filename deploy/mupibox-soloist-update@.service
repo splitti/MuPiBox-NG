@@ -6,6 +6,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+ExecCondition=/opt/mupibox-release/current/bin/mupibox -config /etc/mupibox-ng/config.json -check-spotify
 User=root
 Group=root
 ExecStart=/usr/local/lib/mupibox-ng/update-soloist.sh %i

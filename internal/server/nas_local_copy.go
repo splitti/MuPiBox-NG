@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,10 +64,11 @@ type NASLocalCopySummary struct {
 }
 
 type nasLocalCopyTask struct {
-	Source string
-	Target string
-	Size   int64
-	Mod    time.Time
+	Source                           string
+	Target                           string
+	SourceRoot, TargetRoot, Relative string
+	Size                             int64
+	Mod                              time.Time
 }
 
 var (
@@ -139,48 +142,128 @@ func (a *API) nasLocalCopyTargetDir(copy store.NASLocalCopy) (string, error) {
 	if root == "." || root == "" {
 		return "", errors.New("local music root unavailable")
 	}
-	target := filepath.Join(root, filepath.FromSlash(copy.Target))
-	rel, err := filepath.Rel(root, target)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", errors.New("NAS local copy target escapes music root")
+	if !store.ValidNASLocalCopyTarget(copy.Target) {
+		return "", errors.New("invalid NAS import target")
 	}
-	return target, nil
+	return filepath.Join(root, filepath.FromSlash(copy.Target)), nil
 }
 
-func (a *API) nasLocalCopyManifestPath(copy store.NASLocalCopy) (string, error) {
-	target, err := a.nasLocalCopyTargetDir(copy)
-	if err != nil {
-		return "", err
+// Use a fixed directory handle and reject symlinks in every child component.
+// The configured music root itself may be a deliberately mounted filesystem.
+func nasOpenDir(parent *os.Root, relative string, create bool) (*os.Root, error) {
+	if relative == "." {
+		return parent.OpenRoot(".")
 	}
-	return filepath.Join(target, nasLocalCopyManifestName), nil
+	if !fs.ValidPath(filepath.ToSlash(relative)) {
+		return nil, errors.New("unsafe NAS directory")
+	}
+	current, err := parent.OpenRoot(".")
+	if err != nil {
+		return nil, err
+	}
+	for _, part := range strings.Split(filepath.ToSlash(relative), "/") {
+		if create {
+			if e := current.Mkdir(part, 0755); e != nil && !os.IsExist(e) {
+				current.Close()
+				return nil, e
+			}
+		}
+		before, e := current.Lstat(part)
+		if e != nil {
+			current.Close()
+			return nil, e
+		}
+		if !before.IsDir() || before.Mode()&os.ModeSymlink != 0 {
+			current.Close()
+			return nil, errors.New("symlink or non-directory in NAS copy path")
+		}
+		next, e := current.OpenRoot(part)
+		current.Close()
+		if e != nil {
+			return nil, e
+		}
+		after, e := next.Stat(".")
+		if e != nil || !os.SameFile(before, after) {
+			next.Close()
+			return nil, errors.New("NAS copy directory changed")
+		}
+		current = next
+	}
+	return current, nil
 }
-
-func (a *API) loadNASLocalCopyManifest(copy store.NASLocalCopy) (NASLocalCopyManifest, bool) {
-	path, err := a.nasLocalCopyManifestPath(copy)
-	if err != nil {
-		return NASLocalCopyManifest{}, false
+func (a *API) nasOpenTarget(copy store.NASLocalCopy, create bool) (*os.Root, error) {
+	if _, err := a.nasLocalCopyTargetDir(copy); err != nil {
+		return nil, err
 	}
-	raw, err := os.ReadFile(path)
+	root, err := os.OpenRoot(a.MusicDir)
 	if err != nil {
-		return NASLocalCopyManifest{}, false
+		return nil, err
 	}
+	defer root.Close()
+	return nasOpenDir(root, filepath.FromSlash(copy.Target), create)
+}
+func readNASLocalCopyManifest(dir *os.Root, copy store.NASLocalCopy) (NASLocalCopyManifest, bool) {
 	var manifest NASLocalCopyManifest
-	if json.Unmarshal(raw, &manifest) != nil || manifest.Target != copy.Target || manifest.SourcePath != copy.Path {
+	before, err := dir.Lstat(nasLocalCopyManifestName)
+	if err != nil || !before.Mode().IsRegular() || before.Size() > 1<<20 {
+		return manifest, false
+	}
+	f, err := dir.Open(nasLocalCopyManifestName)
+	if err != nil {
+		return manifest, false
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !os.SameFile(before, info) {
+		return manifest, false
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
+	if err != nil || len(raw) > 1<<20 || json.Unmarshal(raw, &manifest) != nil || manifest.Target != copy.Target || manifest.SourcePath != copy.Path {
 		return NASLocalCopyManifest{}, false
 	}
 	return manifest, true
 }
-
-func writeNASLocalCopyManifest(path string, manifest NASLocalCopyManifest) error {
+func (a *API) loadNASLocalCopyManifest(copy store.NASLocalCopy) (NASLocalCopyManifest, bool) {
+	dir, err := a.nasOpenTarget(copy, false)
+	if err != nil {
+		return NASLocalCopyManifest{}, false
+	}
+	defer dir.Close()
+	return readNASLocalCopyManifest(dir, copy)
+}
+func nasTempName(prefix string) (string, error) {
+	var random [12]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return "", err
+	}
+	return prefix + hex.EncodeToString(random[:]), nil
+}
+func writeNASLocalCopyManifest(dir *os.Root, manifest NASLocalCopyManifest) error {
 	raw, err := json.Marshal(manifest)
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0640); err != nil {
+	tmp, err := nasTempName(".manifest-")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	f, err := dir.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0640)
+	if err != nil {
+		return err
+	}
+	defer dir.Remove(tmp)
+	if _, err = f.Write(raw); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	return dir.Rename(tmp, nasLocalCopyManifestName)
 }
 
 func (a *API) defaultNASLocalCopyTarget(mount store.NASMount, relative string) string {
@@ -217,17 +300,30 @@ func (a *API) uniqueNASLocalCopyTarget(mount store.NASMount, relative string) st
 }
 
 func collectNASLocalCopyTasks(ctx context.Context, source, target string) ([]nasLocalCopyTask, int, int64, error) {
+	src, err := os.OpenRoot(source)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	defer src.Close()
+	dst, err := os.OpenRoot(target)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	defer dst.Close()
+	return collectNASLocalCopyTasksAt(ctx, src, dst, source, target)
+}
+func collectNASLocalCopyTasksAt(ctx context.Context, src, dst *os.Root, source, target string) ([]nasLocalCopyTask, int, int64, error) {
 	tasks := []nasLocalCopyTask{}
 	totalFiles := 0
 	var totalBytes int64
-	err := filepath.WalkDir(source, func(path string, entry fs.DirEntry, walkErr error) error {
+	err := fs.WalkDir(src.FS(), ".", func(path string, entry fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if walkErr != nil {
 			return walkErr
 		}
-		if path != source && strings.HasPrefix(entry.Name(), ".") {
+		if path != "." && strings.HasPrefix(entry.Name(), ".") {
 			if entry.IsDir() {
 				return filepath.SkipDir
 			}
@@ -249,18 +345,22 @@ func collectNASLocalCopyTasks(ctx context.Context, source, target string) ([]nas
 		if !info.Mode().IsRegular() {
 			return nil
 		}
-		rel, err := filepath.Rel(source, path)
+		rel, err := filepath.Localize(path)
 		if err != nil {
 			return err
 		}
-		dst := filepath.Join(target, rel)
 		totalFiles++
 		totalBytes += info.Size()
-		if existing, statErr := os.Stat(dst); statErr == nil && existing.Mode().IsRegular() &&
-			existing.Size() == info.Size() && existing.ModTime().Equal(info.ModTime()) {
-			return nil
+		if parent, e := nasOpenDir(dst, filepath.Dir(rel), false); e == nil {
+			existing, statErr := parent.Lstat(filepath.Base(rel))
+			parent.Close()
+			if statErr == nil && existing.Mode().IsRegular() && existing.Size() == info.Size() && existing.ModTime().Equal(info.ModTime()) {
+				return nil
+			}
+		} else if !os.IsNotExist(e) {
+			return e
 		}
-		tasks = append(tasks, nasLocalCopyTask{Source: path, Target: dst, Size: info.Size(), Mod: info.ModTime()})
+		tasks = append(tasks, nasLocalCopyTask{Source: filepath.Join(source, rel), Target: filepath.Join(target, rel), SourceRoot: source, TargetRoot: target, Relative: rel, Size: info.Size(), Mod: info.ModTime()})
 		return nil
 	})
 	return tasks, totalFiles, totalBytes, err
@@ -296,47 +396,99 @@ func ensureNASLocalCapacity(path string, required int64) error {
 }
 
 func copyNASLocalFile(ctx context.Context, task nasLocalCopyTask) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(task.Target), 0755); err != nil {
-		return err
-	}
-	src, err := os.Open(task.Source)
+	src, err := os.OpenRoot(task.SourceRoot)
 	if err != nil {
 		return err
 	}
 	defer src.Close()
-	tmp := task.Target + ".part"
-	_ = os.Remove(tmp)
-	dst, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0644)
+	dst, err := os.OpenRoot(task.TargetRoot)
 	if err != nil {
 		return err
 	}
-	ok := false
-	defer func() {
-		_ = dst.Close()
-		if !ok {
-			_ = os.Remove(tmp)
-		}
-	}()
-	if _, err = io.Copy(dst, src); err != nil {
+	defer dst.Close()
+	return copyNASLocalFileAt(ctx, src, dst, task)
+}
+
+type nasContextReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (r nasContextReader) Read(b []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.Read(b)
+}
+func copyNASLocalFileAt(ctx context.Context, srcRoot, dstRoot *os.Root, task nasLocalCopyTask) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err = dst.Sync(); err != nil {
+	if task.Relative == "" || task.Relative == "." || !fs.ValidPath(filepath.ToSlash(task.Relative)) {
+		return errors.New("invalid copy file path")
+	}
+	parent, name := filepath.Dir(task.Relative), filepath.Base(task.Relative)
+	src, err := nasOpenDir(srcRoot, parent, false)
+	if err != nil {
 		return err
 	}
-	if err = dst.Close(); err != nil {
+	defer src.Close()
+	dst, err := nasOpenDir(dstRoot, parent, true)
+	if err != nil {
 		return err
 	}
-	if err = os.Chtimes(tmp, task.Mod, task.Mod); err != nil {
+	defer dst.Close()
+	before, err := src.Lstat(name)
+	if err != nil || !before.Mode().IsRegular() || before.Size() != task.Size || !before.ModTime().Equal(task.Mod) {
+		return errors.New("NAS source changed")
+	}
+	in, err := src.Open(name)
+	if err != nil {
 		return err
 	}
-	if err = os.Rename(tmp, task.Target); err != nil {
+	defer in.Close()
+	actual, err := in.Stat()
+	if err != nil || !os.SameFile(before, actual) || !actual.Mode().IsRegular() {
+		return errors.New("NAS source replaced")
+	}
+	if old, e := dst.Lstat(name); e == nil && !old.Mode().IsRegular() {
+		return errors.New("unsafe NAS copy destination")
+	} else if e != nil && !os.IsNotExist(e) {
+		return e
+	}
+	temp, err := nasTempName(".copy-part-")
+	if err != nil {
 		return err
 	}
-	ok = true
-	return nil
+	out, err := dst.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if err != nil {
+		return err
+	}
+	defer dst.Remove(temp)
+	defer out.Close()
+	n, err := io.Copy(out, io.LimitReader(nasContextReader{ctx, in}, task.Size+1))
+	if err != nil {
+		return err
+	}
+	if n != task.Size {
+		return errors.New("NAS source size changed")
+	}
+	if actual, err = in.Stat(); err != nil || actual.Size() != task.Size || !actual.ModTime().Equal(task.Mod) {
+		return errors.New("NAS source changed during copy")
+	}
+	if err = out.Sync(); err != nil {
+		return err
+	}
+	if err = out.Close(); err != nil {
+		return err
+	}
+	if err = dst.Chtimes(temp, task.Mod, task.Mod); err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	return dst.Rename(temp, name)
 }
 
 func (a *API) setNASLocalCopyJob(id, relative string, status NASLocalCopyStatus) {
@@ -464,13 +616,20 @@ func (a *API) performNASLocalCopy(ctx context.Context, mount store.NASMount, cop
 	if err != nil {
 		return manifest, err
 	}
-	if err = os.MkdirAll(target, 0755); err != nil {
+	srcRoot, err := os.OpenRoot(source)
+	if err != nil {
 		return manifest, err
 	}
+	defer srcRoot.Close()
+	dstRoot, err := a.nasOpenTarget(copy, true)
+	if err != nil {
+		return manifest, err
+	}
+	defer dstRoot.Close()
 	a.setNASLocalCopyJob(mount.ID, copy.Path, NASLocalCopyStatus{
 		Path: copy.Path, Mode: copy.Mode, State: "scanning", Target: copy.Target,
 	})
-	tasks, totalFiles, sourceBytes, err := collectNASLocalCopyTasks(ctx, source, target)
+	tasks, totalFiles, sourceBytes, err := collectNASLocalCopyTasksAt(ctx, srcRoot, dstRoot, source, target)
 	if err != nil {
 		return manifest, err
 	}
@@ -490,7 +649,7 @@ func (a *API) performNASLocalCopy(ctx context.Context, mount store.NASMount, cop
 		if err = ensureNASLocalCapacity(a.MusicDir, task.Size); err != nil {
 			return manifest, err
 		}
-		if err = copyNASLocalFile(ctx, task); err != nil {
+		if err = copyNASLocalFileAt(ctx, srcRoot, dstRoot, task); err != nil {
 			return manifest, err
 		}
 		status.CopiedBytes += task.Size
@@ -501,11 +660,7 @@ func (a *API) performNASLocalCopy(ctx context.Context, mount store.NASMount, cop
 		MountID: mount.ID, SourcePath: copy.Path, Target: copy.Target, Mode: copy.Mode,
 		LastCopy: time.Now().UTC().Format(time.RFC3339), Files: totalFiles, Bytes: sourceBytes, SourceName: mount.Name,
 	}
-	manifestPath, err := a.nasLocalCopyManifestPath(copy)
-	if err != nil {
-		return manifest, err
-	}
-	if err = writeNASLocalCopyManifest(manifestPath, manifest); err != nil {
+	if err = writeNASLocalCopyManifest(dstRoot, manifest); err != nil {
 		return manifest, err
 	}
 	a.setNASLocalCopyJob(mount.ID, copy.Path, NASLocalCopyStatus{
@@ -693,9 +848,37 @@ func (a *API) updateNASLocalCopy(id, relative, mode string, deleteLocal bool) (s
 			}
 			mount.LocalCopies = next
 			if deleteLocal {
-				if target, pathErr := a.nasLocalCopyTargetDir(existing); pathErr == nil {
-					if err := os.RemoveAll(target); err != nil {
-						return store.NASMount{}, err
+				dir, e := a.nasOpenTarget(existing, false)
+				if e != nil && !os.IsNotExist(e) {
+					return store.NASMount{}, e
+				}
+				if e == nil {
+					receipt, ok := readNASLocalCopyManifest(dir, existing)
+					info, statErr := dir.Stat(".")
+					dir.Close()
+					if !ok || receipt.MountID != mount.ID || statErr != nil {
+						return store.NASMount{}, errors.New("refusing deletion of an unverified NAS copy directory")
+					}
+					root, e := os.OpenRoot(a.MusicDir)
+					if e != nil {
+						return store.NASMount{}, e
+					}
+					target := filepath.FromSlash(existing.Target)
+					parent, e := nasOpenDir(root, filepath.Dir(target), false)
+					root.Close()
+					if e != nil {
+						return store.NASMount{}, e
+					}
+					leaf := filepath.Base(target)
+					current, e := parent.Lstat(leaf)
+					if e != nil || !current.IsDir() || !os.SameFile(info, current) {
+						parent.Close()
+						return store.NASMount{}, errors.New("NAS copy directory changed before deletion")
+					}
+					e = parent.RemoveAll(leaf)
+					parent.Close()
+					if e != nil {
+						return store.NASMount{}, e
 					}
 				}
 			}

@@ -522,3 +522,28 @@ func TestGalleryRecursiveSelectionAndServingBoundedByAlbum(t *testing.T) {
 		}
 	}
 }
+
+func TestGalleryHelpersRejectTraversalWithoutHTTPGuard(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "private.jpg"), []byte("image"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	sources := []gallerySource{{ID: "local", Root: root}}
+	for _, album := range []string{"..", "../" + filepath.Base(outside), "escape"} {
+		if _, ok := galleryAlbumDir(sources, "local", album); ok {
+			t.Errorf("accepted album: %q", album)
+		}
+	}
+	for _, name := range []string{"../" + filepath.Base(outside) + "/private.jpg", "escape/private.jpg"} {
+		if _, ok := galleryImageURL("local", "album", root, name); ok {
+			t.Errorf("accepted image: %q", name)
+		}
+	}
+	if _, ok := galleryNestedURL("local", "album", root, galleryNestedPhoto{subdir: "escape", name: "private.jpg"}); ok {
+		t.Fatal("accepted nested symlink")
+	}
+}

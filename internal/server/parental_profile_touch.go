@@ -146,7 +146,7 @@ func (a *API) selectProfileRequest(ctx context.Context, in parentProfileInput, p
 		in.ID = id
 		if a.Player != nil && a.touchProfileState().Active != id {
 			var result parentProfileList
-			err := a.Player.SwitchProgressProfile(store.ProfileProgressRepository{Store: a.Store, Profile: id}, func() error {
+			err := a.Player.SwitchProgressProfile(a.progressRepositoryForProfile(id), func() error {
 				var e error
 				result, e = a.changeParentProfile(in)
 				return e
@@ -204,15 +204,26 @@ func (a *API) registerTouchProfileRoutes(mux *http.ServeMux) {
 func (a *API) InitializeProfileProgress() {
 	if a.Player != nil && a.Store != nil {
 		id := a.activeProgressProfile()
-		a.Player.SetProgressRepository(store.ProfileProgressRepository{Store: a.Store, Profile: id})
+		a.Player.SetProgressRepository(a.progressRepositoryForProfile(id))
 		_ = a.applyProfileVolume(context.Background(), id)
 	}
 }
-func (a *API) activeProgressProfile() string {
+func (a *API) progressRepositoryForProfile(id string) store.ProfileProgressRepository {
 	a.parentalRuntimeMu.Lock()
 	defer a.parentalRuntimeMu.Unlock()
-	return a.loadParentalRuntimeLocked().ActiveProfile
+	p := a.loadParentalRuntimeLocked().Profiles[id]
+	return store.ProfileProgressRepository{Store: a.Store, Profile: id, AudibleShared: p.AudibleSharedProgress}
 }
+
+func (a *API) activeProgressPolicy() store.ProfileProgressRepository {
+	a.parentalRuntimeMu.Lock()
+	defer a.parentalRuntimeMu.Unlock()
+	state := a.loadParentalRuntimeLocked()
+	p, _ := state.CurrentProfile()
+	return store.ProfileProgressRepository{Store: a.Store, Profile: state.ActiveProfile, AudibleShared: p.AudibleSharedProgress}
+}
+
+func (a *API) activeProgressProfile() string { return a.activeProgressPolicy().Profile }
 
 // A preset is relative to the currently permitted box/output maximum.
 // It never changes that maximum and never starts playback.

@@ -69,3 +69,26 @@ func TestListFromZoneTab(t *testing.T) {
 		t.Fatalf("got %#v, want %#v", got, want)
 	}
 }
+
+func TestValidateAtRejectsExternalAlias(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "private")
+	if err := os.WriteFile(outside, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "Escape")); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateAt(root, "Escape"); err == nil {
+		t.Fatal("external timezone alias accepted")
+	}
+	if err := os.WriteFile(filepath.Join(root, "UTC"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("UTC", filepath.Join(root, "Alias")); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateAt(root, "Alias"); err != nil {
+		t.Fatal(err)
+	}
+}

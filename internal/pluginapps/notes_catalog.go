@@ -118,7 +118,16 @@ func (m *Manager) InstallCatalog(blob []byte, approved []string, entry CatalogEn
 	if err != nil {
 		return App{}, err
 	}
-	return m.install(s, approved)
+	return m.install(s, approved, false)
+}
+
+// UpdateCatalog never creates a missing app or replaces an equal/newer version.
+func (m *Manager) UpdateCatalog(blob []byte, approved []string, entry CatalogEntry) (App, error) {
+	s, err := scanCatalogArchive(blob, entry)
+	if err != nil {
+		return App{}, err
+	}
+	return m.install(s, approved, true)
 }
 
 func supportedInstalledRuntime(a Manifest) bool {

@@ -48,6 +48,7 @@ type CatalogEntry struct {
 	PublishedAt    string   `json:"publishedAt,omitempty"`
 	UpdatedAt      string   `json:"updatedAt,omitempty"`
 	Category       string   `json:"category"`
+	StoreCategory  string   `json:"storeCategory,omitempty"`
 	Author         string   `json:"author"`
 	Version        string   `json:"version"`
 	ReleaseTag     string   `json:"releaseTag"`
@@ -175,6 +176,9 @@ func ValidateCatalog(c Catalog) error {
 		case "games", "learning", "creative", "tools", "other":
 		default:
 			return fmt.Errorf("invalid catalog category %q for %q", e.Category, e.ID)
+		}
+		if e.StoreCategory != "" && !ValidStoreCategory(e.StoreCategory) {
+			return fmt.Errorf("invalid store category %q for %q", e.StoreCategory, e.ID)
 		}
 		if err := ValidatePermissions(e.Permissions); err != nil {
 			return fmt.Errorf("invalid catalog permissions for %q: %w", e.ID, err)

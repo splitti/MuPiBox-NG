@@ -60,7 +60,7 @@ func (a *API) handlePluginSDKLibrary(w http.ResponseWriter, r *http.Request, met
 		q := strings.ToLower(strings.TrimSpace(input.Query))
 		localAllowed := a.pluginSDKParentalAllowed("local-library") == nil
 		nasAllowed := a.pluginSDKParentalAllowed("nas-library") == nil
-		results := make([]map[string]any, 0, limit)
+		results := make([]map[string]any, 0, 100)
 		start := min(input.Offset, len(lib.Folders))
 		end := start + min(500, len(lib.Folders)-start)
 		i := start

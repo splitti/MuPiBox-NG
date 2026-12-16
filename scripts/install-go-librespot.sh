@@ -85,13 +85,10 @@ install -m 0644 "$REPO_DIR/deploy/mupibox-wireplumber.service" /etc/systemd/syst
 install -m 0644 "$REPO_DIR/deploy/mupibox-audio-bus.service" /etc/systemd/system/mupibox-audio-bus.service
 systemctl daemon-reload
 
-# Unlike mupibox-system-agent (privileged, opt-in), go-librespot is the
-# actual Phase 3A deliverable: enabling and starting it immediately is the
-# point of running this installer, not an optional extra. Restarting on a
-# re-run picks up a binary/config upgrade; a brief reconnect is an explicit,
-# rare admin action here, not something that happens silently.
 systemctl enable --now mupibox-pipewire.service mupibox-wireplumber.service mupibox-audio-bus.service
-systemctl enable --now mupibox-spotify.service
-systemctl restart mupibox-spotify.service
-
-echo "mupibox-spotify.service installed, enabled and started (it starts after mupibox-ng.service)."
+# Spotify policy is reconciled by mupibox-ng, including on first boot.
+# Never enable a Connect daemon as a side effect of package installation.
+if /opt/mupibox-release/current/bin/mupibox -config /etc/mupibox-ng/config.json -check-spotify >/dev/null 2>&1; then
+    systemctl try-restart mupibox-spotify.service
+fi
+echo "mupibox-spotify.service installed; activation is controlled by Spotify settings."

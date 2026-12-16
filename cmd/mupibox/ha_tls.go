@@ -46,24 +46,12 @@ func homeAssistantTLS(ctx context.Context, handler http.Handler, security *serve
 	}
 	pin := sha256.Sum256(publicDER)
 	security.SPKIFingerprint = hex.EncodeToString(pin[:])
-	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/ha/v1/tls/ca" && r.Method == http.MethodGet {
-			w.Header().Set("Content-Type", "application/x-pem-file")
-			w.Header().Set("Cache-Control", "no-store")
-			_, _ = w.Write(ca)
-			return
-		}
-		if !strings.HasPrefix(r.URL.Path, "/api/ha/v1/") {
-			http.NotFound(w, r)
-			return
-		}
-		handler.ServeHTTP(w, r)
-	})
+
 	listener, err := tls.Listen("tcp", ":8443", &tls.Config{GetCertificate: haCertificateSelectorWithIdentity(dir, cert, identity, time.Now), MinVersion: tls.VersionTLS12})
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
+	srv := &http.Server{Handler: haTLSHandler(handler, ca, additional...), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
 	host, _ := os.Hostname()
 	if host == "" {
 		host = "mupibox"
@@ -91,6 +79,24 @@ func homeAssistantTLS(ctx context.Context, handler http.Handler, security *serve
 	}
 
 	return nil
+}
+
+// Apply the same Host policy to the restricted HA listener and CA endpoint.
+func haTLSHandler(handler http.Handler, ca []byte, additional ...string) http.Handler {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/ha/v1/tls/ca" && r.Method == http.MethodGet {
+			w.Header().Set("Content-Type", "application/x-pem-file")
+			w.Header().Set("Cache-Control", "no-store")
+			_, _ = w.Write(ca)
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, "/api/ha/v1/") {
+			http.NotFound(w, r)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	})
+	return server.RejectForeignHosts(h, additional...)
 }
 
 func secureAdminTLS(ctx context.Context, handler http.Handler, dir string, cert tls.Certificate, identity func() ([]string, []net.IP), additional ...string) error {

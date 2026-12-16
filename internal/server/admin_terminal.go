@@ -102,6 +102,7 @@ func terminalSize(cols, rows int) (uint16, uint16) {
 	if rows > 90 {
 		rows = 90
 	}
+	// Both bounds are explicit before the narrowing conversion.
 	return uint16(cols), uint16(rows)
 }
 

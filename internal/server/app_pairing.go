@@ -329,7 +329,7 @@ func (a *API) registerAppPairingRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /api/app/pair", func(w http.ResponseWriter, r *http.Request) {
 		if !appClientRequest(r) || !requestIsLocalNetwork(r) {
-			problem(w, http.StatusForbidden, fmt.Errorf("pairing is only allowed from the MuPiBox app in the local network"))
+			problem(w, http.StatusForbidden, fmt.Errorf("pairing requires the MuPiBox app and a private, link-local or directly connected network (including routed private VLANs/VPNs)"))
 			return
 		}
 		if a.Store == nil {

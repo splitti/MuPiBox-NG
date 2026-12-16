@@ -260,16 +260,23 @@ if ! systemctl is-active --quiet mupibox-web-port80.socket; then
     echo "WARNING: MuPiBox public library on port 80 unavailable (port occupied or socket failed)." >&2
 fi
 
-# Soloist builds expire after 90 days. Once Soloist exists on the appliance,
-# keep the stable updater wrapper current and a persistent daily timer enabled
-# so the user never has to maintain the playback binary manually. The updater
-# downloads the binary directly from Spotify.
-if [[ -x /usr/local/lib/mupibox-ng/soloist && -x "$ROOT/scripts/update-soloist.sh" ]]; then
+# Keep the stable updater wrapper current even if Soloist has not yet been
+# provisioned. The consent-controlled timer downloads it directly from Spotify.
+if [[ -x "$ROOT/scripts/update-soloist.sh" ]]; then
     install -d -m 0755 /usr/local/lib/mupibox-ng
     install -m 0755 "$ROOT/scripts/update-soloist.sh" /usr/local/lib/mupibox-ng/update-soloist.sh
 fi
-if [[ -x /usr/local/lib/mupibox-ng/soloist ]]; then
-    ensure_enabled mupibox-soloist-update.timer --now
+# Spotify enablement is owned by the backend and its persisted consent.
+# On upgrades also remove legacy boot enablement before the next start.
+if ! "$ROOT/bin/mupibox" -config /etc/mupibox-ng/config.json -check-spotify >/dev/null 2>&1; then
+    for unit in mupibox-soloist-update.timer mupibox-spotify.service mupibox-soloist.service; do
+        if [[ "$(systemctl is-enabled "$unit" 2>/dev/null || true)" == enabled* ]]; then
+            systemctl disable --now "$unit" >/dev/null 2>&1 || true
+        elif systemctl is-active --quiet "$unit"; then
+            systemctl stop "$unit" >/dev/null 2>&1 || true
+        fi
+    done
+    systemctl stop mupibox-soloist-update@auto.service mupibox-soloist-update@force.service >/dev/null 2>&1 || true
 fi
 
 # The wrapper of an older installed release runs this target release's sync

@@ -94,6 +94,22 @@ func normalizeNASPathList(values []string) []string {
 }
 
 // NormalizeNASMount applies the stored form (defaults, trimmed fields) in place.
+// New imports are generated below NAS/. Older valid relative targets must
+// remain usable. Reject the library root, NAS root, absolute paths and
+// non-canonical or hidden segments. File operations additionally use
+// directory handles and verify a matching receipt before explicit deletion.
+func ValidNASLocalCopyTarget(target string) bool {
+	if len(target) > 4096 || target == "" || target == "NAS" || path.IsAbs(target) || path.Clean(target) != target || strings.ContainsAny(target, "\\\x00") {
+		return false
+	}
+	for _, part := range strings.Split(target, "/") {
+		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, ".") {
+			return false
+		}
+	}
+	return true
+}
+
 func NormalizeNASMount(v *NASMount) { normalizeNASMount(v) }
 
 func normalizeNASMount(v *NASMount) {
@@ -262,7 +278,7 @@ func ValidateNASMount(v NASMount) error {
 		if copy.Mode != "once" && copy.Mode != "sync" {
 			return fmt.Errorf("invalid NAS local copy mode %q", copy.Mode)
 		}
-		if copy.Target == "" || path.IsAbs(copy.Target) || copy.Target == ".." || strings.HasPrefix(copy.Target, "../") {
+		if !ValidNASLocalCopyTarget(copy.Target) {
 			return errors.New("invalid NAS local copy target")
 		}
 	}

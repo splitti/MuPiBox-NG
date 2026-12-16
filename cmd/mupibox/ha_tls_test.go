@@ -10,6 +10,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
@@ -288,6 +290,33 @@ func TestHAAdditionalHostnameAddedAndRemovedWithStableIdentity(t *testing.T) {
 	for _, name := range append(original, "127.0.0.1") {
 		if _, err = third.Leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: name}); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestHATLSHandlerHostPolicy(t *testing.T) {
+	h := haTLSHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}), []byte("public-test-certificate"), "box.example.net")
+	for _, tc := range []struct {
+		host, path string
+		code       int
+	}{
+		{"box.local:8443", "/api/ha/v1/info", 204},
+		{"box.example.net:8443", "/api/ha/v1/info", 204},
+		{"192.0.2.1:8443", "/api/ha/v1/tls/ca", 200},
+		{"attacker.example:8443", "/api/ha/v1/tls/ca", 421},
+		{"attacker.example:8443", "/api/ha/v1/info", 421},
+		{"box.local:8443", "/api/admin/settings", 404},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "https://"+tc.host+tc.path, nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.code {
+			t.Errorf("%s %s: got %d want %d", tc.host, tc.path, w.Code, tc.code)
+		}
+		if tc.code == 200 && (w.Body.String() != "public-test-certificate" || w.Header().Get("Cache-Control") != "no-store") {
+			t.Fatal("incorrect CA response")
 		}
 	}
 }

@@ -28,6 +28,7 @@ type pluginTouchSession struct {
 	appID          string
 	expires        time.Time
 	rendererClosed chan struct{}
+	renewable      bool
 }
 type touchTokenStore struct {
 	mu     sync.Mutex
@@ -37,6 +38,17 @@ type touchTokenStore struct {
 var pluginTouchTokens = touchTokenStore{tokens: map[string]pluginTouchSession{}}
 
 const touchTokenTTL = 2 * time.Hour
+const touchRenewGrace = 24 * time.Hour
+
+var touchSessionRestartLabels = map[string]string{
+	"de": "Sitzung abgelaufen. App neu öffnen",
+	"en": "Session expired. Reopen app",
+	"es": "Sesión caducada. Volver a abrir la aplicación",
+	"fr": "Session expirée. Rouvrir l’application",
+	"it": "Sessione scaduta. Riapri l’app",
+	"nl": "Sessie verlopen. App opnieuw openen",
+	"sv": "Sessionen har upphört. Öppna appen igen",
+}
 
 func pluginNoteEffectiveVolume(requested, startup, maximum int) int {
 	if requested <= 0 || startup <= 0 {
@@ -105,7 +117,8 @@ func touchRequestIsLocal(r *http.Request) bool {
 	// but preserve the remote Host header; the UI only uses this fixed address.
 	return requestIsLoopback(r) && (r.Host == "127.0.0.1:8090" || r.Host == "localhost:8090" || r.Host == "127.0.0.1:8080" || r.Host == "localhost:8080")
 }
-func (s *touchTokenStore) new(id string) (string, error) {
+func (s *touchTokenStore) new(id string) (string, error) { return s.issue(id, false) }
+func (s *touchTokenStore) issue(id string, renewable bool) (string, error) {
 	bytes := make([]byte, 32)
 	if _, err := rand.Read(bytes); err != nil {
 		return "", err
@@ -115,7 +128,7 @@ func (s *touchTokenStore) new(id string) (string, error) {
 	defer s.mu.Unlock()
 	now := time.Now()
 	for key, session := range s.tokens {
-		if now.After(session.expires) {
+		if now.After(session.expires) && (!session.renewable || now.After(session.expires.Add(touchRenewGrace))) {
 			s.revokeLocked(key)
 		}
 	}
@@ -128,7 +141,7 @@ func (s *touchTokenStore) new(id string) (string, error) {
 			}
 		}
 	}
-	s.tokens[token] = pluginTouchSession{appID: id, expires: now.Add(touchTokenTTL)}
+	s.tokens[token] = pluginTouchSession{appID: id, expires: now.Add(touchTokenTTL), renewable: renewable}
 	return token, nil
 }
 func (s *touchTokenStore) valid(id, token string) bool {
@@ -139,10 +152,40 @@ func (s *touchTokenStore) valid(id, token string) bool {
 	defer s.mu.Unlock()
 	session, found := s.tokens[token]
 	if !found || time.Now().After(session.expires) {
-		s.revokeLocked(token)
+		if found && session.renewable && time.Now().Before(session.expires.Add(touchRenewGrace)) {
+			s.stopResourcesLocked(token)
+		} else {
+			s.revokeLocked(token)
+		}
 		return false
 	}
 	return subtle.ConstantTimeCompare([]byte(session.appID), []byte(id)) == 1
+}
+
+// A renewable web token is never valid after expiry. Only the trusted host
+// can rotate it within a bounded grace period. Revoked or native tokens
+// cannot be renewed, and the previous token is destroyed before issuing one.
+func (s *touchTokenStore) canRenew(id, token string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.tokens[token]
+	return ok && session.renewable && session.appID == id && !now.Before(session.expires) && now.Before(session.expires.Add(touchRenewGrace))
+}
+func (s *touchTokenStore) renew(id, token string, now time.Time) (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	next := hex.EncodeToString(b)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.tokens[token]
+	if !ok || !session.renewable || session.appID != id || now.Before(session.expires) || !now.Before(session.expires.Add(touchRenewGrace)) {
+		return "", errors.New("touch session not renewable")
+	}
+	s.revokeLocked(token)
+	s.tokens[next] = pluginTouchSession{appID: id, expires: now.Add(touchTokenTTL), renewable: true}
+	return next, nil
 }
 
 // Hold one local HTTP connection for the lifetime of the trusted renderer.
@@ -211,6 +254,9 @@ func (s *touchTokenStore) revokeLocked(token string) {
 		close(closed)
 	}
 	delete(s.tokens, token)
+	s.stopResourcesLocked(token)
+}
+func (s *touchTokenStore) stopResourcesLocked(token string) {
 	touchCameraSessions.revoke(token)
 	communitySpeechGate.stop("touch:" + token)
 	stopPluginAudioOwner("touch:" + token)
@@ -219,6 +265,10 @@ func (s *touchTokenStore) revokeLocked(token string) {
 // Reuse this tightly scoped bridge both for the Admin browser preview and
 // native Qt. Neither caller trusts app-supplied identity or capabilities.
 func (a *API) handlePluginAppBridge(w http.ResponseWriter, r *http.Request, manager *pluginapps.Manager, id string) {
+	a.handlePluginAppBridgeForView(w, r, manager, id, false, nil)
+}
+
+func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Request, manager *pluginapps.Manager, id string, shared bool, sharedAssets []string) {
 	if !a.communityAppsEnabled() {
 		problem(w, http.StatusForbidden, errors.New("community apps disabled"))
 		return
@@ -252,6 +302,26 @@ func (a *API) handlePluginAppBridge(w http.ResponseWriter, r *http.Request, mana
 		problem(w, 400, errors.New("unexpected trailing bridge request"))
 		return
 	}
+	if shared {
+		switch input.Method {
+		case "host.context", "host.capabilities", "config.get", "storage.get", "storage.set":
+		case "shared.list":
+			if len(sharedAssets) == 0 {
+				problem(w, 403, errors.New("shared files not authorized for this session"))
+				return
+			}
+			raw, err := json.Marshal(input)
+			if err != nil {
+				problem(w, 400, err)
+				return
+			}
+			a.servePluginSharedList(w, id, raw, sharedAssets)
+			return
+		default:
+			problem(w, 403, errors.New("method not available in a shared app session"))
+			return
+		}
+	}
 	effectivePermissions, grantsErr := manager.EffectivePermissions(id)
 	if grantsErr != nil {
 		problem(w, http.StatusForbidden, errors.New("app permissions unavailable"))
@@ -268,8 +338,31 @@ func (a *API) handlePluginAppBridge(w http.ResponseWriter, r *http.Request, mana
 	}
 	switch input.Method {
 	case "host.context":
+		if shared {
+			jsonResponse(w, 200, map[string]any{"apiVersion": "1", "sdkRevision": "1.2", "appId": id, "language": a.boxLanguage(), "preview": false, "shared": true})
+			return
+		}
 		jsonResponse(w, 200, map[string]any{"apiVersion": "1", "sdkRevision": "1.2", "appId": id, "language": a.boxLanguage(), "preview": false, "audioSamples": true, "audioSamplePreload": true, "audioMusic": true, "audioMusicPreload": true, "audioMusicPauseResume": true, "audioMusicHoldRestore": true, "audioVolumeControl": true})
 	case "host.capabilities":
+		if shared {
+			var permissions []string
+			if allowed("storage") {
+				permissions = []string{"storage"}
+			}
+			caps := pluginSDKCapabilityList(permissions, false)
+			caps["libraryTrackReferences"] = false
+			if len(sharedAssets) > 0 && allowed("shared-assets") {
+				if methods, ok := caps["methods"].([]map[string]any); ok {
+					for _, method := range methods {
+						if method["method"] == "shared.list" || method["method"] == "shared.read" {
+							method["granted"], method["available"], method["touchOnly"] = true, true, false
+						}
+					}
+				}
+			}
+			jsonResponse(w, 200, caps)
+			return
+		}
 		touchSession := touchRequestIsLocal(r) && pluginTouchTokens.valid(id, r.Header.Get("X-MuPiBox-Touch-Session"))
 		jsonResponse(w, 200, pluginSDKCapabilityList(effectivePermissions, touchSession))
 	case "device.info", "device.system", "device.display", "device.audio", "device.metrics", "playback.status", "playback.queue", "playback.transport", "playback.control", "playback.seek", "playback.volume", "playback.select":
@@ -321,6 +414,12 @@ func (a *API) handlePluginAppBridge(w http.ResponseWriter, r *http.Request, mana
 			return
 		}
 		a.pluginCommunityLinks(w, input.Method, input.Payload)
+	case "weather.forecast":
+		if id != "community.mupi-weather" || !allowed("weather") || !allowed("storage") {
+			problem(w, 403, errors.New("weather permission not granted"))
+			return
+		}
+		a.handlePluginWeather(w, r, manager, id, input.Payload)
 	case "homeassistant.list", "homeassistant.command":
 		if !allowed("homeassistant") {
 			problem(w, 403, errors.New("homeassistant permission not granted"))
@@ -521,6 +620,12 @@ func (a *API) handlePluginAppBridge(w http.ResponseWriter, r *http.Request, mana
 			return
 		}
 		jsonResponse(w, 200, map[string]any{"value": value, "revision": revision})
+	case "timer.set", "timer.list", "timer.cancel":
+		if !allowed("timers") {
+			problem(w, 403, errors.New("timer permission not granted"))
+			return
+		}
+		a.handlePluginTimer(w, r, manager, id, input.Method, input.Payload)
 	case "storage.get":
 		if !allowed("storage") {
 			problem(w, 403, errors.New("storage permission not granted"))
@@ -584,6 +689,10 @@ func (a *API) registerPluginAppsTouchRoutes(mux *http.ServeMux, manager *plugina
 			return false
 		}
 		if !pluginTouchTokens.valid(id, r.Header.Get("X-MuPiBox-Touch-Session")) {
+			if pluginTouchTokens.canRenew(id, r.Header.Get("X-MuPiBox-Touch-Session"), time.Now()) {
+				// This header is emitted only before any bridge operation runs.
+				w.Header().Set("X-MuPiBox-Touch-Renew", "1")
+			}
 			problem(w, 403, errors.New("invalid or expired touch session"))
 			return false
 		}
@@ -665,6 +774,30 @@ func (a *API) registerPluginAppsTouchRoutes(mux *http.ServeMux, manager *plugina
 		}
 		jsonResponse(w, 200, map[string]any{"token": token, "permissions": effective, "expiresSeconds": int(touchTokenTTL.Seconds())})
 	})
+	mux.HandleFunc("POST /api/plugin-apps/touch/{id}/renew", func(w http.ResponseWriter, r *http.Request) {
+		if !permit(w, r) {
+			return
+		}
+		// The opaque sandbox cannot send this same-origin authenticated request.
+		// No CORS, native client, admin preview or paired-browser renewal.
+		media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || media != "application/json" || r.Header.Get("Origin") != "http://"+r.Host || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			problem(w, 403, errors.New("trusted touch host required"))
+			return
+		}
+		id := r.PathValue("id")
+		app, err := manager.Lookup(id)
+		if err != nil || !app.Enabled || app.Runtime != "web" || a.parentalGameAllowed(id) != nil {
+			problem(w, 403, errors.New("touch app unavailable"))
+			return
+		}
+		token, err := pluginTouchTokens.renew(id, r.Header.Get("X-MuPiBox-Touch-Session"), time.Now())
+		if err != nil {
+			problem(w, 403, err)
+			return
+		}
+		jsonResponse(w, 200, map[string]string{"token": token})
+	})
 	mux.HandleFunc("GET /plugin-apps/touch", func(w http.ResponseWriter, r *http.Request) {
 		if !permit(w, r) {
 			return
@@ -683,7 +816,7 @@ func (a *API) registerPluginAppsTouchRoutes(mux *http.ServeMux, manager *plugina
 			problem(w, http.StatusForbidden, err)
 			return
 		}
-		token, err := pluginTouchTokens.new(id)
+		token, err := pluginTouchTokens.issue(id, true)
 		if err != nil {
 			problem(w, 500, err)
 			return
@@ -699,17 +832,9 @@ func (a *API) registerPluginAppsTouchRoutes(mux *http.ServeMux, manager *plugina
 				controller = "true"
 			}
 		}
-		html := strings.NewReplacer(
-			"__APP_ID__", id,
-			"__ENTRY__", app.Entry,
-			"__CONTROLLER__", controller,
-			"__CAMERA_AUTO__", map[bool]string{true: "true", false: "false"}[a.parentalCameraApproved(id)],
-			"__BACKGROUND__", app.Settings.Background,
-			"__TOUCH_TOKEN__", token,
-		).Replace(pluginTouchRunnerPage)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; frame-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'")
-		_, _ = io.WriteString(w, html)
+		renderPluginHostPage(w, pluginTouchHostTemplate, pluginHostPageData{AppID: app.ID, Entry: app.Entry, Controller: controller, CameraAuto: map[bool]string{true: "true", false: "false"}[a.parentalCameraApproved(id)], Background: app.Settings.Background, TouchToken: token, SessionRestart: resolveLabel(touchSessionRestartLabels, a.boxLanguage())})
 	})
 	mux.HandleFunc("GET /plugin-apps/touch/runner.js", func(w http.ResponseWriter, r *http.Request) {
 		if !permit(w, r) {
@@ -836,4 +961,4 @@ func (a *API) registerPluginAppsTouchRoutes(mux *http.ServeMux, manager *plugina
 // The browser page is trusted but the game iframe is not: allow-scripts ONLY,
 // no same-origin, navigation, popups, forms or privileged Admin permissions.
 // A local QML back button works even when a web game hangs.
-const pluginTouchRunnerPage = `<!doctype html><html lang="de" data-background="__BACKGROUND__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>MuPiBox Community App</title><style>html,body{margin:0;width:100%;height:100%;background:#101e36;color:white;font-family:system-ui}body{overflow:hidden}html[data-background="system"],body[data-background="system"]{background:transparent}#theme-wallpaper{position:absolute;inset:0;pointer-events:none;background-size:cover;background-position:center;background-repeat:no-repeat}iframe{position:relative;width:100%;height:100%;border:0;background:transparent}#close,#status{display:none}[hidden]{display:none!important}#camera-live{position:absolute;z-index:19;top:6px;right:8px;background:#702d38;color:white;border:2px solid #ff9a9a;border-radius:9px;font-size:15px;font-weight:bold;padding:7px 11px}#camera-consent{position:absolute;z-index:20;inset:0;background:#061528ed;display:flex;justify-content:center;align-items:center}#camera-consent section{background:#203652;border:2px solid #a9ccef;border-radius:16px;padding:20px;max-width:90%;font-size:19px;text-align:center}#camera-consent button{font-size:19px;border-radius:10px;border:2px solid #a1c9ef;padding:10px 16px;background:#285a89;color:white;margin:12px 5px 0}#camera-consent p{font-size:15px;color:#d5e6f5}</style></head><body data-touch="true" data-token="__TOUCH_TOKEN__" data-app-id="__APP_ID__" data-entry="__ENTRY__" data-controller="__CONTROLLER__" data-camera-auto="__CAMERA_AUTO__" data-background="__BACKGROUND__"><div id="theme-wallpaper" aria-hidden="true" hidden></div><span id="status"></span><button id="close" type="button">Close</button><button id="camera-live" type="button" hidden>● Kamera aktiv · Stop</button><div id="camera-consent" hidden><section><strong>USB-Kamera einschalten?</strong><p>Diese App möchte Bilder der angeschlossenen Kamera anzeigen. Die Aufnahmen bleiben lokal auf der MuPiBox.</p><button id="camera-deny" type="button">Abbrechen</button><button id="camera-allow" type="button">Kamera erlauben</button></section></div><iframe id="game" title="MuPiBox Community Game" sandbox="allow-scripts"></iframe><script src="/plugin-apps/touch/runner.js"></script></body></html>`
+const pluginTouchRunnerPage = `<!doctype html><html lang="de" data-background="{{.Background}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>MuPiBox Community App</title><style>html,body{margin:0;width:100%;height:100%;background:#101e36;color:white;font-family:system-ui}body{overflow:hidden}html[data-background="system"],body[data-background="system"]{background:transparent}#theme-wallpaper{position:absolute;inset:0;pointer-events:none;background-size:cover;background-position:center;background-repeat:no-repeat}iframe{position:relative;width:100%;height:100%;border:0;background:transparent}#close,#status{display:none}#session-restart{position:absolute;z-index:18;bottom:16px;left:50%;transform:translateX(-50%);max-width:90%;min-height:44px;background:#203652;color:white;border:2px solid #a9ccef;border-radius:10px;padding:8px 16px;font-size:17px}[hidden]{display:none!important}#camera-live{position:absolute;z-index:19;top:6px;right:8px;background:#702d38;color:white;border:2px solid #ff9a9a;border-radius:9px;font-size:15px;font-weight:bold;padding:7px 11px}#camera-consent{position:absolute;z-index:20;inset:0;background:#061528ed;display:flex;justify-content:center;align-items:center}#camera-consent section{background:#203652;border:2px solid #a9ccef;border-radius:16px;padding:20px;max-width:90%;font-size:19px;text-align:center}#camera-consent button{font-size:19px;border-radius:10px;border:2px solid #a1c9ef;padding:10px 16px;background:#285a89;color:white;margin:12px 5px 0}#camera-consent p{font-size:15px;color:#d5e6f5}</style></head><body data-touch="true" data-token="{{.TouchToken}}" data-app-id="{{.AppID}}" data-entry="{{.Entry}}" data-controller="{{.Controller}}" data-camera-auto="{{.CameraAuto}}" data-background="{{.Background}}"><div id="theme-wallpaper" aria-hidden="true" hidden></div><span id="status"></span><button id="close" type="button">Close</button><button id="session-restart" type="button" hidden>{{.SessionRestart}}</button><button id="camera-live" type="button" hidden>● Kamera aktiv · Stop</button><div id="camera-consent" hidden><section><strong>USB-Kamera einschalten?</strong><p>Diese App möchte Bilder der angeschlossenen Kamera anzeigen. Die Aufnahmen bleiben lokal auf der MuPiBox.</p><button id="camera-deny" type="button">Abbrechen</button><button id="camera-allow" type="button">Kamera erlauben</button></section></div><iframe id="game" title="MuPiBox Community Game" sandbox="allow-scripts"></iframe><script src="/plugin-apps/touch/runner.js"></script></body></html>`

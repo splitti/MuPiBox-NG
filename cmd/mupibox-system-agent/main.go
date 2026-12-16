@@ -1188,6 +1188,58 @@ func restartIfActive(ctx context.Context, unit string) error {
 	return runCommand(ctx, "systemctl", "restart", unit)
 }
 
+// setSpotifyServices reconciles the optional Spotify units with consent.
+// Do not unmask administrator-masked units or enable missing units.
+func setSpotifyServices(ctx context.Context, enabled bool) error {
+	units := []string{"mupibox-soloist-update.timer", "mupibox-spotify.service", "mupibox-soloist.service"}
+	states, active := unitStates(ctx, units)
+	if enabled {
+		var installed []string
+		for _, unit := range units {
+			state := states[unit]
+			if state != "" && state != "not-found" && !strings.HasPrefix(state, "masked") {
+				installed = append(installed, unit)
+			}
+		}
+		// The backend ExecConditions select exactly one playback process.
+		if err := runSystemctlCommands(ctx, enableUnitsCommands(installed, states, active, true)); err != nil {
+			return err
+		}
+		if !active[units[0]] && states[units[0]] != "" && states[units[0]] != "not-found" && !strings.HasPrefix(states[units[0]], "masked") {
+			// Also provisions Soloist on first consent. Do not block Admin on a download.
+			return privilegedSystemctl(ctx, "start", "--no-block", "mupibox-soloist-update@auto.service")
+		}
+		return ctx.Err()
+	}
+	// Stop the timer, cancel updates, then stop playback. Even an
+	// activating (not yet active) unit must not survive consent revocation.
+	var errs []error
+	stopUnits := func(group []string) {
+		for _, unit := range group {
+			if state := states[unit]; state != "" && state != "not-found" {
+				active[unit] = true
+			}
+		}
+		if err := runSystemctlCommands(ctx, disableUnitsCommands(group, states, active)); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	stopUnits(units[:1])
+	var updates []string
+	for _, unit := range []string{"mupibox-soloist-update@auto.service", "mupibox-soloist-update@force.service"} {
+		if state := systemctlQuery(ctx, "is-enabled", unit); state != "" && state != "not-found" {
+			updates = append(updates, unit)
+		}
+	}
+	if len(updates) > 0 {
+		if err := privilegedSystemctl(ctx, append([]string{"stop"}, updates...)...); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	stopUnits(units[1:])
+	return errors.Join(append(errs, ctx.Err())...)
+}
+
 // restartSpotifyService picks up a regenerated go-librespot config.yml
 // (see internal/providers/spotify.WriteConfig, called by mupibox-ng before
 // requesting this) -- e.g. after the device_name changed to follow a new
@@ -2137,6 +2189,10 @@ func handle(connection net.Conn) {
 	case "system-password":
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		err = updateSystemAccountCredentials(ctx, input.Accounts, input.Password)
+		cancel()
+	case "spotify-services":
+		ctx, cancel := context.WithTimeout(context.Background(), 22*time.Second)
+		err = setSpotifyServices(ctx, input.Enabled)
 		cancel()
 	case "spotify-restart":
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

@@ -14,8 +14,8 @@ shipped as static asset files.
 
 | Component | Version | Purpose | License | Source |
 | --- | --- | --- | --- | --- |
-| github.com/mattn/go-sqlite3 | v1.14.32 | SQLite database driver (CGO) | MIT | github.com/mattn/go-sqlite3 |
-| github.com/coder/websocket | v1.8.15 | WebSocket client (Spotify/admin) | ISC | github.com/coder/websocket |
+| github.com/mattn/go-sqlite3 | v1.14.53 | SQLite database driver (CGO) | MIT | github.com/mattn/go-sqlite3 |
+| github.com/coder/websocket | v1.8.16 | WebSocket client (Spotify/admin) | ISC | github.com/coder/websocket |
 | github.com/skip2/go-qrcode | v0.0.0-20200617195104-da1b6568686e | QR code generation for the on-device admin link | MIT | github.com/skip2/go-qrcode |
 | golang.org/x/sys | v0.51.0 | low-level syscalls | BSD-3-Clause | golang.org/x/sys |
 | github.com/grandcat/zeroconf | v1.0.0 | mDNS/Zeroconf announcement for Home Assistant discovery | MIT | github.com/grandcat/zeroconf |
@@ -24,9 +24,9 @@ shipped as static asset files.
 | golang.org/x/net | v0.65.0 | IPv4/IPv6 multicast sockets (via zeroconf) | BSD-3-Clause | golang.org/x/net |
 | golang.org/x/crypto | v0.61.0 | HKDF for remote app encryption, ed25519 (via miekg/dns) | BSD-3-Clause | golang.org/x/crypto |
 | Sendspin player (MuPiBox variant) | v1.8.2-mupibox.4 | Music Assistant playback, separate process; downstream cubic volume curve and monotonic synchronization | Apache-2.0; linked module licenses in `LICENSES/sendspin-dependencies.txt` | github.com/Sendspin/sendspin-go, pinned commit 830294f67f2a19607a7cdab0e11a3a3f71bd2749; patches in `patches/sendspin-v1.8.2-mupibox-volume.patch`, `patches/sendspin-v1.8.2-mupibox-clock.patch` and `patches/sendspin-v1.8.2-mupibox-discovery.patch`, `patches/sendspin-v1.8.2-mupibox-dependencies.patch` (included under LICENSES in device packages) |
-| github.com/eclipse/paho.mqtt.golang | v1.5.1 | MQTT client | EPL-2.0 OR EDL-1.0 | github.com/eclipse/paho.mqtt.golang (LICENSES/paho-mqtt-*.txt) |
+| github.com/eclipse/paho.mqtt.golang | v1.5.2 | MQTT client | EPL-2.0 OR EDL-1.0 | github.com/eclipse/paho.mqtt.golang (LICENSES/paho-mqtt-*.txt) |
 | github.com/gorilla/websocket | v1.5.3 | MQTT WebSocket dependency | BSD-2-Clause | github.com/gorilla/websocket (LICENSES/gorilla-websocket.txt) |
-| golang.org/x/sync | v0.17.0 | MQTT synchronization | BSD-3-Clause | golang.org/x/sync (LICENSES/go-x-sync.txt) |
+| golang.org/x/sync | v0.19.0 | MQTT synchronization | BSD-3-Clause | golang.org/x/sync (LICENSES/go-x-sync.txt) |
 | Optional Sendspin C++ receiver | v1.0.1-mupibox.2 | Separate process for encrypted Music Assistant playback | Apache-2.0, with upstream dependency terms | LICENSES/sendspin-cpp-dependencies.txt; patches/ and scripts/build-sendspin-cpp-bookworm.sh |
 | Go standard library and runtime | toolchain used for the release build | compiled into every MuPiBox binary | BSD-3-Clause (same text as golang.org/x/sys) | go.dev |
 | Press Start 2P font | — | retro theme UI font (`ui/qtquick/assets/PressStart2P-Regular.ttf`) | SIL Open Font License 1.1 | scripts/press-start-2p.txt |
@@ -669,3 +669,7 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## GeoNames German postal code data
+
+Approximate German postcode centroids derived from the public GeoNames postal code dataset (https://www.geonames.org/), CC BY 4.0 as stated in the downloaded source archive. See internal/server/weatherdata/README.md for provenance, transformations and attribution. This data is distributed separately from the source-code licence.

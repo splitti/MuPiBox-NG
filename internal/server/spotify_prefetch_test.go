@@ -34,7 +34,7 @@ func spotifyPrefetchTestAPI(t *testing.T, mux *http.ServeMux) (api *API, db *sto
 	manager.Start()
 	t.Cleanup(manager.Stop)
 	spotifyAPI.TTSManager = manager
-	spotifyAPI.ArtworkCache = &artwork.Cache{Dir: artworkDir}
+	spotifyAPI.ArtworkCache = &artwork.Cache{Dir: artworkDir, Client: &http.Client{Timeout: 5 * time.Second}}
 	installTestVoice(t, spotifyDB, "de-voice", "de-DE")
 	if w := ttsRequest(t, spotifyAPI.Handler(), http.MethodPut, "/api/admin/tts/config", `{"enabled":true,"language":"de-DE","voice_id":"de-voice","background_cpu_percent":30,"pre_rendering_enabled":true}`); w.Code != 200 {
 		t.Fatalf("enable tts failed: %d %s", w.Code, w.Body.String())

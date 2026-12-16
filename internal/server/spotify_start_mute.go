@@ -123,7 +123,7 @@ func (a *API) finishSpotifyStartMute(gen uint64) {
 	if !current {
 		return
 	}
-	if started && a.Spotify != nil {
+	if started && a.Spotify != nil && a.spotifyUseAllowed() {
 		if status := a.Spotify.Status(); status.Track != nil && status.Track.URI == uri {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			if err := a.Spotify.Client().Seek(ctx, pos); err != nil {

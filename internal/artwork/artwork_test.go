@@ -21,6 +21,7 @@ func TestFetchDownloadsAndCaches(t *testing.T) {
 	defer srv.Close()
 
 	c := New(t.TempDir())
+	c.Client = srv.Client()
 	path, err := c.Fetch(context.Background(), "spotify:album:abc", srv.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +70,7 @@ func TestFetchIsACacheHitOnSecondCall(t *testing.T) {
 	defer srv.Close()
 
 	c := New(t.TempDir())
+	c.Client = srv.Client()
 	if _, err := c.Fetch(context.Background(), "spotify:album:same", srv.URL); err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +94,7 @@ func TestFetchConcurrentCallsShareOneDownload(t *testing.T) {
 	defer srv.Close()
 
 	c := New(t.TempDir())
+	c.Client = srv.Client()
 	const n = 5
 	var wg sync.WaitGroup
 	errs := make([]error, n)
@@ -122,6 +125,7 @@ func TestFetchDownloadFailureLeavesNoCacheEntry(t *testing.T) {
 
 	dir := t.TempDir()
 	c := New(dir)
+	c.Client = srv.Client()
 	if _, err := c.Fetch(context.Background(), "spotify:album:broken", srv.URL); err == nil {
 		t.Fatal("expected an error for a 500 response")
 	}
@@ -144,6 +148,7 @@ func TestFetchOversizedResponseIsRejected(t *testing.T) {
 
 	dir := t.TempDir()
 	c := New(dir)
+	c.Client = srv.Client()
 	if _, err := c.Fetch(context.Background(), "spotify:album:huge", srv.URL); err == nil {
 		t.Fatal("expected an error for an oversized response")
 	}
@@ -190,6 +195,7 @@ func TestFetchDistinctKeysGetDistinctFiles(t *testing.T) {
 	defer srv.Close()
 
 	c := New(t.TempDir())
+	c.Client = srv.Client()
 	p1, err := c.Fetch(context.Background(), "spotify:album:1", srv.URL+"?id=1")
 	if err != nil {
 		t.Fatal(err)
@@ -276,6 +282,7 @@ func TestGenerationChangesOnPutDownloadAndDelete(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := New(t.TempDir())
+	c.Client = srv.Client()
 	last := c.Generation()
 	step := func(name string, fn func() error) {
 		t.Helper()
@@ -296,5 +303,19 @@ func TestGenerationChangesOnPutDownloadAndDelete(t *testing.T) {
 	}
 	if c.Generation() != last {
 		t.Fatal("a cache hit changed the generation")
+	}
+}
+
+func TestDefaultCacheRejectsLoopbackEvenWithoutCallerValidation(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "image/png")
+		w.Write([]byte("image"))
+	}))
+	defer srv.Close()
+	c := New(t.TempDir())
+	if _, err := c.Fetch(context.Background(), "private", srv.URL); err == nil || hits.Load() != 0 {
+		t.Fatal("default client reached a prohibited local address")
 	}
 }

@@ -286,6 +286,7 @@ type ExternalPlayTarget struct {
 }
 
 type API struct {
+	pluginTimers                pluginTimerState
 	smartListening              smartListeningReport
 	smartAlbumStop              smartAlbumStopState
 	smartCaptureEpoch           atomic.Uint64
@@ -424,6 +425,12 @@ type API struct {
 	// SpotifyEmbed reads public embed/oEmbed pages (no Web API quota); nil
 	// disables that source. See spotify_sources.go.
 	SpotifyEmbed               *spotify.EmbedClient
+	SpotifyAllowed             func() bool
+	spotifyRuntimeMu           sync.Mutex
+	spotifyRuntimeCtx          context.Context
+	spotifyRuntimeCancel       context.CancelFunc
+	spotifyManagerMu           sync.Mutex
+	spotifyServiceSyncPending  bool // guarded by cppPolicyMu during settings saves
 	SpotifyConfigDir           string
 	AudibleHelperPath          string
 	AudiblePythonPath          string
@@ -550,13 +557,17 @@ type API struct {
 	sendspinPauseIntent     map[string]any // successful explicit pause on this physical box
 	sendspinPauseUntil      time.Time      // bounded protection against stale MA status after pause
 	sendspinControlPending  bool           // pin a verified source while its transport command is in flight
-	sendspinResumeUntil     time.Time      // bounded grace for an accepted MA resume
+	sendspinResumeUntil     time.Time      // bounded grace for an accepted MA transition
+	sendspinSkipPending     bool           // keep the previous source during an acknowledged skip
 	sendspinProbeUpdating   bool
 	sendspinProbeGeneration uint64 // reject a refresh started before a source handoff
 	sendspinHandoffBlocked  bool   // previous MA session must not reappear after local playback
 	sendspinHandoffMedia    string // identifies the MA title that yielded to local playback
 	sendspinHandoffSawIdle  bool
 	profileSwitchMu         sync.Mutex
+	touchSleepMu            sync.Mutex
+	touchSleepPINFailures   int
+	touchSleepBlockedUntil  time.Time
 	profilePINFailures      int
 	profilePINBlockedUntil  time.Time
 	parentalRuntimeMu       sync.Mutex
@@ -1359,6 +1370,9 @@ func selectWiFiAdapter(w http.ResponseWriter, r *http.Request, a *API, iface str
 	jsonResponse(w, http.StatusAccepted, map[string]any{"primary_interface": target.Interface, "primary_mac": settings.WiFi.PrimaryMAC, "switch_scheduled": true})
 }
 func (a *API) Handler() http.Handler {
+	if err := a.pluginTimers.initialize(a.Store); err != nil {
+		log.Print("community timer storage unavailable")
+	}
 	mux := http.NewServeMux()
 	a.registerTelemetryRoutes(mux)
 	a.registerMaintenanceRoutes(mux)
@@ -2170,6 +2184,7 @@ func (a *API) Handler() http.Handler {
 				profile := a.touchProfileState()
 				state.TouchProfiles = &profile
 				state.RFIDAppPending = a.hasRFIDAppLaunch()
+				state.CommunityTimerPending = !state.Standby && a.hasPluginTimerLaunch()
 				state.RFIDPlayerGeneration = a.rfidPlayerRequest()
 			}
 		}
@@ -2177,6 +2192,7 @@ func (a *API) Handler() http.Handler {
 		a.standby.uiPolls.Add(1)
 	})
 	mux.HandleFunc("POST /api/plugin-apps/touch/rfid-launch", a.claimRFIDApp)
+	mux.HandleFunc("POST /api/plugin-apps/touch/timer-launch", a.claimPluginTimer)
 	mux.HandleFunc("POST /api/ui/activity", func(w http.ResponseWriter, r *http.Request) {
 		if !requestIsLoopback(r) {
 			problem(w, http.StatusForbidden, fmt.Errorf("UI activity marker is local-only"))
@@ -2795,7 +2811,11 @@ func (a *API) Handler() http.Handler {
 				return
 			}
 		}
-		if err = a.Store.SaveBoxSettings(v); err != nil {
+		save := a.Store.SaveBoxSettings
+		if r.URL.Query().Get("spotify_terms") == "true" {
+			save = a.Store.SaveBoxSettingsWithSpotifyTerms
+		}
+		if err = save(v); err != nil {
 			problem(w, 400, err)
 			return
 		}
@@ -2809,6 +2829,15 @@ func (a *API) Handler() http.Handler {
 			log.Printf("boot splash sync failed: %v", err)
 		}
 		hardwareWarnings := []string{}
+		spotifyEnabled := saved.Providers.SpotifyAllowed()
+		if current.Providers.SpotifyAllowed() != spotifyEnabled {
+			a.syncSpotifyRuntime(spotifyEnabled)
+		}
+		if a.Connectivity != nil && (current.Providers.SpotifyAllowed() != spotifyEnabled || a.spotifyServiceSyncPending) {
+			if err := a.syncSpotifyServices(spotifyEnabled); err != nil {
+				hardwareWarnings = append(hardwareWarnings, "Spotify: "+err.Error())
+			}
+		}
 		// On a route change retain the zero cap until a verified retarget.
 		// Ordinary limit changes may raise the policy only after persistence.
 		if cppLimitChanged && !cppRouteChanged && cppLabSettingsSelected(current) && cppLabSettingsSelected(saved) {
@@ -3218,6 +3247,10 @@ func (a *API) Handler() http.Handler {
 			return
 		}
 		if !a.parentalRequestAllowed(w, r) {
+			return
+		}
+		if spotifyRequiresPermission(r) && !a.spotifyUseAllowed() {
+			problem(w, http.StatusForbidden, spotify.ErrUseDisabled)
 			return
 		}
 		mux.ServeHTTP(w, r)

@@ -739,33 +739,29 @@ func (l *Library) Folder(id string) (Folder, bool) {
 // Resolve again at use time: a symlink introduced after scanning cannot escape
 // any configured local/NAS media root.
 func (l *Library) Validate(path string) error {
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return err
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return fmt.Errorf("invalid media path")
 	}
 	roots := l.Roots
 	if len(roots) == 0 && l.Root != "" {
 		roots = []string{l.Root}
 	}
-	allowed := false
-	for _, root := range roots {
-		rel, relErr := filepath.Rel(root, real)
-		if relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			allowed = true
-			break
+	for _, base := range roots {
+		rel, err := filepath.Rel(base, path)
+		if err != nil || rel == "." || !filepath.IsLocal(rel) {
+			continue
+		}
+		root, err := os.OpenRoot(base)
+		if err != nil {
+			continue
+		}
+		info, err := root.Stat(rel)
+		root.Close()
+		if err == nil && info.Mode().IsRegular() {
+			return nil
 		}
 	}
-	if !allowed {
-		return fmt.Errorf("media outside configured music directories")
-	}
-	st, err := os.Stat(real)
-	if err != nil {
-		return err
-	}
-	if !st.Mode().IsRegular() {
-		return fmt.Errorf("not a regular file")
-	}
-	return nil
+	return fmt.Errorf("media outside configured music directories or not a regular file")
 }
 
 // NaturalLess compares names case-insensitively and treats digit runs as

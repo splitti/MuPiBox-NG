@@ -176,7 +176,11 @@ func gallerySafeSubdir(root, subdir string) (string, bool) {
 func galleryNestedURL(sourceID, album, root string, photo galleryNestedPhoto) (string, bool) {
 	dir := root
 	if photo.subdir != "" {
-		dir = filepath.Join(root, filepath.FromSlash(photo.subdir))
+		var ok bool
+		dir, ok = gallerySafeSubdir(root, photo.subdir)
+		if !ok {
+			return "", false
+		}
 	}
 	imageURL, ok := galleryImageURL(sourceID, album, dir, photo.name)
 	if !ok {
@@ -287,14 +291,29 @@ type galleryFolderEntry struct {
 }
 
 func (a *API) galleryBrowseLocal(relative string) ([]galleryFolderEntry, error) {
-	base, err := a.galleryLocalSelectedPath(relative)
+	_, err := a.galleryLocalSelectedPath(relative)
 	if err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(base)
+	root, err := os.OpenRoot(a.galleryLocalMusicRoot())
 	if err != nil {
 		return nil, err
 	}
+	defer root.Close()
+	name := relative
+	if name == "" {
+		name = "."
+	}
+	folder, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer folder.Close()
+	entries, err := folder.ReadDir(-1)
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	result := make([]galleryFolderEntry, 0)
 	for _, item := range entries {
 		if len(result) >= 300 {
@@ -307,7 +326,7 @@ func (a *API) galleryBrowseLocal(relative string) ([]galleryFolderEntry, error) 
 		if relative != "" {
 			child = relative + "/" + child
 		}
-		if !galleryDir(filepath.Join(base, item.Name())) {
+		if info, err := root.Lstat(child); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			continue
 		}
 		result = append(result, galleryFolderEntry{Name: item.Name(), Path: child})
@@ -621,7 +640,7 @@ func galleryPluginAllowed(sourceID, albumKey string) bool {
 	}
 	manager := pluginAppManager()
 	app, err := manager.Lookup(id)
-	if err != nil || !app.Enabled || !app.Settings.GalleryPhotos || !pluginPhotoGranted(manager,id) {
+	if err != nil || !app.Enabled || !app.Settings.GalleryPhotos || !pluginPhotoGranted(manager, id) {
 		return false
 	}
 	// A path which was safe during list generation may become a symlink
@@ -742,8 +761,16 @@ func galleryPhotosURL(sourceID, albumKey string) string {
 // carries a version marker, so a replaced photo is fetched afresh rather
 // than shown from Qt's cache indefinitely.
 func galleryImageURL(sourceID, albumKey, dir, name string) (string, bool) {
-	info, ok := galleryFile(filepath.Join(dir, name))
-	if !ok || info.Size() > galleryMaxPhotoBytes {
+	if !gallerySafeName(name) || !gallerySupported(name) {
+		return "", false
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", false
+	}
+	defer root.Close()
+	info, err := root.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > galleryMaxPhotoBytes {
 		return "", false
 	}
 	return "/api/gallery/image/" + url.PathEscape(sourceID) + "/" + url.PathEscape(albumKey) + "/" +
@@ -849,6 +876,9 @@ func galleryScanWithSubdirs(source gallerySource, recursive bool) []galleryAlbum
 // galleryAlbumDir maps an album key from a gallery URL to its folder: the
 // selected folder itself for direct sources, a direct subfolder otherwise.
 func galleryAlbumDir(sources []gallerySource, sourceID, album string) (string, bool) {
+	if !gallerySafeName(sourceID) || !gallerySafeName(album) {
+		return "", false
+	}
 	for _, source := range sources {
 		if source.ID != sourceID {
 			continue
@@ -1186,24 +1216,48 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 			http.NotFound(w, r)
 			return
 		}
+		// Anchor the file access to the selected album, not the user-supplied
+		// subdirectory. A later symlink replacement cannot escape this root.
+		before, err := os.Lstat(folder)
+		if err != nil || !before.IsDir() || before.Mode()&os.ModeSymlink != 0 {
+			http.NotFound(w, r)
+			return
+		}
+		root, err := os.OpenRoot(folder)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer root.Close()
+		opened, err := root.Stat(".")
+		if err != nil || !os.SameFile(before, opened) {
+			http.NotFound(w, r)
+			return
+		}
+		relative := name
 		if subdir := r.URL.Query().Get("subdir"); subdir != "" {
 			if sourceID == galleryFallbackSource || !a.galleryIncludeSubdirs() {
 				http.NotFound(w, r)
 				return
 			}
-			folder, ok = gallerySafeSubdir(folder, subdir)
-			if !ok {
+			if _, ok := gallerySafeSubdir(folder, subdir); !ok {
 				http.NotFound(w, r)
 				return
 			}
+			relative = filepath.Join(filepath.FromSlash(subdir), name)
 		}
-		path := filepath.Join(folder, name)
-		if info, ok := galleryFile(path); ok && info.Size() <= galleryMaxPhotoBytes {
-			// No symlinked directories/files; every path is derived solely from a
-			// fixed local root or an enabled+mounted NAS share.
-			w.Header().Set("Cache-Control", "private, max-age=300")
-			http.ServeFile(w, r, path)
-			return
+		info, err := root.Lstat(relative)
+		if err == nil && info.Mode().IsRegular() && info.Size() <= galleryMaxPhotoBytes {
+			f, err := root.Open(relative)
+			if err == nil {
+				defer f.Close()
+				if actual, err := f.Stat(); err == nil && actual.Mode().IsRegular() && os.SameFile(info, actual) && actual.Size() <= galleryMaxPhotoBytes {
+					w.Header().Set("Cache-Control", "private, max-age=300")
+					w.Header().Set("X-Content-Type-Options", "nosniff")
+					http.ServeContent(w, r, name, actual.ModTime(), f)
+					return
+				}
+			}
 		}
 		http.NotFound(w, r)
 	})

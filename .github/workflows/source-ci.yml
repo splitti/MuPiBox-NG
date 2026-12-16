@@ -15,10 +15,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
@@ -39,13 +39,22 @@ jobs:
           CGO_ENABLED: '1'
         run: >-
           go test -short ./internal/server ./internal/discovery
-          ./internal/connectivity ./internal/themepacks
-          -run 'Test(GetHostnameEndpoint|PutHostname.*|NativePowerCapability|UnprotectedAdminAPIRejectsCredentialWrites|SafeInstanceName|SetHostname.*|SyntheticSDKFixtureParity|ImportSyntheticSDKFixtureAndReexport|AboutInfoUsesShippedLegalDocuments|LicenseDisplayName)$'
+          ./internal/connectivity ./internal/themepacks ./cmd/mupibox-system-agent
+          -run 'Test(GetHostnameEndpoint|PutHostname.*|NativePowerCapability|UnprotectedAdminAPIRejectsCredentialWrites|SafeInstanceName|SetHostname.*|SyntheticSDKFixtureParity|ImportSyntheticSDKFixtureAndReexport|AboutInfoUsesShippedLegalDocuments|LicenseDisplayName|SpotifyPolicy.*|SpotifyRuntime.*|WeatherSettings|WeatherCacheDate|WeatherProviderContract|WeatherGermanPostcode)$'
+      - name: Spotify consent lifecycle regressions
+        run: |
+          go test ./internal/providers/spotify -run 'TestPolicyTransport' -count=1
+          for script in scripts/install-soloist.sh scripts/install-go-librespot.sh scripts/sync-runtime-systemd.sh scripts/update-soloist.sh; do bash -n "$script"; done
       - name: Frontend syntax and locale JSON
         run: |
           node --check webui/static/admin/admin.js
           node --check webui/static/app.js
           node --check webapp/app.js
+          node webui/tests/test_admin_navigation.js
+          node webui/tests/test_admin_global_search.js
+          node webui/tests/test_admin_route_scroll.js
+          node --test webui/tests/test_admin_bug_report_details.js webui/tests/test_plugin_shared_bridge.js webui/tests/test_plugin_catalog.js
+          node --test ui/qtquick/tests/community-home.test.cjs ui/qtquick/tests/test_plugin_card_art.js ui/qtquick/tests/test_plugin_webview_scale.js
           python3 -c 'import json,pathlib; files=list(pathlib.Path("webui/static/admin/locales").glob("*.json")); assert files; [json.loads(p.read_text()) for p in files]'
       - name: Translation coverage and localized media regression
         run: |
@@ -57,6 +66,10 @@ jobs:
           python3 -B scripts/package-device-test.py --help
           python3 -B scripts/runtime-build-receipt.py --help
           python3 -B scripts/verify-device-package.py --help
+      - name: Profile and sandbox response security regressions
+        run: |
+          go test ./internal/server -run 'TestProfileCreateRenameAreNotUpserts|TestPluginHostTemplateEscapesManifestValues|TestAppManagementPage|TestCommunitySecurityTab|TestPluginTouchLocalSession|TestBrowserTerminalOriginAndSizeChecks' -count=1
+          go test ./internal/pluginapps ./internal/themepacks -count=1
       - name: Updater archive regression tests
         run: go test ./internal/updater -run 'TestExtractTarGz|TestEngine' -count=1
       - name: Migration packaging tests

@@ -10,6 +10,13 @@ case "$MODE" in
     *) echo "usage: $0 [auto|force]" >&2; exit 2 ;;
 esac
 
+# The unit also has an ExecCondition, but check again for manual calls and
+# before contacting Spotify. Missing/invalid persisted consent fails closed.
+spotify_allowed() {
+    /opt/mupibox-release/current/bin/mupibox -config /etc/mupibox-ng/config.json -check-spotify >/dev/null 2>&1
+}
+spotify_allowed || exit 0
+
 TARGET="/usr/local/lib/mupibox-ng/soloist"
 STATE_DIR="/var/lib/mupibox-ng/spotify"
 STATUS_FILE="$STATE_DIR/soloist-update-status.json"
@@ -156,6 +163,7 @@ tmp="$(mktemp -d)"
 cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT
 
+spotify_allowed || exit 0
 curl -fL --retry 3 --connect-timeout 15 --max-time 180 "$URL" -o "$tmp/soloist.tar.gz"
 member="$(tar -tzf "$tmp/soloist.tar.gz" | awk '$0 ~ /(^|\/)soloist$/ && !found {print; found=1}')"
 if [[ -z "$member" ]]; then
@@ -186,6 +194,7 @@ if (( installed_build > 0 && latest_build <= installed_build )); then
     exit 0
 fi
 
+spotify_allowed || exit 0
 json_status "updating" "Neue Soloist-Version wird installiert." "$installed_version" "$latest_version" "$checked_at" "$installed_build" "$latest_build" false
 
 backup=""

@@ -52,6 +52,9 @@ func newSendspinHandoffTestAPI(t *testing.T, initial string, beforeControl ...fu
 		case "player_queues/play":
 			state = "playing"
 			_, _ = w.Write([]byte("null"))
+		case "player_queues/next", "player_queues/previous":
+			state = "stopped"
+			_, _ = w.Write([]byte("null"))
 		case "player_queues/stop":
 			state = "stopped"
 			_, _ = w.Write([]byte("null"))
@@ -472,5 +475,43 @@ func TestIssue213ReopeningParkedNASAlbumResumesChapter(t *testing.T) {
 	openTile(true)
 	if st := api.Player.Status(); st.Index != 0 || st.Position != 0 {
 		t.Fatalf("explicit restart did not start at beginning: %+v", st)
+	}
+}
+
+func TestMATrackSkipKeepsSourceUntilNewMedia(t *testing.T) {
+	for _, action := range []string{"next", "previous"} {
+		t.Run(action, func(t *testing.T) {
+			api, folderID, setMA := newSendspinHandoffTestAPI(t, "playing")
+			if err := api.Player.Execute(core.Command{Action: "folder", FolderID: folderID}); err != nil {
+				t.Fatal(err)
+			}
+			if err := api.Player.Execute(core.Command{Action: "pause"}); err != nil {
+				t.Fatal(err)
+			}
+			if !api.sendspinSessionActive(true) {
+				t.Fatal("expected MA session")
+			}
+			if err := api.controlLocalMusicAssistant(context.Background(), action); err != nil {
+				t.Fatal(err)
+			}
+			if got := api.uiStateResponse(); !got.SendspinActive || got.SendspinTitle != "Chapter 7: Circus" || got.SendspinState != "buffering" {
+				t.Fatalf("skip exposed another source: %+v", got)
+			}
+			setMA("playing", "Chapter 7: Circus")
+			if !api.sendspinSessionActive(true) || api.uiStateResponse().SendspinState != "buffering" {
+				t.Fatal("stale playing echo prematurely confirmed skip")
+			}
+			setMA("stopped", "Chapter 8: Adventure")
+			if !api.sendspinSessionActive(true) || api.nowPlaying().Source != "music-assistant" {
+				t.Fatal("temporary stopped stream exposed local queue")
+			}
+			setMA("playing", "Chapter 8: Adventure")
+			if !api.sendspinSessionActive(true) {
+				t.Fatal("new MA track not active")
+			}
+			if got := api.uiStateResponse(); !got.SendspinActive || got.SendspinTitle != "Chapter 8: Adventure" || got.SendspinState != "playing" {
+				t.Fatalf("new track not reflected: %+v", got)
+			}
+		})
 	}
 }

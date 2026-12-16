@@ -10,20 +10,22 @@ import (
 )
 
 type parentProfileView struct {
-	SpotifyRestricted bool                        `json:"spotify_restricted"`
-	SpotifyItems      []string                    `json:"spotify_items,omitempty"`
-	Appearance        store.ProfileAppearance     `json:"appearance"`
-	PINSet            bool                        `json:"pin_set"`
-	QuietWindows      []store.ParentalQuietWindow `json:"quiet_windows"`
-	LibraryRestricted bool                        `json:"library_restricted"`
-	LibraryRows       []string                    `json:"library_rows"`
-	ID                string                      `json:"id"`
-	Name              string                      `json:"name"`
-	ListeningLimits   map[string]int              `json:"listening_limits"`
-	GameLimits        map[string]int              `json:"game_limits"`
-	Photos            store.PhotoBudget           `json:"photos"`
+	AudibleSharedProgress bool                        `json:"audible_shared_progress"`
+	SpotifyRestricted     bool                        `json:"spotify_restricted"`
+	SpotifyItems          []string                    `json:"spotify_items,omitempty"`
+	Appearance            store.ProfileAppearance     `json:"appearance"`
+	PINSet                bool                        `json:"pin_set"`
+	QuietWindows          []store.ParentalQuietWindow `json:"quiet_windows"`
+	LibraryRestricted     bool                        `json:"library_restricted"`
+	LibraryRows           []string                    `json:"library_rows"`
+	ID                    string                      `json:"id"`
+	Name                  string                      `json:"name"`
+	ListeningLimits       map[string]int              `json:"listening_limits"`
+	GameLimits            map[string]int              `json:"game_limits"`
+	Photos                store.PhotoBudget           `json:"photos"`
 }
 type parentProfileList struct {
+	MaxProfiles   int                 `json:"max_profiles"`
 	VolumeWarning bool                `json:"volume_warning,omitempty"`
 	TouchMode     string              `json:"touch_mode"`
 	BoxPhotos     store.PhotoBudget   `json:"box_photos"`
@@ -32,32 +34,33 @@ type parentProfileList struct {
 }
 
 func profileList(runtime store.ParentalRuntimeState) parentProfileList {
-	out := parentProfileList{TouchMode: runtime.TouchProfileSwitch, BoxPhotos: runtime.Photos.Clone(), Active: runtime.ActiveProfile, Profiles: []parentProfileView{}}
+	out := parentProfileList{MaxProfiles: store.MaxParentalProfiles, TouchMode: runtime.TouchProfileSwitch, BoxPhotos: runtime.Photos.Clone(), Active: runtime.ActiveProfile, Profiles: []parentProfileView{}}
 	for id, p := range runtime.Profiles {
 		p = store.CloneParentalProfile(p)
-		out.Profiles = append(out.Profiles, parentProfileView{SpotifyRestricted: p.SpotifyRestricted, SpotifyItems: p.SpotifyItems, Appearance: p.Appearance, PINSet: p.PINHash != "", QuietWindows: p.QuietWindows, ID: id, Name: p.Name, ListeningLimits: p.ListeningLimits, GameLimits: p.GameLimits, Photos: p.Photos, LibraryRestricted: p.LibraryRestricted, LibraryRows: p.LibraryRows})
+		out.Profiles = append(out.Profiles, parentProfileView{AudibleSharedProgress: p.AudibleSharedProgress, SpotifyRestricted: p.SpotifyRestricted, SpotifyItems: p.SpotifyItems, Appearance: p.Appearance, PINSet: p.PINHash != "", QuietWindows: p.QuietWindows, ID: id, Name: p.Name, ListeningLimits: p.ListeningLimits, GameLimits: p.GameLimits, Photos: p.Photos, LibraryRestricted: p.LibraryRestricted, LibraryRows: p.LibraryRows})
 	}
 	sort.Slice(out.Profiles, func(i, j int) bool { return out.Profiles[i].ID < out.Profiles[j].ID })
 	return out
 }
 
 type parentProfileInput struct {
-	SpotifyRestricted *bool                        `json:"spotify_restricted,omitempty"`
-	SpotifyItems      []string                     `json:"spotify_items,omitempty"`
-	Appearance        *store.ProfileAppearance     `json:"appearance,omitempty"`
-	PIN               *string                      `json:"pin,omitempty"`
-	TouchMode         string                       `json:"touch_mode,omitempty"`
-	QuietWindows      *[]store.ParentalQuietWindow `json:"quiet_windows,omitempty"`
-	Start             string                       `json:"start,omitempty"`
-	End               string                       `json:"end,omitempty"`
-	LibraryRestricted *bool                        `json:"library_restricted,omitempty"`
-	LibraryRows       []string                     `json:"library_rows,omitempty"`
-	Action            string                       `json:"action"`
-	ID                string                       `json:"id,omitempty"`
-	Name              string                       `json:"name,omitempty"`
-	Weekday           string                       `json:"weekday,omitempty"`
-	Minutes           *int                         `json:"minutes,omitempty"`
-	Game              bool                         `json:"game,omitempty"`
+	AudibleSharedProgress *bool                        `json:"audible_shared_progress,omitempty"`
+	SpotifyRestricted     *bool                        `json:"spotify_restricted,omitempty"`
+	SpotifyItems          []string                     `json:"spotify_items,omitempty"`
+	Appearance            *store.ProfileAppearance     `json:"appearance,omitempty"`
+	PIN                   *string                      `json:"pin,omitempty"`
+	TouchMode             string                       `json:"touch_mode,omitempty"`
+	QuietWindows          *[]store.ParentalQuietWindow `json:"quiet_windows,omitempty"`
+	Start                 string                       `json:"start,omitempty"`
+	End                   string                       `json:"end,omitempty"`
+	LibraryRestricted     *bool                        `json:"library_restricted,omitempty"`
+	LibraryRows           []string                     `json:"library_rows,omitempty"`
+	Action                string                       `json:"action"`
+	ID                    string                       `json:"id,omitempty"`
+	Name                  string                       `json:"name,omitempty"`
+	Weekday               string                       `json:"weekday,omitempty"`
+	Minutes               *int                         `json:"minutes,omitempty"`
+	Game                  bool                         `json:"game,omitempty"`
 }
 
 func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, error) {
@@ -91,11 +94,17 @@ func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, err
 			}
 		}
 		state.ActiveProfile = id
-	case "upsert":
+	case "upsert", "create", "rename":
 		if id == "box" || strings.EqualFold(in.Name, "box") || !store.ValidParentalProfileID(id) || !store.ValidParentalProfileName(in.Name) {
 			return parentProfileList{}, errors.New("invalid profile ID or name")
 		}
 		p, ok := state.Profiles[id]
+		if in.Action == "create" && ok {
+			return parentProfileList{}, errors.New("profile already exists")
+		}
+		if in.Action == "rename" && !ok {
+			return parentProfileList{}, errors.New("unknown profile")
+		}
 		if !ok && len(state.Profiles) >= store.MaxParentalProfiles {
 			return parentProfileList{}, errors.New("profile limit reached")
 		}
@@ -113,6 +122,9 @@ func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, err
 		}
 		if state.ActiveProfile == id {
 			return parentProfileList{}, errors.New("select another profile before deleting")
+		}
+		if err := a.pluginTimers.clearProfile(id); err != nil {
+			return parentProfileList{}, errors.New("could not persist timer removal")
 		}
 		delete(state.Profiles, id)
 	case "limit":
@@ -211,6 +223,18 @@ func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, err
 		}
 		p.Appearance = *in.Appearance
 		state.Profiles[id] = p
+	case "audible_progress":
+		p, ok := state.Profiles[id]
+		if !ok || in.AudibleSharedProgress == nil {
+			return parentProfileList{}, errors.New("unknown profile or missing Audible progress mode")
+		}
+		// Never change a live playback repository. The next profile selection
+		// installs the new namespace after the previous playback is paused.
+		if id == state.ActiveProfile {
+			return parentProfileList{}, errors.New("select a different profile before changing Audible progress mode")
+		}
+		p.AudibleSharedProgress = *in.AudibleSharedProgress
+		state.Profiles[id] = p
 	case "spotify_library":
 		resolved, err := resolveProfileID(state, id, false)
 		if err != nil {
@@ -272,6 +296,7 @@ func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, err
 		a.gameActivityFraction = 0
 	}
 	a.parentalRuntime = state
+
 	return profileList(state), nil
 }
 func (a *API) smartHomeProfiles(w http.ResponseWriter, r *http.Request) {
@@ -293,9 +318,18 @@ func (a *API) handleProfileChange(w http.ResponseWriter, r *http.Request, admin 
 	if !haV1ParseLimit(w, r, &in, limit) {
 		return
 	}
-	if !admin && (in.Action == "pin" || in.Action == "touch_mode" || in.Action == "appearance" || in.Action == "spotify_library" || in.PIN != nil) {
+	if !admin && (in.Action == "pin" || in.Action == "touch_mode" || in.Action == "appearance" || in.Action == "spotify_library" || in.Action == "audible_progress" || in.AudibleSharedProgress != nil || in.PIN != nil) {
 		haV1Error(w, 403, "forbidden", "Admin required for display profile security")
 		return
+	}
+	if admin && in.Action == "audible_progress" {
+		if !a.requireAdminProtected(w, r) {
+			return
+		}
+		if !sameOriginBrowserTerminal(r) {
+			haV1Error(w, 403, "forbidden", "Same-origin administrator request required")
+			return
+		}
 	}
 	list, err := a.selectProfileRequest(r.Context(), in, nil)
 	if err != nil {
@@ -317,6 +351,7 @@ func remoteProfileList(list parentProfileList) parentProfileList {
 	return list
 }
 func (a *API) registerParentProfileRoutes(mux *http.ServeMux) {
+	a.registerProfileArchiveRoutes(mux)
 	mux.HandleFunc("GET /api/admin/parental/profiles", func(w http.ResponseWriter, r *http.Request) {
 		if !a.adminAuthenticated(r) {
 			haV1Error(w, 401, "unauthorized", "Admin authentication required")

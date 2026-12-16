@@ -81,8 +81,8 @@ func ValidateFeedURL(raw string) error {
 	if u.Scheme != "https" && u.Scheme != "http" {
 		return fmt.Errorf("podcast feed url must use http or https, not %q", u.Scheme)
 	}
-	if strings.TrimSpace(u.Hostname()) == "" {
-		return errors.New("podcast feed url must have a host")
+	if strings.TrimSpace(u.Hostname()) == "" || u.User != nil || u.Opaque != "" || strings.Contains(u.Hostname(), "%") {
+		return errors.New("podcast feed url must have a valid host and no credentials")
 	}
 	return nil
 }
@@ -95,8 +95,8 @@ func ValidateAudioURL(raw string) error {
 	if u.Scheme != "https" && u.Scheme != "http" {
 		return fmt.Errorf("podcast audio url must use http or https, not %q", u.Scheme)
 	}
-	if strings.TrimSpace(u.Hostname()) == "" {
-		return errors.New("podcast audio url must have a host")
+	if strings.TrimSpace(u.Hostname()) == "" || u.User != nil || u.Opaque != "" || strings.Contains(u.Hostname(), "%") {
+		return errors.New("podcast audio url must have a valid host and no credentials")
 	}
 	return nil
 }

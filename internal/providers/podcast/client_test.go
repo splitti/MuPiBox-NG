@@ -155,3 +155,16 @@ func TestFetchFreshRefreshesOnExplicitOpenAndKeepsStaleFallback(t *testing.T) {
 		t.Fatalf("fresh fetch failure must use last cache: %#v err=%v", stale, err)
 	}
 }
+
+func TestPodcastURLRejectsCredentialsAndZones(t *testing.T) {
+	for _, raw := range []string{"https://user@example.org/feed", "http://[fe80::1%25eth0]/feed", "https:example.org"} {
+		if ValidateFeedURL(raw) == nil || ValidateAudioURL(raw) == nil {
+			t.Errorf("accepted unsafe URL: %q", raw)
+		}
+	}
+	for _, raw := range []string{"https://example.org/feed?q=one", "http://example.org/media.mp3"} {
+		if ValidateFeedURL(raw) != nil || ValidateAudioURL(raw) != nil {
+			t.Errorf("rejected compatible URL: %q", raw)
+		}
+	}
+}

@@ -1417,6 +1417,8 @@ function setupEvents(){
  $('parent-sleep-cancel').onclick=()=>parentAction('cancel_sleep_timer');
  $('icon-file').addEventListener('change',event=>{
   revokeIconPreviewURL();const file=event.target.files[0];if(!file)return;
+  if(file.size>5*1024*1024){event.target.value="";showToast(t("maxImage"));return}
+  if(!["image/png","image/jpeg"].includes(file.type)){event.target.value="";showToast(t("selectImage"));return}
   iconPreviewObjectURL=URL.createObjectURL(file);$('icon-editor-preview').src=iconPreviewObjectURL
  });
  $('icon-upload').onclick=uploadBoxIcon;

@@ -945,21 +945,27 @@
  <section class="plugin-catalog-section" data-admin-no-dirty aria-labelledby="plugin-apps-catalog-heading">
   <div class="plugin-catalog-heading"><h3 id="plugin-apps-catalog-heading" data-i18n="plugins_catalog_heading">App-Katalog</h3><button id="plugin-apps-refresh" type="button" data-i18n="plugins_catalog_refresh">Katalog aktualisieren</button></div>
   <p class="hint" data-i18n="plugins_catalog_intro">Apps direkt aus den offiziellen GitHub-Releases installieren. Pakete werden über SHA-256 geprüft; neue Berechtigungen musst du bestätigen.</p>
+  <div id="plugin-apps-category-tiles" class="plugin-catalog-tiles"></div>
   <div class="plugin-catalog-controls">
+   <input type="search" id="plugin-apps-search" maxlength="160" aria-label="Apps suchen">
+   <select id="plugin-apps-view" aria-label="App-Ansicht"></select>
+   <button id="plugin-apps-update-all" type="button" class="primary" disabled>Alle Apps aktualisieren</button>
    <label for="plugin-apps-sort" data-i18n="plugins_catalog_sort_label">Sortieren nach</label>
    <select id="plugin-apps-sort" aria-label="App-Katalog sortieren" data-i18n-aria-label="plugins_catalog_sort_label">
     <option value="name" data-i18n="plugins_catalog_sort_name">Name (A–Z)</option>
     <option value="likes" data-i18n="plugins_catalog_sort_likes">Likes (meiste zuerst)</option>
-    <option value="category" data-i18n="plugins_catalog_sort_category">Kategorie (Spiele, Lernen, Kreativ)</option>
+    <option value="category" selected data-i18n="plugins_catalog_sort_category">Kategorie (A–Z)</option>
     <option value="status" data-i18n="plugins_catalog_sort_status">Status (Updates zuerst)</option>
     <option value="published" data-i18n="plugins_catalog_sort_published">Veröffentlichung (neueste zuerst)</option>
-    <option value="updated" selected data-i18n="plugins_catalog_sort_updated">Zuletzt aktualisiert (neueste zuerst)</option>
+    <option value="updated" data-i18n="plugins_catalog_sort_updated">Zuletzt aktualisiert (neueste zuerst)</option>
    </select>
    <label for="plugin-apps-category" data-i18n="plugins_catalog_category_filter">Kategorie</label>
    <select id="plugin-apps-category" aria-label="App-Kategorie filtern" data-i18n-aria-label="plugins_catalog_category_filter">
     <option value="all" data-i18n="plugins_catalog_category_all">Alle Apps</option>
     <option value="games" data-i18n="plugins_catalog_category_games">Spiele</option>
     <option value="learning" data-i18n="plugins_catalog_category_learning">Lernen</option>
+    <option value="music" data-i18n="plugins_catalog_category_music">Musik &amp; Audio</option>
+    <option value="information" data-i18n="plugins_catalog_category_information">Alltag &amp; Information</option>
     <option value="creative" data-i18n="plugins_catalog_category_creative">Kreativ</option>
     <option value="tools" data-i18n="plugins_catalog_category_tools">Werkzeuge</option>
     <option value="other" data-i18n="plugins_catalog_category_other">Sonstige</option>
@@ -1176,7 +1182,13 @@
  </div>
  <p class="hint" data-i18n="sendspin_audio_hint">Sendspin verwendet denselben in MuPiBox gewählten Audio-Ausgang. Der Dienst läuft lokal auf der Box; Audiodaten werden nicht über die MuPiBox-Cloud geleitet.</p>
 </fieldset><fieldset><legend>Spotify</legend>
- <label class="toggle"><input name="spotify_enabled" type="checkbox"> <span data-i18n="provider_enabled">Provider aktiv</span></label>
+ <div class="spotify-autoplay-info" role="group" aria-labelledby="spotify-terms-title">
+  <strong id="spotify-terms-title" data-i18n="spotify_terms_title">Spotify-Nutzungsbedingungen</strong>
+  <p id="spotify-terms-policy"><span data-i18n="spotify_terms_policy">Spotify untersagt den Einsatz seiner Plattform in Angeboten, die sich an Kinder richten. Lass Spotify auf Boxen für Kinder deaktiviert.</span> <a href="https://developer.spotify.com/policy" target="_blank" rel="noopener noreferrer" data-i18n="spotify_terms_policy_link">Spotify Developer Policy</a> · <a href="https://www.spotify.com/legal/end-user-agreement/" target="_blank" rel="noopener noreferrer" data-i18n="spotify_terms_user_link">Spotify-Nutzungsbedingungen</a></p>
+  <label class="toggle"><input name="spotify_terms_accepted" type="checkbox" aria-describedby="spotify-terms-policy spotify-terms-required"> <span data-i18n="spotify_terms_accept">Ich bestätige, dass diese MuPiBox ausschließlich von Erwachsenen genutzt wird und ich Spotify gemäß den geltenden Spotify-Bedingungen nutze.</span></label>
+  <p id="spotify-terms-required" data-i18n="spotify_terms_required">Spotify bleibt gesperrt, bis du die Bestätigung und die Aktivierung des Anbieters gespeichert hast.</p>
+ </div>
+ <label class="toggle"><input name="spotify_enabled" type="checkbox" disabled> <span data-i18n="provider_enabled">Provider aktiv</span></label>
  <div id="spotify-password-warning" class="warning-inline" hidden><span data-i18n="spotify_password_required">Client ID, Soloist API Key und Spotify-Anmeldung sind Zugangsdaten: Zum Speichern muss zuerst ein Admin-Passwort gesetzt werden.</span> <button id="spotify-open-security" type="button" data-i18n="parental_open_security">Sicherheit öffnen</button></div>
 
  <div class="spotify-autoplay-info" role="note">
@@ -1213,7 +1225,7 @@
  <div class="toolbar"><button id="spotify-save-client-secret" class="primary" type="button" data-i18n="spotify_save_client_secret">Client Secret speichern</button></div>
  <div id="spotify-auth-status" class="status-grid"></div>
  <div class="toolbar">
-  <button id="spotify-connect" type="button" data-i18n="spotify_connect">Spotify verbinden</button>
+  <button id="spotify-connect" type="button" data-i18n="spotify_connect" disabled>Spotify verbinden</button>
   <button id="spotify-disconnect" type="button" data-i18n="spotify_disconnect" hidden>Verbindung trennen</button>
  </div>
  <div id="spotify-auth-flow" hidden>
@@ -1712,23 +1724,21 @@
  <p id="telegram-discovery-result" role="status" aria-live="polite"></p>
  <p id="telegram-status" role="status" aria-live="polite"></p>
  </fieldset></section>
-<section id="parental-view" data-admin-view="parental" hidden>
- <div class="section-head"><div><h1 data-i18n="parental_control">Elternkontrolle</h1><p data-i18n="parental_intro">Begrenze Nutzungszeiten und Funktionen direkt auf dieser MuPiBox. Die Regeln gelten auch für RFID, Hardwaretasten und direkte Player-Aufrufe.</p></div></div>
- <div id="parental-live-status" class="status-grid"></div>
- <div id="parental-password-warning" class="warning-inline" hidden><span data-i18n="parental_password_required">Für eine wirksame Elternkontrolle muss zuerst ein Admin-Passwort gesetzt werden.</span> <button id="parental-open-security" type="button" data-i18n="parental_open_security">Sicherheit öffnen</button></div>
- <fieldset>
-  <legend data-i18n="parental_master_title">Elternkontrolle aktivieren</legend>
-  <label class="toggle"><input name="parental_enabled" type="checkbox"> <span data-i18n="parental_enabled">Elternkontrolle auf dieser Box aktivieren</span></label>
-  <p class="hint" data-i18n="parental_enabled_hint">Die Einstellungen sind boxweit. Admin-Funktionen bleiben mit dem Admin-Passwort erreichbar.</p>
- </fieldset>
- <fieldset id="parent-profile-settings" data-admin-no-dirty>
+<section id="profiles-view" data-admin-view="profiles" hidden>
+ <div class="section-head"><div><h1 data-i18n="profile_manage_title">User profiles</h1><p data-i18n="profile_manage_intro">Create and manage local listening profiles. Profiles are not separate administrator accounts.</p></div></div>
+ <div id="profile-password-warning" class="warning-inline" hidden><span data-i18n="profile_password_required">Set an administrator password before managing profiles.</span> <button id="profile-open-security" type="button" data-i18n="parental_open_security">Open security</button></div>
+ <fieldset id="parent-profile-settings" data-admin-no-dirty disabled>
  <legend data-i18n="parent_profiles_title">Parent-managed profiles</legend>
  <p class="hint" data-i18n="parent_profiles_hint">Individual listening and game budgets apply in addition to the box-wide parental rules. Switching profiles requires parent authorization.</p>
- <label><span data-i18n="parent_profiles_active">Active profile</span><select id="parent-profile-select"></select></label>
+ <label><span data-i18n="profile_manage_select">Manage profile</span><select id="parent-profile-select"></select></label>
  <div class="toolbar"><button type="button" id="parent-profile-activate" data-i18n="parent_profiles_activate">Activate</button><button type="button" id="parent-profile-refresh" data-i18n="mqtt_refresh">Refresh</button></div>
- <div class="row-grid"><label><span data-i18n="parent_profiles_id">Profile ID</span><input id="parent-profile-id" maxlength="32" autocomplete="off"></label>
- <label><span data-i18n="parent_profiles_name">Display name</span><input id="parent-profile-name" maxlength="40" autocomplete="off"></label></div>
- <div class="toolbar"><button type="button" id="parent-profile-save" data-i18n="parent_profiles_save">Create or rename</button><button type="button" id="parent-profile-delete" data-i18n="parent_profiles_delete">Delete inactive profile</button></div>
+ <div class="row-grid">
+ <label><span data-i18n="parent_profiles_name">Display name</span><input id="parent-profile-name" maxlength="40" autocomplete="off"></label>
+ <div class="toolbar"><button type="button" id="parent-profile-save" data-i18n="profile_rename">Rename profile</button><button type="button" id="parent-profile-delete" class="danger" data-i18n="parent_profiles_delete">Delete inactive profile</button></div></div>
+ <fieldset><legend data-i18n="profile_create">Create profile</legend>
+ <label><span data-i18n="profile_new_name">New profile name</span><input id="parent-profile-new-name" maxlength="40" autocomplete="off"></label>
+ <button type="button" id="parent-profile-create" class="primary" data-i18n="profile_create">Create profile</button>
+ <p id="parent-profile-count" class="hint" role="status"></p></fieldset>
  <div class="row-grid"><label><span data-i18n="parent_profiles_day">Weekday</span><select id="parent-profile-day"><option value="mon">Mon</option><option value="tue">Tue</option><option value="wed">Wed</option><option value="thu">Thu</option><option value="fri">Fri</option><option value="sat">Sat</option><option value="sun">Sun</option></select></label>
  <label><span data-i18n="parent_profiles_listen">Listening limit (minutes, 0 unlimited)</span><input id="parent-profile-listen" type="number" min="0" max="1440" value="0"></label>
  <label><span data-i18n="parent_profiles_game">Game limit (minutes, 0 unlimited)</span><input id="parent-profile-game" type="number" min="0" max="1440" value="0"></label></div>
@@ -1746,6 +1756,17 @@
  <label><span data-i18n="parent_touch_pin">Four-digit PIN for selected profile</span><input type="password" id="parent-touch-pin" inputmode="numeric" maxlength="4" autocomplete="new-password"></label>
  <p id="parent-touch-pin-status" class="hint"></p>
  <div class="toolbar"><button type="button" id="parent-touch-pin-save" data-i18n="parent_touch_pin_save">Set PIN</button><button type="button" id="parent-touch-pin-clear" data-i18n="parent_touch_pin_clear">Remove PIN</button></div>
+ </fieldset>
+ <fieldset id="parent-profile-audible" hidden>
+ <legend data-i18n="profile_audible_progress_title">Audible progress</legend>
+ <label><span data-i18n="profile_audible_progress_title">Audible progress</span><select id="parent-profile-audible-mode"><option value="local" data-i18n="profile_audible_progress_local">Private local progress</option><option value="shared" data-i18n="profile_audible_progress_shared">Shared Audible account progress</option></select></label>
+ <p class="hint" data-i18n="profile_audible_progress_hint">Shared mode reads and updates the connected Audible account's position. Private positions are retained, never copied. Change this setting only for an inactive profile.</p>
+ <button type="button" id="parent-profile-audible-save" data-i18n="save">Save</button>
+ </fieldset>
+ <fieldset id="parent-profile-archive">
+ <legend data-i18n="profile_archive_title">Profile backup / restore</legend>
+ <p data-i18n="profile_archive_hint">Export an inactive profile. The file contains private profile and listening data, not provider credentials or media files. Restore creates a new inactive profile.</p>
+ <div class="toolbar"><button type="button" id="parent-profile-export" data-i18n="profile_archive_export">Export profile</button><button type="button" id="parent-profile-import" data-i18n="profile_archive_import">Restore profile</button><input id="parent-profile-archive-file" type="file" accept=".json,application/json" hidden></div>
  </fieldset>
  <fieldset id="parent-profile-appearance" hidden>
  <legend data-i18n="parent_profile_appearance">Profile appearance</legend>
@@ -1787,6 +1808,17 @@
  </fieldset>
  <p id="parent-profile-result" role="status" aria-live="polite"></p>
  </fieldset>
+</section>
+<section id="parental-view" data-admin-view="parental" hidden>
+ <div class="section-head"><div><h1 data-i18n="parental_control">Elternkontrolle</h1><p data-i18n="parental_intro">Begrenze Nutzungszeiten und Funktionen direkt auf dieser MuPiBox. Die Regeln gelten auch für RFID, Hardwaretasten und direkte Player-Aufrufe.</p></div></div>
+ <div id="parental-live-status" class="status-grid"></div>
+ <div id="parental-password-warning" class="warning-inline" hidden><span data-i18n="parental_password_required">Für eine wirksame Elternkontrolle muss zuerst ein Admin-Passwort gesetzt werden.</span> <button id="parental-open-security" type="button" data-i18n="parental_open_security">Sicherheit öffnen</button></div>
+ <fieldset>
+  <legend data-i18n="parental_master_title">Elternkontrolle aktivieren</legend>
+  <label class="toggle"><input name="parental_enabled" type="checkbox"> <span data-i18n="parental_enabled">Elternkontrolle auf dieser Box aktivieren</span></label>
+  <p class="hint" data-i18n="parental_enabled_hint">Die Einstellungen sind boxweit. Admin-Funktionen bleiben mit dem Admin-Passwort erreichbar.</p>
+ </fieldset>
+ <p><button id="open-user-profiles" type="button" data-i18n="profile_manage_title">User profiles</button></p>
  <fieldset id="parental-schedule-fieldset">
   <legend data-i18n="parental_schedule_title">Nutzungszeit</legend>
   <label class="toggle"><input name="parental_schedule_enabled" type="checkbox"> <span data-i18n="parental_schedule_enabled">Wiedergabe nur in einem Zeitfenster erlauben</span></label>
@@ -1883,6 +1915,13 @@
    <button id="parental-game-extend-30" type="button" data-i18n="parental_games_extend_30">+30 Min App-Zeit</button>
    <button id="parental-game-reset" type="button" data-i18n="parental_games_reset">App-Zeit heute zurücksetzen</button>
    <button id="parental-override-30" type="button" data-i18n="parental_override_30">30 Min freigeben</button>
+  </div>
+  <div class="row-grid parental-time-grid">
+   <label class="toggle"><input id="touch-sleep-enabled" type="checkbox"><span data-i18n="touch_sleep_enabled">Sleep timer on display</span></label>
+   <label><span data-i18n="touch_sleep_pin">New parental PIN (4 digits)</span><input id="touch-sleep-pin" type="password" maxlength="4" inputmode="numeric" autocomplete="new-password"></label>
+   <label class="toggle"><input id="touch-sleep-clear" type="checkbox"><span data-i18n="touch_sleep_clear">Remove PIN protection</span></label>
+   <button id="touch-sleep-save" type="button" data-i18n="touch_sleep_save">Save display timer settings</button>
+   <span id="touch-sleep-status" aria-live="polite"></span>
   </div>
   <div class="row-grid parental-time-grid">
    <label><span data-i18n="parental_sleep_timer">Schlaf-Timer</span><select id="parental-sleep-minutes"><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60" selected>60 min</option><option value="90">90 min</option><option value="120">120 min</option></select></label>
@@ -2010,6 +2049,22 @@
 <fieldset id="diagnostics-fieldset" data-admin-subview="diagnostics">
  <legend data-i18n="diagnostics_title">Diagnose / Fehler melden</legend>
  <p class="hint" data-i18n="diagnostics_intro">Melde Fehler auf GitHub. Lade die Diagnose-ZIP möglichst vor einem Neustart herunter, prüfe sie auf private Daten und halte sie zur privaten Weitergabe auf Anfrage bereit.</p>
+ <div class="row-grid">
+  <div>
+   <label><span id="diagnostics-report-version-label" data-i18n="diagnostics_report_version">MuPiBox-NG-Version und Update-Kanal</span>
+    <textarea id="diagnostics-report-version" rows="2" readonly data-i18n-placeholder="unknown"></textarea>
+   </label>
+   <button id="diagnostics-copy-version" type="button" aria-describedby="diagnostics-report-version-label" data-i18n="diagnostics_report_copy" disabled>Kopieren</button>
+  </div>
+  <div>
+   <label><span id="diagnostics-report-hardware-label" data-i18n="diagnostics_report_hardware">Raspberry-Pi-Modell und konfigurierte Hardware</span>
+    <textarea id="diagnostics-report-hardware" rows="2" readonly data-i18n-placeholder="unknown"></textarea>
+   </label>
+   <button id="diagnostics-copy-hardware" type="button" aria-describedby="diagnostics-report-hardware-label" data-i18n="diagnostics_report_copy" disabled>Kopieren</button>
+  </div>
+ </div>
+ <p class="hint" data-i18n="diagnostics_report_hardware_hint">Ergänze bei Bedarf Display, Soundkarte oder anderes Zubehör im GitHub-Formular.</p>
+ <p id="diagnostics-copy-state" class="hint" role="status" aria-live="polite"></p>
  <div class="toolbar">
   <label><span data-i18n="diagnostics_range">Logs der letzten</span>
    <select id="diagnostics-minutes"><option value="15" data-i18n="diagnostics_15m">15 Minuten</option><option value="60" selected data-i18n="diagnostics_60m">60 Minuten</option><option value="180" data-i18n="diagnostics_180m">3 Stunden</option></select>

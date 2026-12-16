@@ -111,6 +111,7 @@ func TestPluginTouchLocalSessionAndSandbox(t *testing.T) {
 		"?mupi_wallpaper=https%3A%2F%2Fevil.example%2Fwallpaper.png",
 		"?mupi_wallpaper=%2Fapi%2Fadmin%2Fsettings",
 		"?mupi_wallpaper=%2Fapi%2Fbackground%2Ftheme%2F..%2Fadmin.png",
+		"?mupi_wallpaper=%2Fapi%2Fthemes%2Fcommunity.demo%2Fassets%2Fassets%2F..%2F..%2F..%2F..%2Fadmin.png",
 	} {
 		res := call("GET", assetURL+invalid, "", local, host, "")
 		if res.Code != 200 || strings.Contains(res.Body.String(), `data-mupibox-system-wallpaper="true"`) {
@@ -353,5 +354,29 @@ func TestPluginWallpaperForFrameAllowlist(t *testing.T) {
 		if got != test.want || ok != (test.want != "") {
 			t.Errorf("wallpaper %q accepted=%t path=%q want=%q", test.input, ok, got, test.want)
 		}
+	}
+}
+
+func TestPluginWallpaperPathAndHostBoundaries(t *testing.T) {
+	for _, host := range []string{"mupibox.local:8090", "example.test", "127.0.0.1:8090", "[::1]:8090"} {
+		if !validPluginAssetHost(host) {
+			t.Errorf("valid host rejected: %q", host)
+		}
+	}
+	for _, host := range []string{"", "host;default-src", "host'", "host/path", "user@host", "host:99999", "host:0", "host:", "::1", "host#fragment"} {
+		if validPluginAssetHost(host) {
+			t.Errorf("unsafe host accepted: %q", host)
+		}
+		if source, style := pluginWallpaperFrameStyle(host, "/api/background/custom", "0"); source != "" || style != "" {
+			t.Fatal("unsafe host used in stylesheet")
+		}
+	}
+	for _, value := range []string{"/api/themes/community.demo/assets/assets/../../../../admin.png", "/api/themes/community.demo/assets/assets/./cover.png", "/api/themes/community.demo/assets/assets//cover.png", "/api/themes/community.demo/assets/assets/%2e%2e/cover.png"} {
+		if _, ok := pluginWallpaperForFrame(value); ok {
+			t.Errorf("unsafe wallpaper accepted: %s", value)
+		}
+	}
+	if _, ok := pluginWallpaperForFrame("/api/themes/community.demo/assets/assets/cover.png?r=rev.1"); !ok {
+		t.Fatal("valid theme wallpaper rejected")
 	}
 }
