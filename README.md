@@ -18,6 +18,13 @@ Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine St
 | [#30](https://github.com/splitti/MuPiBox-NG/issues/30) | &#91;Feature&#93;: Wecker oder Timerfunktion welche über die Community App sdk gesteuert werden kann | Feature | Im Testrelease | Maintainer | Neustart/Alarmton testen; SDK-Umfang freigeben, öffentliche SDK-Doku ergänzen. | [#50](https://github.com/splitti/MuPiBox-NG/pull/50) | 1.1.2-test.5 |
 | [#27](https://github.com/splitti/MuPiBox-NG/issues/27) | &#91;Feature&#93;: 2. Monitor möglich? | Feature | In Analyse | Entwicklung | DSI + HDMI: Ausgabewahl und separate Karaoke-Ansicht untersuchen. | [#53](https://github.com/splitti/MuPiBox-NG/pull/53) | – |
 
+## Bugs
+
+| Issue | Thema | Typ | Status | Wartet auf | Nächster Schritt | PR | Bestätigte Testversion |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [#61](https://github.com/splitti/MuPiBox-NG/issues/61) | &#91;Bug&#93;: Anzeige am HDMI Touch Monitor ist Pixelig | Bug | PR – Entwurf | Maintainer | Pi 4 / 1024×600: Schärfe und Touch prüfen; CI bestanden. | [#62](https://github.com/splitti/MuPiBox-NG/pull/62) | – |
+| [#48](https://github.com/splitti/MuPiBox-NG/issues/48) | &#91;Bug&#93; Intermittent touchscreen WebEngine app stalls on Raspberry Pi 4 | Bug | Im Testrelease | Anwender | Pi 4: Hänger erneut prüfen; letzte Antwort betraf anderes Issue. Ursache nicht bestätigt. | [#49](https://github.com/splitti/MuPiBox-NG/pull/49) | 1.1.2-test.5 |
+
 ## Feature Requests
 
 | Issue | Thema | Typ | Status | Wartet auf | Nächster Schritt | PR | Bestätigte Testversion |
@@ -31,11 +38,11 @@ Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine St
 
 ## Offene Pull Requests
 
-| PR | Thema | Status | Zuordnung |
-| --- | --- | --- | --- |
-| [#62](https://github.com/splitti/MuPiBox-NG/pull/62) | Render touchscreen community apps at the scaled viewport size (#61) | PR – Entwurf | Mit Issue verknüpft |
-| [#60](https://github.com/splitti/MuPiBox-NG/pull/60) | Organize Community App Store and add guarded bulk updates | PR – Review | Zuordnung prüfen |
-| [#59](https://github.com/splitti/MuPiBox-NG/pull/59) | Native touchscreen sleep timer with optional parental PIN (#58) | PR – Entwurf | Mit Issue verknüpft |
+| PR | Thema | Status | Wartet auf | Nächster Schritt | Zuordnung |
+| --- | --- | --- | --- | --- | --- |
+| [#62](https://github.com/splitti/MuPiBox-NG/pull/62) | Render touchscreen community apps at the scaled viewport size (#61) | PR – Entwurf | Maintainer | PR und Tests prüfen; keine automatische Freigabe | Mit Issue verknüpft |
+| [#60](https://github.com/splitti/MuPiBox-NG/pull/60) | Organize Community App Store and add guarded bulk updates | PR – Review | Maintainer | Kategorien und Sammelupdate: Geräteprüfung und Maintainer-Review, danach Testrelease nach Freigabe. | Eigenständiger PR / Zuordnung prüfen |
+| [#59](https://github.com/splitti/MuPiBox-NG/pull/59) | Native touchscreen sleep timer with optional parental PIN (#58) | PR – Entwurf | Maintainer | PR und Tests prüfen; keine automatische Freigabe | Mit Issue verknüpft |
 
 ## Zuletzt geschlossene Issues (max. 20)
 
