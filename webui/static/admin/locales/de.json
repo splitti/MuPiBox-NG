@@ -3758,5 +3758,12 @@
   "parent_spotify_library": "Spotify-Abonnements des Profils",
   "parent_spotify_load": "Spotify-Katalog laden",
   "parent_spotify_filter": "Titel filtern",
-  "provider_unavailable": "Anbieter nicht verfügbar"
+  "provider_unavailable": "Anbieter nicht verfügbar",
+  "headphone_detector_title": "Kopfhörer-Steckererkennung",
+  "headphone_detector_enable": "Automatische Erkennung aktivieren",
+  "headphone_detector_hint": "Manuelle Auswahl bleibt bis zum nächsten stabilen Ein-/Ausstecken erhalten. Separat von den Hardwaretasten aktivierbar.",
+  "headphone_detector_inserted": "Eingesteckt",
+  "headphone_detector_removed": "Entfernt",
+  "headphone_detector_unknown": "Unbekannt",
+  "headphone_detector_pin_invalid": "Einen freien BCM-GPIO von 2 bis 27 auswählen."
 }

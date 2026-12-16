@@ -148,3 +148,25 @@ gh api --method POST repos/splitti/MuPiBox-NG/dependency-graph/snapshots \
 
 Check the resulting dependency graph and alert state. This manual maintainer
 operation deliberately does not grant write credentials to pull request CI.
+
+## Maintained headphone jack contact (FR #69)
+
+A second, already available local PipeWire output can be configured under
+Hardware → Audio output. The optional jack detector is a maintained GPIO
+input under Hardware → Controls, independent of the momentary hardware-button
+master switch. Configure only a free BCM header pin (2–27); no pin is assigned
+by default. Use an electrically isolated switch contact and 3.3 V-compatible
+GPIO wiring, not an audio signal. The detector observes both edges, reads the
+initial state and waits for a quiet debounce interval before reading the
+logical state again. It calls the same serialized output-policy path as the
+manual picker, without periodic GPIO polling, additional services, firmware
+changes or dependencies. Manual selection is preserved until the next stable
+contact transition (or detector reinitialization). Bluetooth and remote Music
+Assistant routes are not taken over. If the detector or secondary output is
+unavailable, manual selection remains usable; see Audio output status for the
+last detector state/error. Respect the existing parental-control and volume
+policy. The software ceiling is not a calibrated sound-pressure limit.
+
+Simulated contact and routing tests do not replace physical acceptance on a
+supported Raspberry Pi with a real, verified switched jack. The public user
+documentation and screenshots must match the released Admin UI.

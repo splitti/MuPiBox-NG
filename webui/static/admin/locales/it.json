@@ -3758,5 +3758,12 @@
   "parent_spotify_library": "Abbonamenti Spotify del profilo",
   "parent_spotify_load": "Carica catalogo Spotify",
   "parent_spotify_filter": "Filtra titoli",
-  "provider_unavailable": "Fornitore non disponibile"
+  "provider_unavailable": "Fornitore non disponibile",
+  "headphone_detector_title": "Rilevamento jack cuffie",
+  "headphone_detector_enable": "Attiva rilevamento automatico",
+  "headphone_detector_hint": "La scelta manuale resta attiva fino al prossimo inserimento o rimozione stabile. Attivabile indipendentemente dai pulsanti fisici.",
+  "headphone_detector_inserted": "Inserito",
+  "headphone_detector_removed": "Rimosso",
+  "headphone_detector_unknown": "Sconosciuto",
+  "headphone_detector_pin_invalid": "Seleziona un GPIO BCM libero da 2 a 27."
 }

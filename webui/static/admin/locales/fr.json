@@ -3758,5 +3758,12 @@
   "parent_spotify_library": "Abonnements Spotify du profil",
   "parent_spotify_load": "Charger le catalogue Spotify",
   "parent_spotify_filter": "Filtrer les titres",
-  "provider_unavailable": "Fournisseur indisponible"
+  "provider_unavailable": "Fournisseur indisponible",
+  "headphone_detector_title": "Détection de la prise casque",
+  "headphone_detector_enable": "Activer la détection automatique",
+  "headphone_detector_hint": "La sélection manuelle reste active jusqu’à la prochaine insertion ou extraction stable. Activation indépendante des boutons physiques.",
+  "headphone_detector_inserted": "Branché",
+  "headphone_detector_removed": "Débranché",
+  "headphone_detector_unknown": "Inconnu",
+  "headphone_detector_pin_invalid": "Sélectionnez un GPIO BCM libre de 2 à 27."
 }

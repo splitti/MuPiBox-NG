@@ -3758,5 +3758,12 @@
   "parent_spotify_library": "Spotify-abonnementen van het profiel",
   "parent_spotify_load": "Spotify-catalogus laden",
   "parent_spotify_filter": "Titels filteren",
-  "provider_unavailable": "Aanbieder niet beschikbaar"
+  "provider_unavailable": "Aanbieder niet beschikbaar",
+  "headphone_detector_title": "Detectie hoofdtelefoonaansluiting",
+  "headphone_detector_enable": "Automatische detectie inschakelen",
+  "headphone_detector_hint": "Handmatige selectie blijft gelden tot de volgende stabiele aansluiting of verwijdering. Onafhankelijk van hardwareknoppen te activeren.",
+  "headphone_detector_inserted": "Aangesloten",
+  "headphone_detector_removed": "Verwijderd",
+  "headphone_detector_unknown": "Onbekend",
+  "headphone_detector_pin_invalid": "Kies een vrije BCM-GPIO van 2 tot 27."
 }

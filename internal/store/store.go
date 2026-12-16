@@ -801,14 +801,15 @@ type GPIOButtonPin struct {
 // UI, but nothing here assumes MuPiHAT is present -- every pin is
 // independently configurable or left unset (Pin==0 means "not configured").
 type ButtonSettings struct {
-	Enabled      bool            `json:"enabled"`
-	PowerLED     GPIOLEDSettings `json:"power_led"`
-	PlayPause    GPIOButtonPin   `json:"play_pause"`
-	Previous     GPIOButtonPin   `json:"previous"`
-	Next         GPIOButtonPin   `json:"next"`
-	VolumeUp     GPIOButtonPin   `json:"volume_up"`
-	VolumeDown   GPIOButtonPin   `json:"volume_down"`
-	OutputSwitch GPIOButtonPin   `json:"output_switch,omitempty"`
+	Enabled         bool            `json:"enabled"`
+	PowerLED        GPIOLEDSettings `json:"power_led"`
+	PlayPause       GPIOButtonPin   `json:"play_pause"`
+	Previous        GPIOButtonPin   `json:"previous"`
+	Next            GPIOButtonPin   `json:"next"`
+	VolumeUp        GPIOButtonPin   `json:"volume_up"`
+	VolumeDown      GPIOButtonPin   `json:"volume_down"`
+	OutputSwitch    GPIOButtonPin   `json:"output_switch,omitempty"`
+	HeadphoneDetect GPIOButtonPin   `json:"headphone_detect,omitempty"`
 }
 
 // RotarySettings configures a two-channel quadrature encoder used for
@@ -3154,6 +3155,26 @@ func ValidateBoxSettings(v BoxSettings) error {
 			}
 		}
 	}
+	if pin := v.Buttons.HeadphoneDetect; !pin.Disabled && pin.Pin != 0 {
+		if pin.Pin < 2 || pin.Pin > 27 || pin.LED.Enabled {
+			return errors.New("headphone detector requires a BCM header GPIO 2..27 and no LED")
+		}
+		if err := validateGPIOButtonPin("headphone_detect", pin); err != nil {
+			return err
+		}
+		if err := claim("headphone_detect", pin.Pin); err != nil {
+			return err
+		}
+		if (v.MuPiHAT.Enabled || v.OnOffShim.Enabled) && (pin.Pin == 4 || pin.Pin == 17) ||
+			v.MuPiHAT.Enabled && (pin.Pin == 2 || pin.Pin == 3) ||
+			v.MuPiHAT.AudioEnabled && (pin.Pin == 16 || pin.Pin == 18 || pin.Pin == 19 || pin.Pin == 21) {
+			return errors.New("headphone detector GPIO is reserved by power or audio hardware")
+		}
+		if v.RFID.Enabled && ((v.RFID.SelectedReaderType == "rc522-spi" || v.RFID.SelectedReaderType == "pn532-spi") && pin.Pin >= 7 && pin.Pin <= 11 ||
+			v.RFID.SelectedReaderType == "pn532-gpio-uart" && (pin.Pin == 14 || pin.Pin == 15)) {
+			return errors.New("headphone detector GPIO is reserved by RFID")
+		}
+	}
 	if v.Rotary.Enabled {
 		if v.Rotary.ClockPin < 1 || v.Rotary.ClockPin > 53 {
 			return errors.New("rotary.clock_pin must be 1..53")
@@ -4032,7 +4053,7 @@ func normalizeBoxSettings(v *BoxSettings) {
 	if (v.Rotary.ClockPin != 0 || v.Rotary.DataPin != 0 || v.Rotary.Enabled) && v.Rotary.DebounceMS == 0 {
 		v.Rotary.DebounceMS = 2
 	}
-	for _, pin := range []*GPIOButtonPin{&v.Buttons.PlayPause, &v.Buttons.Previous, &v.Buttons.Next, &v.Buttons.VolumeUp, &v.Buttons.VolumeDown, &v.Buttons.OutputSwitch} {
+	for _, pin := range []*GPIOButtonPin{&v.Buttons.PlayPause, &v.Buttons.Previous, &v.Buttons.Next, &v.Buttons.VolumeUp, &v.Buttons.VolumeDown, &v.Buttons.OutputSwitch, &v.Buttons.HeadphoneDetect} {
 		if pin.Pin != 0 && pin.PullMode == "" {
 			pin.PullMode = "up" // sensible default; never assumed for an unconfigured (Pin==0) action
 		}
@@ -4046,7 +4067,7 @@ func normalizeBoxSettings(v *BoxSettings) {
 	// active unless GPIO13 is already used by another configured subsystem.
 	if v.Buttons.PowerLED.Pin == 0 {
 		v.Buttons.PowerLED.Pin = 13
-		pin13Used := false
+		pin13Used := !v.Buttons.HeadphoneDetect.Disabled && v.Buttons.HeadphoneDetect.Pin == 13
 		if v.Buttons.Enabled {
 			for _, pin := range []GPIOButtonPin{v.Buttons.PlayPause, v.Buttons.Previous, v.Buttons.Next, v.Buttons.VolumeUp, v.Buttons.VolumeDown, v.Buttons.OutputSwitch} {
 				if pin.Disabled {
