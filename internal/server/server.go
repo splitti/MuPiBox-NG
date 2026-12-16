@@ -494,6 +494,9 @@ type API struct {
 	GPIOBackend                gpio.Backend
 	gpioMu                     sync.Mutex
 	gpioManager                *gpio.ButtonManager
+	jackMu                     sync.Mutex
+	jackDetector               *gpio.StateDetector
+	jackError                  string
 	rotaryMu                   sync.Mutex
 	rotaryManager              *gpio.RotaryManager
 	rotaryPressManager         *gpio.ButtonManager
@@ -697,6 +700,7 @@ func (a *API) Shutdown() {
 	a.StopFanManager()
 	a.StopLEDManager()
 	a.StopRotaryManager()
+	a.StopHeadphoneDetector()
 	a.StopButtonManager()
 }
 
@@ -2621,6 +2625,10 @@ func (a *API) Handler() http.Handler {
 			problem(w, 400, err)
 			return
 		}
+		if err = validateHeadphoneDetectorInventory(v); err != nil {
+			problem(w, 400, err)
+			return
+		}
 		if v.Display.AppBackgroundSource == "library" {
 			if _, ok := a.splashDesignerTemplatePath(v.Display.AppBackgroundID); !ok {
 				problem(w, 400, fmt.Errorf("selected application background is unavailable"))
@@ -2901,6 +2909,9 @@ func (a *API) Handler() http.Handler {
 				}
 			}
 		}
+		if current.Buttons.HeadphoneDetect != saved.Buttons.HeadphoneDetect {
+			a.StopHeadphoneDetector()
+		}
 		if current.Buttons != saved.Buttons {
 			if hwErr := a.StartButtonManager(saved.Buttons); hwErr != nil {
 				message := fmt.Sprintf("hardware buttons: %v", hwErr)
@@ -2933,6 +2944,12 @@ func (a *API) Handler() http.Handler {
 				message := fmt.Sprintf("fan control: %v", hwErr)
 				hardwareWarnings = append(hardwareWarnings, message)
 				log.Printf("%s", message)
+			}
+		}
+		if current.Buttons.HeadphoneDetect != saved.Buttons.HeadphoneDetect {
+			if hwErr := a.StartHeadphoneDetector(saved); hwErr != nil {
+				hardwareWarnings = append(hardwareWarnings, "headphone detector: "+hwErr.Error())
+				log.Printf("headphone detector: %v", hwErr)
 			}
 		}
 		if current.SmartHome != saved.SmartHome && a.Discovery != nil {
