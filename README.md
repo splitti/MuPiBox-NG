@@ -2,15 +2,16 @@
 
 Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine Stable-Freigabe. Fehlende oder veraltete Bewertungen werden ausdrücklich markiert.
 
-**Offene Issues: 10 · Offene PRs: 4**
+**Offene Issues: 11 · Offene PRs: 8**
 
 ## Offene Vorgänge
 
 | Issue | Thema | Typ | Status | Wartet auf | Nächster Schritt | PR | Bestätigte Testversion |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| [#69](https://github.com/splitti/MuPiBox-NG/issues/69) | &#91;FR&#93; Automatic wired headphone detection via GPIO with quick manual override | Feature | PR – Review | Maintainer | GPIO-Erkennung und manuelle Umschaltung auf geeigneter Hardware abnehmen. Website-Dokumentation prüfen. | [#71](https://github.com/splitti/MuPiBox-NG/pull/71) | – |
 | [#64](https://github.com/splitti/MuPiBox-NG/issues/64) | HiFiBerry MiniAmp: automatische Audioerkennung schlägt fehl, Kopfhörerausgang fehlt nach manueller Einrichtung | Bug | Wartet auf Anwender | Anwender | NG-, DietPi- und Kernel-Version, betroffene Pi-Modelle und Sichtbarkeit des Kopfhörerausgangs klären. | – | – |
-| [#61](https://github.com/splitti/MuPiBox-NG/issues/61) | &#91;Bug&#93;: Anzeige am HDMI Touch Monitor ist Pixelig | Bug | PR – Entwurf | Maintainer | CI des Testkandidaten grün. Schärfe und Touch auf Pi 4 mit 1024 × 600 prüfen. | [#62](https://github.com/splitti/MuPiBox-NG/pull/62), [#63](https://github.com/splitti/MuPiBox-NG/pull/63) | – |
-| [#58](https://github.com/splitti/MuPiBox-NG/issues/58) | &#91;Feature&#93; Sleep timer on the box display with optional parental PIN | Feature | PR – Entwurf | Maintainer | CI des Testkandidaten grün. Touch, PIN, Ausblenden und Lautstärke-Wiederherstellung am Gerät prüfen. | [#59](https://github.com/splitti/MuPiBox-NG/pull/59), [#63](https://github.com/splitti/MuPiBox-NG/pull/63) | – |
+| [#61](https://github.com/splitti/MuPiBox-NG/issues/61) | &#91;Bug&#93;: Anzeige am HDMI Touch Monitor ist Pixelig | Bug | Im Testrelease | Anwender | Auf Pi 4 mit 1024 × 600 Schärfe und Touch-Ziele in derselben Community-App prüfen. | [#62](https://github.com/splitti/MuPiBox-NG/pull/62), [#67](https://github.com/splitti/MuPiBox-NG/pull/67) | 1.1.2-test.7 |
+| [#58](https://github.com/splitti/MuPiBox-NG/issues/58) | &#91;Feature&#93; Sleep timer on the box display with optional parental PIN | Feature | Im Testrelease | Anwender / Maintainer | Touch, PIN, Ausblenden und Lautstärke-Wiederherstellung am Gerät prüfen. | [#59](https://github.com/splitti/MuPiBox-NG/pull/59), [#67](https://github.com/splitti/MuPiBox-NG/pull/67) | 1.1.2-test.7 |
 | [#48](https://github.com/splitti/MuPiBox-NG/issues/48) | &#91;Bug&#93; Intermittent touchscreen WebEngine app stalls on Raspberry Pi 4 | Bug | Im Testrelease | Anwender | Pi 4: Hänger erneut prüfen; letzte Antwort betraf anderes Issue. Ursache nicht bestätigt. | [#49](https://github.com/splitti/MuPiBox-NG/pull/49) | 1.1.2-test.5 |
 | [#36](https://github.com/splitti/MuPiBox-NG/issues/36) | Validate Sendspin protocol state compatibility before updating the Go receiver | Technik | Praxistest offen | Maintainer | Music Assistant-Kompatibilitätsmatrix am Gerät; Receiver unverändert. | [#53](https://github.com/splitti/MuPiBox-NG/pull/53) | 1.1.2-test.5 (Regressionstests) |
 | [#35](https://github.com/splitti/MuPiBox-NG/issues/35) | Explicit per-profile choice of Audible progress ownership | Feature | Im Testrelease | Maintainer | Audible-Synchronisierung praktisch abnehmen. | [#46](https://github.com/splitti/MuPiBox-NG/pull/46) | 1.1.2-test.4 |
@@ -24,14 +25,15 @@ Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine St
 | Issue | Thema | Typ | Status | Wartet auf | Nächster Schritt | PR | Bestätigte Testversion |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [#64](https://github.com/splitti/MuPiBox-NG/issues/64) | HiFiBerry MiniAmp: automatische Audioerkennung schlägt fehl, Kopfhörerausgang fehlt nach manueller Einrichtung | Bug | Wartet auf Anwender | Anwender | NG-, DietPi- und Kernel-Version, betroffene Pi-Modelle und Sichtbarkeit des Kopfhörerausgangs klären. | – | – |
-| [#61](https://github.com/splitti/MuPiBox-NG/issues/61) | &#91;Bug&#93;: Anzeige am HDMI Touch Monitor ist Pixelig | Bug | PR – Entwurf | Maintainer | CI des Testkandidaten grün. Schärfe und Touch auf Pi 4 mit 1024 × 600 prüfen. | [#62](https://github.com/splitti/MuPiBox-NG/pull/62), [#63](https://github.com/splitti/MuPiBox-NG/pull/63) | – |
+| [#61](https://github.com/splitti/MuPiBox-NG/issues/61) | &#91;Bug&#93;: Anzeige am HDMI Touch Monitor ist Pixelig | Bug | Im Testrelease | Anwender | Auf Pi 4 mit 1024 × 600 Schärfe und Touch-Ziele in derselben Community-App prüfen. | [#62](https://github.com/splitti/MuPiBox-NG/pull/62), [#67](https://github.com/splitti/MuPiBox-NG/pull/67) | 1.1.2-test.7 |
 | [#48](https://github.com/splitti/MuPiBox-NG/issues/48) | &#91;Bug&#93; Intermittent touchscreen WebEngine app stalls on Raspberry Pi 4 | Bug | Im Testrelease | Anwender | Pi 4: Hänger erneut prüfen; letzte Antwort betraf anderes Issue. Ursache nicht bestätigt. | [#49](https://github.com/splitti/MuPiBox-NG/pull/49) | 1.1.2-test.5 |
 
 ## Feature Requests
 
 | Issue | Thema | Typ | Status | Wartet auf | Nächster Schritt | PR | Bestätigte Testversion |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [#58](https://github.com/splitti/MuPiBox-NG/issues/58) | &#91;Feature&#93; Sleep timer on the box display with optional parental PIN | Feature | PR – Entwurf | Maintainer | CI des Testkandidaten grün. Touch, PIN, Ausblenden und Lautstärke-Wiederherstellung am Gerät prüfen. | [#59](https://github.com/splitti/MuPiBox-NG/pull/59), [#63](https://github.com/splitti/MuPiBox-NG/pull/63) | – |
+| [#69](https://github.com/splitti/MuPiBox-NG/issues/69) | &#91;FR&#93; Automatic wired headphone detection via GPIO with quick manual override | Feature | PR – Review | Maintainer | GPIO-Erkennung und manuelle Umschaltung auf geeigneter Hardware abnehmen. Website-Dokumentation prüfen. | [#71](https://github.com/splitti/MuPiBox-NG/pull/71) | – |
+| [#58](https://github.com/splitti/MuPiBox-NG/issues/58) | &#91;Feature&#93; Sleep timer on the box display with optional parental PIN | Feature | Im Testrelease | Anwender / Maintainer | Touch, PIN, Ausblenden und Lautstärke-Wiederherstellung am Gerät prüfen. | [#59](https://github.com/splitti/MuPiBox-NG/pull/59), [#67](https://github.com/splitti/MuPiBox-NG/pull/67) | 1.1.2-test.7 |
 | [#35](https://github.com/splitti/MuPiBox-NG/issues/35) | Explicit per-profile choice of Audible progress ownership | Feature | Im Testrelease | Maintainer | Audible-Synchronisierung praktisch abnehmen. | [#46](https://github.com/splitti/MuPiBox-NG/pull/46) | 1.1.2-test.4 |
 | [#34](https://github.com/splitti/MuPiBox-NG/issues/34) | Portable backup and restore for individual user profiles | Feature | Im Testrelease | Maintainer | Profilarchiv auf zwei Boxen prüfen. | [#52](https://github.com/splitti/MuPiBox-NG/pull/52) | 1.1.2-test.5 |
 | [#31](https://github.com/splitti/MuPiBox-NG/issues/31) | &#91;Feature&#93;: Zugriff der Webansicht auf  CommunityApps/community.............. | Feature | In Analyse | Entwicklung | Dauerhafte App-Kopplung für ausdrücklich registrierte Browser mit einzelnem Widerruf entwerfen. | – | – |
@@ -42,9 +44,13 @@ Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine St
 
 | PR | Thema | Status | Wartet auf | Nächster Schritt | Zuordnung |
 | --- | --- | --- | --- | --- | --- |
-| [#63](https://github.com/splitti/MuPiBox-NG/pull/63) | Prepare Test 1.1.2-test.7 for HDMI app rendering and the touchscreen sleep timer | PR – Entwurf | Maintainer | PR und Tests prüfen; keine automatische Freigabe | Mit Issue verknüpft |
+| [#71](https://github.com/splitti/MuPiBox-NG/pull/71) | feat(audio): automatic GPIO headphone jack detection with manual override (#69) | PR – Review | Maintainer | Automatisierte Prüfungen bestanden. GPIO-Erkennung und manuelle Umschaltung auf geeigneter Hardware prüfen. | Mit Issue verknüpft |
+| [#70](https://github.com/splitti/MuPiBox-NG/pull/70) | Prepare Stable 1.1.2 from the cumulative Test 1.1.2-test.7 | PR – Entwurf | Maintainer | Stable-Kandidat zur manuellen Prüfung. Geräteprüfungen für Display und Timer sowie Freigabe offen. | Eigenständiger PR / Zuordnung prüfen |
+| [#67](https://github.com/splitti/MuPiBox-NG/pull/67) | Prepare cumulative Test 1.1.2-test.7: HDMI, sleep timer, Community Store and HA profiles | PR – Entwurf | Maintainer | Der offizielle Testkanal enthält 1.1.2-test.7. Verbleibende Geräteprüfungen in den zugehörigen Issues nachhalten. | Mit Issue verknüpft |
+| [#66](https://github.com/splitti/MuPiBox-NG/pull/66) | Fix #65: implement secure Home Assistant user profile selection | PR – Review | Maintainer | PR und Tests prüfen; keine automatische Freigabe | Eigenständiger PR / Zuordnung prüfen |
+| [#63](https://github.com/splitti/MuPiBox-NG/pull/63) | Prepare Test 1.1.2-test.7 for HDMI app rendering and the touchscreen sleep timer | PR – Entwurf | Maintainer | PR und Tests prüfen; keine automatische Freigabe | Eigenständiger PR / Zuordnung prüfen |
 | [#62](https://github.com/splitti/MuPiBox-NG/pull/62) | Render touchscreen community apps at the scaled viewport size (#61) | PR – Entwurf | Maintainer | PR und Tests prüfen; keine automatische Freigabe | Mit Issue verknüpft |
-| [#60](https://github.com/splitti/MuPiBox-NG/pull/60) | Organize Community App Store and add guarded bulk updates | PR – Review | Maintainer | Kategorien und Sammelupdate: Geräteprüfung und Maintainer-Review, danach Testrelease nach Freigabe. | Eigenständiger PR / Zuordnung prüfen |
+| [#60](https://github.com/splitti/MuPiBox-NG/pull/60) | Organize Community App Store and add guarded bulk updates | PR – Review | Maintainer | Kategorien und Sammelupdate sind in 1.1.2-test.7. Verhalten am Gerät prüfen. | Eigenständiger PR / Zuordnung prüfen |
 | [#59](https://github.com/splitti/MuPiBox-NG/pull/59) | Native touchscreen sleep timer with optional parental PIN (#58) | PR – Entwurf | Maintainer | PR und Tests prüfen; keine automatische Freigabe | Mit Issue verknüpft |
 
 ## Zuletzt geschlossene Issues (max. 20)
@@ -53,5 +59,6 @@ Geschlossen bedeutet nicht automatisch veröffentlicht oder praktisch abgenommen
 
 | Issue | Thema | Schließgrund | Datum |
 | --- | --- | --- | --- |
+| [#65](https://github.com/splitti/MuPiBox-NG/issues/65) | Secure Home Assistant profile selection fails during pairing and is not implemented in NG | completed | 2026-12-16 |
 | [#38](https://github.com/splitti/MuPiBox-NG/issues/38) | &#91;Feature&#93;: Qrcode für Community apps Webansicht | completed | 2026-12-15 |
 | [#26](https://github.com/splitti/MuPiBox-NG/issues/26) | &#91;Bug&#93;: Error Message :invalid or expired touch session | completed | 2026-12-15 |
