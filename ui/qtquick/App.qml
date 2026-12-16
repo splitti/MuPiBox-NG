@@ -7359,6 +7359,7 @@ Item {
                     item.apiBase = root.apiBase
                     item.appTitle = root.activeTouchPlugin.name
                     item.language = String(root.boxLanguage || "de")
+                    item.renderScale = Qt.binding(function() { return Math.min(5, Math.max(1, root.uiScale)) })
                     // One shared system bar. The plugin browser begins below
                     // it so native Back/title/battery never obscure the app.
                     item.chromeInset = root.pluginSetting("fullScreen",false) ? 0 :
