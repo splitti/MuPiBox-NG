@@ -54,6 +54,8 @@ type ParentalControlStatus struct {
 	QuietNow                         bool             `json:"quiet_now"`
 	QuietUntil                       string           `json:"quiet_until,omitempty"`
 	AllowUntil                       string           `json:"allow_until,omitempty"`
+	TouchSleepEnabled                bool             `json:"touch_sleep_enabled"`
+	TouchSleepPINRequired            bool             `json:"touch_sleep_pin_required"`
 	SleepTimerEndsAt                 string           `json:"sleep_timer_ends_at,omitempty"`
 	SleepReleaseAt                   string           `json:"sleep_release_at,omitempty"`
 	SleepTimerRemaining              int64            `json:"sleep_timer_remaining_seconds"`
@@ -527,7 +529,7 @@ func parentalPolicyStatus(settings store.ParentalControlSettings, runtime store.
 }
 
 func (a *API) parentalStatusAt(now time.Time) ParentalControlStatus {
-	return parentalPolicyStatus(a.parentalSettings(), a.parentalRuntimeSnapshot(), now)
+	return a.touchSleepStatus(parentalPolicyStatus(a.parentalSettings(), a.parentalRuntimeSnapshot(), now))
 }
 
 func (a *API) parentalParentStatusAt(now time.Time) ParentalParentStatus {
@@ -995,7 +997,7 @@ func (a *API) StartParentalControlMonitor(ctx context.Context) {
 				}
 				return
 			}
-			if !active || settings.FadeOutSeconds <= 0 {
+			if !active {
 				if fadeActive {
 					a.parentalSetFadeVolume(ctx, fadeOriginalVolume)
 					fadeActive = false
@@ -1004,7 +1006,10 @@ func (a *API) StartParentalControlMonitor(ctx context.Context) {
 			}
 			remaining := parentalSecondsUntilLock(status, settings, runtime, now)
 			fadeSeconds := int64(settings.FadeOutSeconds)
-			if remaining < 0 || remaining > fadeSeconds {
+			if status.SleepTimerRemaining > 0 && remaining == status.SleepTimerRemaining {
+				fadeSeconds = 30
+			}
+			if fadeSeconds <= 0 || remaining < 0 || remaining > fadeSeconds {
 				if fadeActive {
 					a.parentalSetFadeVolume(ctx, fadeOriginalVolume)
 					fadeActive = false
@@ -1049,6 +1054,7 @@ func (a *API) parentActionAuthorized(r *http.Request) bool {
 }
 
 func (a *API) registerParentalControlRoutes(mux *http.ServeMux) {
+	a.registerTouchSleepRoutes(mux)
 	a.registerParentalGameActivityRoutes(mux)
 	a.registerParentProfileRoutes(mux)
 	a.registerPhotoBudgetRoutes(mux)
@@ -1140,37 +1146,11 @@ func (a *API) smartHomeParentAction(w http.ResponseWriter, r *http.Request) {
 		a.mutateParentalRuntime(true, func(runtime *store.ParentalRuntimeState) {
 			runtime.AllowUntil = ""
 		})
-	case "sleep_timer":
-		if request.Minutes < 1 || request.Minutes > 12*60 {
-			problem(w, http.StatusBadRequest, errors.New("minutes must be 1..720"))
-			return
-		}
-		policy := a.parentalSettings().SleepRelease
-		if request.SleepRelease != nil {
-			policy = *request.SleepRelease
-		}
-		if err := policy.Validate(); err != nil {
+	case "sleep_timer", "cancel_sleep_timer":
+		if err := a.changeParentalSleepTimer(request.Action, request.Minutes, request.SleepRelease, now, false); err != nil {
 			problem(w, http.StatusBadRequest, err)
 			return
 		}
-		ends := now.Add(time.Duration(request.Minutes) * time.Minute)
-		release := parentalSleepReleaseAt(policy, ends)
-		if policy.Mode != "" && policy.Mode != "manual" && release.IsZero() {
-			problem(w, http.StatusBadRequest, errors.New("cannot resolve sleep release time"))
-			return
-		}
-		a.mutateParentalRuntime(true, func(runtime *store.ParentalRuntimeState) {
-			runtime.SleepTimerEndsAt = ends.Format(time.RFC3339)
-			runtime.SleepReleaseAt = ""
-			if !release.IsZero() {
-				runtime.SleepReleaseAt = release.Format(time.RFC3339)
-			}
-		})
-	case "cancel_sleep_timer":
-		a.mutateParentalRuntime(true, func(runtime *store.ParentalRuntimeState) {
-			runtime.SleepTimerEndsAt = ""
-			runtime.SleepReleaseAt = ""
-		})
 	case "reset_today":
 		a.mutateParentalRuntime(true, func(runtime *store.ParentalRuntimeState) {
 			if !profileChangeBudget(runtime, day, 0, false, true) {

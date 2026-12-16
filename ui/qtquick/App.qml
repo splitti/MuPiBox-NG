@@ -663,6 +663,14 @@ Item {
     property string parentalActiveQuietWindow: ""
     property string parentalNextChange: ""
     property string parentalSleepReleaseAt: ""
+    property bool touchSleepEnabled: false
+    property bool touchSleepPINRequired: false
+    property int touchSleepRemaining: 0
+    function applyTouchSleepStatus(data) {
+        touchSleepEnabled = !!data.touch_sleep_enabled
+        touchSleepPINRequired = !!data.touch_sleep_pin_required
+        touchSleepRemaining = Math.max(0, Number(data.sleep_timer_remaining_seconds || 0))
+    }
     property int parentalListeningSecondsToday: 0
     property int parentalRemainingSecondsToday: 0
     property int parentalDailyLimitMinutes: 0
@@ -4362,7 +4370,7 @@ Item {
             && !root.karaokeViewOpen && !mediaSearchOverlay.opened
     }
     function handleScreenshotGeneration(generation, playerOnly) {
-        if (!startupUIShown || screenshotCapturePending || profileSwitcher.opened) return
+        if (!startupUIShown || screenshotCapturePending || profileSwitcher.opened || sleepTimerDialog.opened) return
         // The backend generation counter restarts at zero when mupibox-ng
         // restarts, while the long-lived QML process can stay up. Detect
         // that wrap/reset so screenshots and screencasts keep working
@@ -4379,7 +4387,7 @@ Item {
         }
         if (playerOnly && !root.automaticScreenshotAllowed()) { completeCapture(false); return }
         root.grabToImage(function(result) {
-            if (profileSwitcher.opened) { screenshotCapturePending=false; return }
+            if (profileSwitcher.opened || sleepTimerDialog.opened) { screenshotCapturePending=false; return }
             if (playerOnly && !root.automaticScreenshotAllowed()) { completeCapture(false); return }
             var saved = false
             try { saved = result.saveToFile("/run/mupibox-ui/screenshot.png") } catch (error) {}
@@ -4573,6 +4581,7 @@ Item {
             parentalActiveQuietWindow = parental.active_quiet_window || ""
             parentalNextChange = parental.next_change || ""
             parentalSleepReleaseAt = parental.sleep_release_at || ""
+            root.applyTouchSleepStatus(parental)
             parentalListeningSecondsToday = Number(parental.listening_seconds_today || 0)
             parentalRemainingSecondsToday = Number(parental.remaining_seconds_today || 0)
             parentalDailyLimitMinutes = Number(parental.daily_limit_minutes || 0)
@@ -4829,6 +4838,7 @@ Item {
             if (!root.samePollPayload(root.touchProfiles, nextProfiles)) root.touchProfiles=nextProfiles
             if (previousMode!=="off" && previousProfile!==nextProfiles.active && !profileSwitcher.busy) root.resetProfileNavigation()
             if (!root.profileSwitcherVisible && profileSwitcher.opened && !profileSwitcher.busy) profileSwitcher.close()
+            if (sleepTimerDialog.opened && !sleepTimerDialog.busy && (root.standbyBlack || root.screensaverActive || root.parentalLocked || !root.touchSleepEnabled)) sleepTimerDialog.close()
             var captureGeneration=Number(data && data.screenshot_generation || 0)
             root.handleScreenshotGeneration(captureGeneration, captureGeneration > 0 && captureGeneration === Number(data && data.screenshot_player_only || 0))
             root.applyHAPairingDisplay(data && data.ha_pairing ? data.ha_pairing : null)
@@ -6472,6 +6482,29 @@ Item {
                 // A long press must never also fire the short-tap TTS action.
 
                 Rectangle {
+                    objectName: "sleep-timer-chip"
+                    Accessible.role: Accessible.Button
+                    Accessible.name: root.trUi("sleep.title")
+                    visible: root.backendOnline && (root.touchSleepEnabled || root.touchSleepRemaining > 0)
+                    width: visible ? (root.touchSleepRemaining > 0 ? 76 : 44) : 0
+                    height: 44
+                    radius: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: root.cardColor
+                    border.color: root.lineColor
+                    Text {
+                        anchors.centerIn: parent
+                        color: root.statusTextColor
+                        font.pixelSize: 17
+                        text: "☾" + (root.touchSleepRemaining > 0 ? " " + Math.ceil(root.touchSleepRemaining / 60) + "m" : "")
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: root.touchSleepEnabled && !root.parentalLocked
+                        onClicked: sleepTimerDialog.open()
+                    }
+                }
+                Rectangle {
                     objectName: "profile-switch-chip"
                     visible: root.profileSwitcherVisible
                     width: visible ? 32 : 0; height: 32
@@ -7359,6 +7392,7 @@ Item {
                     item.apiBase = root.apiBase
                     item.appTitle = root.activeTouchPlugin.name
                     item.language = String(root.boxLanguage || "de")
+                    item.renderScale = Qt.binding(function() { return Math.min(5, Math.max(1, root.uiScale)) })
                     // One shared system bar. The plugin browser begins below
                     // it so native Back/title/battery never obscure the app.
                     item.chromeInset = root.pluginSetting("fullScreen",false) ? 0 :
@@ -12746,6 +12780,115 @@ Item {
         calendarDate: root.seasonalEffectDate
         seasons: root.seasonalEffectSeasons
         birthdays: root.seasonalEffectBirthdays
+    }
+
+    Item {
+        id: sleepTimerDialog
+        anchors.fill: parent
+        z: 840
+        visible: opened
+        property bool opened: false
+        property bool busy: false
+        property int selected: -1
+        property string pin: ""
+        property string errorText: ""
+        function open() { selected = -1; pin = ""; errorText = ""; busy = false; opened = true }
+        function close() { opened = false; pin = ""; selected = -1 }
+        function choose(minutes) {
+            if (busy) return
+            selected = minutes; pin = ""; errorText = ""
+            if (!root.touchSleepPINRequired) submit()
+        }
+        function submit() {
+            if (busy || selected < 0) return
+            busy = true
+            var code = pin
+            pin = ""
+            root.requestJson("POST", "/api/parental-control/touch-sleep", {minutes:selected,pin:code}, function(data) {
+                busy = false
+                root.applyTouchSleepStatus(data)
+                close()
+                root.refreshInfo()
+            }, function(status) {
+                busy = false
+                errorText = root.trUi(status === 429 ? "profile.locked" : status === 403 ? "profile.incorrect_pin" : "power.failed")
+                if (!root.touchSleepPINRequired) selected = -1
+            })
+        }
+        onVisibleChanged: if (!visible) pin = ""
+        Rectangle { anchors.fill: parent; color: "#b0000000"; MouseArea { anchors.fill: parent } }
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 16, 440 * root.uiScale)
+            height: Math.min(parent.height - 16, 410 * root.uiScale)
+            color: root.panelColor
+            border.color: root.lineColor
+            radius: 16 * root.uiScale
+            Column {
+                anchors.fill: parent; anchors.margins: 12 * root.uiScale; spacing: 6 * root.uiScale
+                Text {
+                    width: parent.width; height: 32 * root.uiScale
+                    color: root.statusTextColor; font.bold: true; font.pixelSize: 20 * root.uiScale
+                    text: sleepTimerDialog.selected >= 0 ? root.trUi("profile.enter_pin") : root.trUi("sleep.title")
+                    horizontalAlignment: Text.AlignHCenter
+                }
+                Text {
+                    width: parent.width; height: 28 * root.uiScale
+                    color: root.statusTextColor; font.pixelSize: 16 * root.uiScale
+                    horizontalAlignment: Text.AlignHCenter
+                    text: sleepTimerDialog.errorText || (sleepTimerDialog.selected >= 0 ? "●".repeat(sleepTimerDialog.pin.length) + "○".repeat(4-sleepTimerDialog.pin.length) : (root.touchSleepRemaining > 0 ? "☾ " + Math.ceil(root.touchSleepRemaining / 60) + " min" : ""))
+                }
+                Grid {
+                    id: sleepPresetGrid
+                    width: parent.width; columns: 3; spacing: 5 * root.uiScale
+                    visible: sleepTimerDialog.selected < 0
+                    Repeater {
+                        model: [15,30,45,60,90,120]
+                        delegate: Button {
+                            required property int modelData
+                            width: (sleepPresetGrid.width - 2*sleepPresetGrid.spacing)/3; height: 46 * root.uiScale
+                            text: modelData + " min"
+                            enabled: !sleepTimerDialog.busy
+                            onClicked: sleepTimerDialog.choose(modelData)
+                        }
+                    }
+                }
+                Row {
+                    width: parent.width; spacing: 5 * root.uiScale
+                    visible: sleepTimerDialog.selected < 0
+                    SpinBox { id: customSleepMinutes; from: 1; to: 720; value: 30; stepSize: 5; editable: false; width: parent.width * 0.56; height: 44 * root.uiScale }
+                    Button { width: parent.width * 0.4; height: 44 * root.uiScale; text: root.trUi("sleep.start"); onClicked: sleepTimerDialog.choose(customSleepMinutes.value) }
+                }
+                Button {
+                    width: parent.width; height: 44 * root.uiScale
+                    visible: sleepTimerDialog.selected < 0 && root.touchSleepRemaining > 0
+                    text: root.trUi("sleep.cancel"); onClicked: sleepTimerDialog.choose(0)
+                }
+                Grid {
+                    id: sleepPINGrid
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width * 0.8; columns: 3; spacing: 5 * root.uiScale
+                    visible: sleepTimerDialog.selected >= 0 && root.touchSleepPINRequired
+                    Repeater {
+                        model: ["1","2","3","4","5","6","7","8","9","←","0","×"]
+                        delegate: Button {
+                            required property string modelData
+                            width: (sleepPINGrid.width-2*sleepPINGrid.spacing)/3; height: 44 * root.uiScale
+                            text: modelData; enabled: !sleepTimerDialog.busy
+                            onClicked: {
+                                if (modelData === "←") sleepTimerDialog.pin = sleepTimerDialog.pin.slice(0,-1)
+                                else if (modelData === "×") sleepTimerDialog.pin = ""
+                                else if (sleepTimerDialog.pin.length < 4) {
+                                    sleepTimerDialog.pin += modelData
+                                    if (sleepTimerDialog.pin.length === 4) sleepTimerDialog.submit()
+                                }
+                            }
+                        }
+                    }
+                }
+                Button { width: parent.width; height: 44 * root.uiScale; enabled: !sleepTimerDialog.busy; text: root.trUi("common.back"); onClicked: sleepTimerDialog.close() }
+            }
+        }
     }
 
     // High-contrast central pairing panel, independent of transient toasts.

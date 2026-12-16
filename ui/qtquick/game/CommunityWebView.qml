@@ -43,6 +43,7 @@ Item {
     // Reserve the native chrome only if the host/user enables it. Apps can
     // choose full screen with their own touch-sized Back button.
     property real chromeInset: 74
+    property real renderScale: 1
     property string backgroundMode: "system"
     property color hostBackgroundColor: "#09182b"
     property string wallpaperURL: ""
@@ -70,8 +71,16 @@ Item {
     WebEngineView {
         id: page
         objectName: "mupibox-community-webengine"
-        anchors.fill: parent
-        anchors.topMargin: browser.chromeInset
+        // The parent canvas is scaled for layout. Give Chromium a larger
+        // viewport before compositing, then compensate inside that canvas.
+        // Match the browser zoom to keep the app's logical viewport and
+        // touch-target sizes the same.
+        y: browser.chromeInset
+        width: browser.width * browser.renderScale
+        height: Math.max(0, browser.height - browser.chromeInset) * browser.renderScale
+        transformOrigin: Item.TopLeft
+        scale: 1 / browser.renderScale
+        zoomFactor: browser.renderScale
         focus: true
         backgroundColor: browser.backgroundMode === "system" ? "transparent" : "#101e36"
         url: browser.appID

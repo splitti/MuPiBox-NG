@@ -3794,5 +3794,11 @@
   "profile_manage_select": "Hantera profil",
   "profile_rename": "Byt profilnamn",
   "profile_create": "Skapa profil",
-  "profile_new_name": "Namn på den nya profilen"
+  "profile_new_name": "Namn på den nya profilen",
+ "touch_sleep_enabled": "Insomningstimer på skärmen",
+ "touch_sleep_pin": "Ny föräldra-PIN (4 siffror)",
+ "touch_sleep_clear": "Ta bort PIN-skydd",
+ "touch_sleep_save": "Spara skärmtimer",
+ "touch_sleep_pin_on": "PIN aktiv",
+ "touch_sleep_pin_off": "Ingen PIN inställd"
 }

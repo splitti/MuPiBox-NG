@@ -3794,5 +3794,11 @@
   "profile_manage_select": "Profil verwalten",
   "profile_rename": "Profil umbenennen",
   "profile_create": "Profil erstellen",
-  "profile_new_name": "Name des neuen Profils"
+  "profile_new_name": "Name des neuen Profils",
+ "touch_sleep_enabled": "Schlaf-Timer am Display",
+ "touch_sleep_pin": "Neue Eltern-PIN (4 Ziffern)",
+ "touch_sleep_clear": "PIN-Schutz entfernen",
+ "touch_sleep_save": "Display-Timer speichern",
+ "touch_sleep_pin_on": "PIN aktiv",
+ "touch_sleep_pin_off": "Keine PIN eingerichtet"
 }

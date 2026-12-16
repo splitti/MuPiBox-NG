@@ -2,6 +2,9 @@
 // UI display strings. English is the fallback for unsupported languages.
 // Keep stable IDs; provide all seven supported languages for new keys.
 var strings = {
+  "sleep.title": {"de":"Schlaf-Timer","en":"Sleep timer","fr":"Minuteur de sommeil","es":"Temporizador de sueño","it":"Timer di spegnimento","nl":"Slaaptimer","sv":"Insomningstimer"},
+  "sleep.start": {"de":"Starten","en":"Start","fr":"Démarrer","es":"Iniciar","it":"Avvia","nl":"Starten","sv":"Starta"},
+  "sleep.cancel": {"de":"Timer beenden","en":"Cancel timer","fr":"Annuler le minuteur","es":"Cancelar temporizador","it":"Annulla timer","nl":"Timer annuleren","sv":"Avbryt timer"},
   "power.title": {"de": "Elternmenü", "en": "Parent menu", "fr": "Menu parental", "es": "Menú parental", "it": "Menu genitori", "nl": "Oudermenu", "sv": "Föräldrameny"},
   "power.reboot": {"de": "Neu starten", "en": "Restart", "fr": "Redémarrer", "es": "Reiniciar", "it": "Riavvia", "nl": "Opnieuw opstarten", "sv": "Starta om"},
   "power.poweroff": {"de": "Ausschalten", "en": "Shut down", "fr": "Éteindre", "es": "Apagar", "it": "Spegni", "nl": "Uitschakelen", "sv": "Stäng av"},
