@@ -2046,3 +2046,6 @@ html:not([data-admin-expert="1"]) [data-admin-expert-only="true"]{display:none!i
 #local-album-rules .local-album-row select{width:100%;max-width:340px;min-width:0}
 #local-album-rules .local-album-override{border-color:var(--accent)}
 .local-album-pages{justify-content:center}
+
+/* A maintained jack contact needs room for its explanation and wiring settings. */
+#buttons-grid .button-pin-row[data-action="headphone_detect"]{grid-column:1/-1;width:100%;max-width:440px;box-sizing:border-box}
