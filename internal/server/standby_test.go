@@ -301,9 +301,11 @@ func TestMuPiHATLongPressRequestsPoweroffFromActiveAndStandby(t *testing.T) {
 			api, _ := standbyTestAPI(t, func(s *store.BoxSettings) {
 				s.MuPiHAT.Enabled = true
 			})
+			standbyLongPress = 5 * time.Second
 			if startInStandby {
-				api.handlePowerButton(true)
-				api.handlePowerButton(false)
+				if err := api.EnterStandby("test setup"); err != nil {
+					t.Fatal(err)
+				}
 				if !api.StandbyActive() {
 					t.Fatal("failed to enter standby for test")
 				}
@@ -311,6 +313,11 @@ func TestMuPiHATLongPressRequestsPoweroffFromActiveAndStandby(t *testing.T) {
 			agent, commands := fakeSystemAgent(t, map[string]any{"ok": true})
 			api.Connectivity = agent
 			api.handlePowerButton(true)
+			api.standby.mu.Lock()
+			gen := api.standby.pressGen
+			api.standby.mu.Unlock()
+			// Exercise the real threshold callback without depending on CI scheduling.
+			go api.powerButtonHeld(gen)
 			deadline := time.After(3 * time.Second)
 			for {
 				select {

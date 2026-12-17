@@ -38,7 +38,7 @@ const (
 // in-flight-download bookkeeping.
 type Cache struct {
 	Dir    string
-	Client *http.Client // nil uses http.DefaultClient
+	Client *http.Client // nil uses the restricted public-network client
 
 	mu       sync.Mutex
 	inFlight map[string]*download
@@ -62,11 +62,13 @@ func New(dir string) *Cache {
 	return &Cache{Dir: dir}
 }
 
+var defaultPublicArtworkClient = NewSafeClient(DisallowLocalAndPrivate, downloadTimeout)
+
 func (c *Cache) client() *http.Client {
 	if c.Client != nil {
 		return c.Client
 	}
-	return http.DefaultClient
+	return defaultPublicArtworkClient
 }
 
 func cacheKeyHash(key string) string {

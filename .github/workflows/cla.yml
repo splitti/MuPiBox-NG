@@ -35,7 +35,7 @@ jobs:
       # All events use only trusted main. workflow_run supplies data, never
       # code, artifacts, caches, or credentials from the triggering job.
       # Never checkout a contributor's head or merge ref in this workflow.
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: refs/heads/main
           persist-credentials: false

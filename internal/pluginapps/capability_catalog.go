@@ -37,6 +37,8 @@ func mergeCapabilityCatalog(c *Catalog, ext Catalog) {
 		seen[e.ID] = true
 		var required []string
 		switch e.ID {
+		case "community.mupi-weather":
+			required = []string{"weather", "storage", "audio"}
 		case "community.usb-cd-player":
 			required = []string{"optical-media"}
 		case "community.fotospass":

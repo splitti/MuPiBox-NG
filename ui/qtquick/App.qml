@@ -360,6 +360,9 @@ Item {
         interval: 30000; repeat: true; running: true; triggeredOnStart: true
         onTriggered: root.refreshFavoriteKeys()
     }
+    // Prevent periodic GETs from piling up if the backend or UI is busy.
+    // Keep the normal polling cadence; each endpoint can have one request in flight.
+    property var periodicPollsInFlight: ({})
     property bool statusRequestRunning: false
     property bool audioAnalysisRequestRunning: false
     property int localMinute: 0
@@ -421,6 +424,10 @@ Item {
     property string sendspinArtist: ""
     property string sendspinArtwork: ""
     property string sendspinState: ""
+    property real sendspinPosition: 0
+    property real sendspinDuration: 0
+    property var sendspinProgressClock: null
+    property string sendspinSampleKey: ""
     property double sendspinPollIssued: 0
     property double sendspinPollApplied: 0
     property double sendspinControlGeneration: 0
@@ -656,6 +663,14 @@ Item {
     property string parentalActiveQuietWindow: ""
     property string parentalNextChange: ""
     property string parentalSleepReleaseAt: ""
+    property bool touchSleepEnabled: false
+    property bool touchSleepPINRequired: false
+    property int touchSleepRemaining: 0
+    function applyTouchSleepStatus(data) {
+        touchSleepEnabled = !!data.touch_sleep_enabled
+        touchSleepPINRequired = !!data.touch_sleep_pin_required
+        touchSleepRemaining = Math.max(0, Number(data.sleep_timer_remaining_seconds || 0))
+    }
     property int parentalListeningSecondsToday: 0
     property int parentalRemainingSecondsToday: 0
     property int parentalDailyLimitMinutes: 0
@@ -1113,7 +1128,7 @@ Item {
             // then raster app icons; missing/invalid art falls back to the
             // category's bundled illustration (not a music-note symbol).
             var art=String(app.cover || "")
-            var title=app.name
+            var title=CommunityHome.appTitle(app, root.boxLanguage)
             if (app.id === "official.mupi-lost-notes" && art === "assets/community-cover-de.jpg" &&
                     String(root.boxLanguage).toLowerCase().startsWith("en")) {
                 art = "assets/community-cover-en.jpg"
@@ -1123,18 +1138,16 @@ Item {
             var cover=art ? "/api/plugin-apps/assets/"+encodeURIComponent(app.id)+"/"+art.split("/").map(encodeURIComponent).join("/") : ""
             result.push({id:"plugin-"+app.id,kind:"plugin-app",title:title,
                          plugin_category:category,
-                         subtitle:category==="learning"?"Lernen":category==="creative"?"Kreativ":category==="tools"?"Werkzeuge":"App",
+                         subtitle:root.localized(CommunityHome.categoryLabels(category), "App"),
                          cover:cover,offline_available:true,requires:"offline",provider:"games",plugin_id:app.id})
         }
         return result
     }
     function pluginHomeCategories() {
         var output=[]
-        var labels={games:{de:"Spiele",en:"Games"},creative:{de:"Kreativ",en:"Creative"},learning:{de:"Lernen",en:"Learning"},
-                    tools:{de:"Werkzeuge",en:"Tools"},other:{de:"Weitere Apps",en:"More apps"}}
         for (var category of ["games","creative","learning","tools","other"]) {
             var items=root.pluginHomeItems(category)
-            if (items.length>0) output.push({id:"community-"+category,labels:labels[category],
+            if (items.length>0) output.push({id:"community-"+category,labels:CommunityHome.categoryLabels(category),
                 rows:[{id:"community-"+category,items:items}]})
         }
         return output
@@ -1157,10 +1170,34 @@ Item {
             root.launchTouchPluginFromElsewhere(app)
         }, function() { root.rfidAppClaimPending = false })
     }
+    property bool communityTimerClaimPending: false
+    function claimCommunityTimer() {
+        if (!root.startupAutostartChecked || root.startupAutostartLoading || root.communityTimerClaimPending ||
+                root.rfidAppClaimPending || root.standbyBlack || profileSwitcher.opened || profileSwitcher.busy ||
+                root.criticalBatteryScreenVisible || root.haPairingCode || root.haPairingWaiting) return
+        root.communityTimerClaimPending = true
+        root.requestJson("POST", "/api/plugin-apps/touch/timer-launch", {}, function(data) {
+            root.communityTimerClaimPending = false
+            var app = data && data.app
+            if (!app || !app.id || app.runtime !== "web") return
+            root.wakeDisplay()
+            if (root.pluginActive() && root.activeTouchPlugin.id === app.id) {
+                if (communityWebLoader.item) communityWebLoader.item.notifyTimer(Number(data.slot))
+                return
+            }
+            var apps = root.touchPlugins.slice()
+            var index = apps.findIndex(function(item) { return item.id === app.id })
+            if (index < 0) apps.push(app)
+            else apps[index] = app
+            root.touchPlugins = apps
+            if (root.pluginActive()) root.exitTouchPlugin("timer_app_switch")
+            root.launchTouchPluginFromElsewhere(app)
+        }, function() { root.communityTimerClaimPending = false })
+    }
     property string lastTouchPluginDenial: ""
     function refreshTouchPlugins() {
         if (!root.backendOnline) return
-        root.requestJson("GET", "/api/plugin-apps/touch/apps", null, function(data) {
+        root.requestPeriodicPoll("/api/plugin-apps/touch/apps", function(data) {
             root.lastTouchPluginDenial = ""
             var apps = data && data.apps ? data.apps : []
             // The 30-second poll must not reset the Home ListView model
@@ -1910,7 +1947,7 @@ Item {
     // One shared interpolation rule for local media and Spotify.
     function interpolatedPositionSeconds() {
         root.interpTick // establish binding dependency on the 100ms tick
-        var clock = root.showSpotifyBar ? root.spotifyProgressClock : root.localProgressClock
+        var clock = root.sendspinDisplayed ? root.sendspinProgressClock : (root.showSpotifyBar ? root.spotifyProgressClock : root.localProgressClock)
         return ProgressClock.positionAt(clock, Date.now(), root.currentDurationSeconds())
     }
 
@@ -3662,6 +3699,29 @@ Item {
     // requestHeaders is optional. A 304 answer (only possible when the caller
     // sent If-None-Match) reaches done with data === null; done also receives
     // the request so callers can read response headers such as ETag.
+    function requestPeriodicPoll(path, done, failed) {
+        if (root.periodicPollsInFlight[path]) return
+        root.periodicPollsInFlight[path] = true
+        var released = false
+        function release() {
+            if (released) return
+            released = true
+            delete root.periodicPollsInFlight[path]
+        }
+        try {
+            root.requestJson("GET", path, null, function(data, xhr) {
+                release()
+                done(data, xhr)
+            }, function(status, xhr) {
+                release()
+                if (failed) failed(status, xhr)
+            })
+        } catch (error) {
+            release()
+            if (failed) failed()
+        }
+    }
+
     function requestJson(method, path, payload, done, failed, timeoutOverrideMs, requestHeaders, candidateBase) {
         var xhr = new XMLHttpRequest()
         var timeoutValue = Number(timeoutOverrideMs || requestTimeoutMs)
@@ -4310,7 +4370,7 @@ Item {
             && !root.karaokeViewOpen && !mediaSearchOverlay.opened
     }
     function handleScreenshotGeneration(generation, playerOnly) {
-        if (!startupUIShown || screenshotCapturePending || profileSwitcher.opened) return
+        if (!startupUIShown || screenshotCapturePending || profileSwitcher.opened || sleepTimerDialog.opened) return
         // The backend generation counter restarts at zero when mupibox-ng
         // restarts, while the long-lived QML process can stay up. Detect
         // that wrap/reset so screenshots and screencasts keep working
@@ -4327,7 +4387,7 @@ Item {
         }
         if (playerOnly && !root.automaticScreenshotAllowed()) { completeCapture(false); return }
         root.grabToImage(function(result) {
-            if (profileSwitcher.opened) { screenshotCapturePending=false; return }
+            if (profileSwitcher.opened || sleepTimerDialog.opened) { screenshotCapturePending=false; return }
             if (playerOnly && !root.automaticScreenshotAllowed()) { completeCapture(false); return }
             var saved = false
             try { saved = result.saveToFile("/run/mupibox-ui/screenshot.png") } catch (error) {}
@@ -4367,7 +4427,7 @@ Item {
     }
 
     function refreshInfo() {
-        requestJson("GET", "/api/info", null, function(data) {
+        root.requestPeriodicPoll("/api/info", function(data) {
             var effectDisplay = data && data.display ? data.display : ({})
             root.seasonalEffectMode = effectDisplay.effects_mode || (effectDisplay.snow_effect === "always" ? "snow" : effectDisplay.snow_effect === "december" ? "snow-december" : "off")
             root.seasonalEffectIntensity = effectDisplay.effects_intensity || "low"
@@ -4521,6 +4581,7 @@ Item {
             parentalActiveQuietWindow = parental.active_quiet_window || ""
             parentalNextChange = parental.next_change || ""
             parentalSleepReleaseAt = parental.sleep_release_at || ""
+            root.applyTouchSleepStatus(parental)
             parentalListeningSecondsToday = Number(parental.listening_seconds_today || 0)
             parentalRemainingSecondsToday = Number(parental.remaining_seconds_today || 0)
             parentalDailyLimitMinutes = Number(parental.daily_limit_minutes || 0)
@@ -4722,6 +4783,19 @@ Item {
         root.sendspinArtist = data && data.sendspin_artist ? String(data.sendspin_artist) : ""
         root.sendspinArtwork = data && data.sendspin_artwork ? String(data.sendspin_artwork) : ""
         root.sendspinState = data && data.sendspin_state ? String(data.sendspin_state) : ""
+        root.sendspinPosition = root.sendspinActive ? Number(data.sendspin_position_seconds || 0) : 0
+        root.sendspinDuration = root.sendspinActive ? Number(data.sendspin_duration_seconds || 0) : 0
+        var maIdentity = root.sendspinActive ? String(data.sendspin_media_id || root.sendspinTitle) + "|" + root.sendspinDuration : ""
+        var maSampleKey = root.sendspinActive ? String(data.sendspin_sample_ms || 0) + "|" + maIdentity + "|" + root.sendspinState + "|" + root.sendspinPosition : ""
+        if (!root.sendspinActive) {
+            root.sendspinProgressClock = null
+            root.sendspinSampleKey = ""
+        } else if (maSampleKey !== root.sendspinSampleKey) {
+            root.sendspinProgressClock = ProgressClock.reconcile(
+                root.sendspinProgressClock, root.sendspinPosition, Date.now(),
+                root.sendspinState === "playing", maIdentity, root.sendspinDuration, false)
+            root.sendspinSampleKey = maSampleKey
+        }
         if (root.sendspinActive && data.sendspin_volume_known) {
             root.sendspinVolumeKnown = true
             root.sendspinVolume = Number(data.sendspin_volume)
@@ -4732,9 +4806,10 @@ Item {
     }
 
     function refreshUIState() {
+        if (root.periodicPollsInFlight["/api/ui-state"]) return
         var sendspinSequence = ++root.sendspinPollIssued
         var sendspinGeneration = root.sendspinControlGeneration
-        requestJson("GET", "/api/ui-state", null, function(data) {
+        root.requestPeriodicPoll("/api/ui-state", function(data) {
             var generation = Number(data && data.restart_generation || 0)
             if (uiRestartGeneration < 0) uiRestartGeneration = generation
             else if (generation !== uiRestartGeneration) {
@@ -4760,14 +4835,16 @@ Item {
             var nextProfiles=data && data.touch_profiles ? data.touch_profiles : ({mode:"off",active:"",profiles:[]})
             var previousProfile=root.touchProfiles.active
             var previousMode=root.touchProfiles.mode
-            root.touchProfiles=nextProfiles
+            if (!root.samePollPayload(root.touchProfiles, nextProfiles)) root.touchProfiles=nextProfiles
             if (previousMode!=="off" && previousProfile!==nextProfiles.active && !profileSwitcher.busy) root.resetProfileNavigation()
             if (!root.profileSwitcherVisible && profileSwitcher.opened && !profileSwitcher.busy) profileSwitcher.close()
+            if (sleepTimerDialog.opened && !sleepTimerDialog.busy && (root.standbyBlack || root.screensaverActive || root.parentalLocked || !root.touchSleepEnabled)) sleepTimerDialog.close()
             var captureGeneration=Number(data && data.screenshot_generation || 0)
             root.handleScreenshotGeneration(captureGeneration, captureGeneration > 0 && captureGeneration === Number(data && data.screenshot_player_only || 0))
             root.applyHAPairingDisplay(data && data.ha_pairing ? data.ha_pairing : null)
             if (data && data.rfid_app_pending && !data.ha_pairing) root.claimRFIDApp()
             else root.presentRFIDPlayer(data)
+            if (data && data.community_timer_pending && !data.rfid_app_pending && !data.ha_pairing) root.claimCommunityTimer()
 
             var remote = data && data.message ? data.message : null
             var id = Number(remote && remote.id || 0)
@@ -4826,7 +4903,7 @@ Item {
     }
 
     function refreshSystem() {
-        requestJson("GET", "/api/system", null, function(data) {
+        root.requestPeriodicPoll("/api/system", function(data) {
             var reportedOnline = data && data.online !== undefined ? data.online : true
             // An older backend without the fields: internet follows the
             // interface state and Spotify follows internet, as before.
@@ -5133,7 +5210,7 @@ Item {
         }
     }
     function refreshSpotify() {
-        requestJson("GET", "/api/spotify/status", null, function(data) {
+        root.requestPeriodicPoll("/api/spotify/status", function(data) {
             var remoteStart = root.spotifyPlaybackObserved && root.spotifyPlaybackStarted(root.spotifyState, data)
             if (data && (data.playing || !root.samePollPayload(data, spotifyState)))
                 spotifyState = data
@@ -5634,8 +5711,16 @@ Item {
             root.refreshUIState()
         }
         requestJson("POST", "/api/ui/music-assistant-control", {"action":action}, function() {
-            if (action === "pause") root.sendspinState = "paused"
-            if (action === "play") root.sendspinState = "playing"
+            if (action === "pause" || action === "play" || action === "next" || action === "previous") {
+                if (root.sendspinProgressClock) {
+                    var clock = root.sendspinProgressClock
+                    root.sendspinProgressClock = ProgressClock.reset(
+                        ProgressClock.positionAt(clock, Date.now(), root.sendspinDuration),
+                        Date.now(), false, clock.identity, root.sendspinDuration)
+                }
+                root.sendspinState = action === "pause" ? "paused" : "buffering"
+                root.sendspinSampleKey = ""
+            }
             finish()
         }, function() {
             finish()
@@ -5658,12 +5743,12 @@ Item {
         else root.command({"action": "next"})
     }
     function currentPositionSeconds() {
-        if (root.sendspinDisplayed) return 0
+        if (root.sendspinDisplayed) return root.sendspinPosition
         if (root.showSpotifyBar) return (spotifyState.track ? Number(spotifyState.track.position_ms || 0) : 0) / 1000
         return Number(root.playerState.position || 0)
     }
     function currentDurationSeconds() {
-        if (root.sendspinDisplayed) return 0
+        if (root.sendspinDisplayed) return root.sendspinDuration
         if (root.showSpotifyBar) return (spotifyState.track ? Number(spotifyState.track.duration_ms || 0) : 0) / 1000
         if (root.isRadioActive()) return 0
         return Number(root.playerState.duration || 0)
@@ -6396,6 +6481,29 @@ Item {
                 // speaker = output target, Wi-Fi = network, Bluetooth = pairing.
                 // A long press must never also fire the short-tap TTS action.
 
+                Rectangle {
+                    objectName: "sleep-timer-chip"
+                    Accessible.role: Accessible.Button
+                    Accessible.name: root.trUi("sleep.title")
+                    visible: root.backendOnline && (root.touchSleepEnabled || root.touchSleepRemaining > 0)
+                    width: visible ? (root.touchSleepRemaining > 0 ? 76 : 44) : 0
+                    height: 44
+                    radius: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: root.cardColor
+                    border.color: root.lineColor
+                    Text {
+                        anchors.centerIn: parent
+                        color: root.statusTextColor
+                        font.pixelSize: 17
+                        text: "☾" + (root.touchSleepRemaining > 0 ? " " + Math.ceil(root.touchSleepRemaining / 60) + "m" : "")
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: root.touchSleepEnabled && !root.parentalLocked
+                        onClicked: sleepTimerDialog.open()
+                    }
+                }
                 Rectangle {
                     objectName: "profile-switch-chip"
                     visible: root.profileSwitcherVisible
@@ -7284,6 +7392,7 @@ Item {
                     item.apiBase = root.apiBase
                     item.appTitle = root.activeTouchPlugin.name
                     item.language = String(root.boxLanguage || "de")
+                    item.renderScale = Qt.binding(function() { return Math.min(5, Math.max(1, root.uiScale)) })
                     // One shared system bar. The plugin browser begins below
                     // it so native Back/title/battery never obscure the app.
                     item.chromeInset = root.pluginSetting("fullScreen",false) ? 0 :
@@ -12671,6 +12780,115 @@ Item {
         calendarDate: root.seasonalEffectDate
         seasons: root.seasonalEffectSeasons
         birthdays: root.seasonalEffectBirthdays
+    }
+
+    Item {
+        id: sleepTimerDialog
+        anchors.fill: parent
+        z: 840
+        visible: opened
+        property bool opened: false
+        property bool busy: false
+        property int selected: -1
+        property string pin: ""
+        property string errorText: ""
+        function open() { selected = -1; pin = ""; errorText = ""; busy = false; opened = true }
+        function close() { opened = false; pin = ""; selected = -1 }
+        function choose(minutes) {
+            if (busy) return
+            selected = minutes; pin = ""; errorText = ""
+            if (!root.touchSleepPINRequired) submit()
+        }
+        function submit() {
+            if (busy || selected < 0) return
+            busy = true
+            var code = pin
+            pin = ""
+            root.requestJson("POST", "/api/parental-control/touch-sleep", {minutes:selected,pin:code}, function(data) {
+                busy = false
+                root.applyTouchSleepStatus(data)
+                close()
+                root.refreshInfo()
+            }, function(status) {
+                busy = false
+                errorText = root.trUi(status === 429 ? "profile.locked" : status === 403 ? "profile.incorrect_pin" : "power.failed")
+                if (!root.touchSleepPINRequired) selected = -1
+            })
+        }
+        onVisibleChanged: if (!visible) pin = ""
+        Rectangle { anchors.fill: parent; color: "#b0000000"; MouseArea { anchors.fill: parent } }
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 16, 440 * root.uiScale)
+            height: Math.min(parent.height - 16, 410 * root.uiScale)
+            color: root.panelColor
+            border.color: root.lineColor
+            radius: 16 * root.uiScale
+            Column {
+                anchors.fill: parent; anchors.margins: 12 * root.uiScale; spacing: 6 * root.uiScale
+                Text {
+                    width: parent.width; height: 32 * root.uiScale
+                    color: root.statusTextColor; font.bold: true; font.pixelSize: 20 * root.uiScale
+                    text: sleepTimerDialog.selected >= 0 ? root.trUi("profile.enter_pin") : root.trUi("sleep.title")
+                    horizontalAlignment: Text.AlignHCenter
+                }
+                Text {
+                    width: parent.width; height: 28 * root.uiScale
+                    color: root.statusTextColor; font.pixelSize: 16 * root.uiScale
+                    horizontalAlignment: Text.AlignHCenter
+                    text: sleepTimerDialog.errorText || (sleepTimerDialog.selected >= 0 ? "●".repeat(sleepTimerDialog.pin.length) + "○".repeat(4-sleepTimerDialog.pin.length) : (root.touchSleepRemaining > 0 ? "☾ " + Math.ceil(root.touchSleepRemaining / 60) + " min" : ""))
+                }
+                Grid {
+                    id: sleepPresetGrid
+                    width: parent.width; columns: 3; spacing: 5 * root.uiScale
+                    visible: sleepTimerDialog.selected < 0
+                    Repeater {
+                        model: [15,30,45,60,90,120]
+                        delegate: Button {
+                            required property int modelData
+                            width: (sleepPresetGrid.width - 2*sleepPresetGrid.spacing)/3; height: 46 * root.uiScale
+                            text: modelData + " min"
+                            enabled: !sleepTimerDialog.busy
+                            onClicked: sleepTimerDialog.choose(modelData)
+                        }
+                    }
+                }
+                Row {
+                    width: parent.width; spacing: 5 * root.uiScale
+                    visible: sleepTimerDialog.selected < 0
+                    SpinBox { id: customSleepMinutes; from: 1; to: 720; value: 30; stepSize: 5; editable: false; width: parent.width * 0.56; height: 44 * root.uiScale }
+                    Button { width: parent.width * 0.4; height: 44 * root.uiScale; text: root.trUi("sleep.start"); onClicked: sleepTimerDialog.choose(customSleepMinutes.value) }
+                }
+                Button {
+                    width: parent.width; height: 44 * root.uiScale
+                    visible: sleepTimerDialog.selected < 0 && root.touchSleepRemaining > 0
+                    text: root.trUi("sleep.cancel"); onClicked: sleepTimerDialog.choose(0)
+                }
+                Grid {
+                    id: sleepPINGrid
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width * 0.8; columns: 3; spacing: 5 * root.uiScale
+                    visible: sleepTimerDialog.selected >= 0 && root.touchSleepPINRequired
+                    Repeater {
+                        model: ["1","2","3","4","5","6","7","8","9","←","0","×"]
+                        delegate: Button {
+                            required property string modelData
+                            width: (sleepPINGrid.width-2*sleepPINGrid.spacing)/3; height: 44 * root.uiScale
+                            text: modelData; enabled: !sleepTimerDialog.busy
+                            onClicked: {
+                                if (modelData === "←") sleepTimerDialog.pin = sleepTimerDialog.pin.slice(0,-1)
+                                else if (modelData === "×") sleepTimerDialog.pin = ""
+                                else if (sleepTimerDialog.pin.length < 4) {
+                                    sleepTimerDialog.pin += modelData
+                                    if (sleepTimerDialog.pin.length === 4) sleepTimerDialog.submit()
+                                }
+                            }
+                        }
+                    }
+                }
+                Button { width: parent.width; height: 44 * root.uiScale; enabled: !sleepTimerDialog.busy; text: root.trUi("common.back"); onClicked: sleepTimerDialog.close() }
+            }
+        }
     }
 
     // High-contrast central pairing panel, independent of transient toasts.

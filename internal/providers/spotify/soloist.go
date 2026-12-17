@@ -343,8 +343,11 @@ func (m *SoloistManager) statusLocked() Status {
 }
 
 func (m *SoloistManager) Run(ctx context.Context) {
+	defer m.markDisconnected()
 	if recovery := m.loginRecovery(); recovery != nil {
-		go m.recoverLogin(ctx, *recovery, soloistRecoveryTick)
+		done := make(chan struct{})
+		go func() { defer close(done); m.recoverLogin(ctx, *recovery, soloistRecoveryTick) }()
+		defer func() { <-done }()
 	}
 	backoff := time.Second
 	for ctx.Err() == nil {

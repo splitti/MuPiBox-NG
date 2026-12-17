@@ -1,0 +1,392 @@
+package server
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"html/template"
+	"io"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	qrcode "github.com/skip2/go-qrcode"
+	"mupibox/internal/pluginapps"
+)
+
+const (
+	pluginShareInviteTTL  = 2 * time.Minute
+	pluginShareSessionTTL = 2 * time.Hour
+	pluginShareCookie     = "mupibox_community_app"
+	pluginShareLimit      = 128
+)
+
+type pluginShareGrant struct {
+	appID       string
+	expires     time.Time
+	invite      bool
+	assetsScope string
+}
+
+type pluginWebShares struct {
+	mu     sync.Mutex
+	grants map[[sha256.Size]byte]pluginShareGrant
+}
+
+func newPluginShareToken() (string, error) {
+	var token [32]byte
+	if _, err := rand.Read(token[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(token[:]), nil
+}
+
+func shareTokenKey(token string) [sha256.Size]byte {
+	return sha256.Sum256([]byte(token))
+}
+
+func (s *pluginWebShares) addInvite(id, token string, now time.Time, scope string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, grant := range s.grants {
+		if !now.Before(grant.expires) || (grant.appID == id && grant.invite) {
+			delete(s.grants, key)
+		}
+	}
+	if len(s.grants) >= pluginShareLimit {
+		return false
+	}
+	s.grants[shareTokenKey(token)] = pluginShareGrant{appID: id, expires: now.Add(pluginShareInviteTTL), invite: true, assetsScope: scope}
+	return true
+}
+
+func (s *pluginWebShares) redeem(id, invite, session string, now time.Time) bool {
+	if len(invite) != 64 {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := shareTokenKey(invite)
+	grant := s.grants[key]
+	if !grant.invite || grant.appID != id || !now.Before(grant.expires) {
+		return false
+	}
+	delete(s.grants, key)
+	s.grants[shareTokenKey(session)] = pluginShareGrant{appID: id, expires: now.Add(pluginShareSessionTTL), assetsScope: grant.assetsScope}
+	return true
+}
+
+func (s *pluginWebShares) sessionValid(id, token string, now time.Time) bool {
+	if len(token) != 64 {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	grant := s.grants[shareTokenKey(token)]
+	return grant.appID == id && !grant.invite && now.Before(grant.expires)
+}
+
+// Bind web access to the exact currently approved directory set. A changed
+// manifest or revoked permission requires a fresh, explicit pairing.
+func pluginShareAssetsScope(manager *pluginapps.Manager, id string) string {
+	directories, ok := pluginSharedPolicy(manager, id)
+	if !ok || len(directories) == 0 {
+		return ""
+	}
+	dirs := append([]string(nil), directories...)
+	sort.Strings(dirs)
+	encoded, err := json.Marshal(dirs)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
+}
+
+func (s *pluginWebShares) assetsAllowed(id, token, scope string, now time.Time) []string {
+	if len(token) != 64 || scope == "" {
+		return nil
+	}
+	s.mu.Lock()
+	grant := s.grants[shareTokenKey(token)]
+	s.mu.Unlock()
+	if grant.appID != id || grant.invite || !now.Before(grant.expires) || grant.assetsScope != scope {
+		return nil
+	}
+	var directories []string
+	if json.Unmarshal([]byte(grant.assetsScope), &directories) != nil {
+		return nil
+	}
+	return directories
+}
+
+func (s *pluginWebShares) revokeApp(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, grant := range s.grants {
+		if grant.appID == id {
+			delete(s.grants, key)
+		}
+	}
+}
+
+func (s *pluginWebShares) closeSession(id, token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := shareTokenKey(token)
+	if grant := s.grants[key]; grant.appID == id && !grant.invite {
+		delete(s.grants, key)
+	}
+}
+
+// Use the browser's own origin with a validated, matching authority. Never
+// accept an arbitrary destination or use a forwarded host to encode a code.
+func pluginShareOrigin(r *http.Request) (string, bool) {
+	raw := r.Header.Get("Origin")
+	origin, err := url.Parse(raw)
+	if err != nil || !validPluginAssetHost(r.Host) || origin.Host != r.Host || origin.User != nil ||
+		origin.Path != "" || origin.RawQuery != "" || origin.Fragment != "" || raw != origin.Scheme+"://"+r.Host {
+		return "", false
+	}
+	if origin.Scheme != "https" && (origin.Scheme != "http" || r.TLS != nil) {
+		return "", false
+	}
+	return raw, true
+}
+
+func pluginSharePath(id string) string {
+	return "/plugin-apps/share/" + url.PathEscape(id)
+}
+
+func pluginShareHeaders(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+}
+
+var pluginShareMessages = map[string]string{
+	"de": "Diese Freigabe ist ungültig oder abgelaufen. Scanne einen neuen QR-Code aus dem Admin-Katalog.",
+	"en": "This access code is invalid or expired. Scan a new QR code from the Admin catalog.",
+	"es": "Este código de acceso no es válido o ha caducado. Escanea un nuevo código QR del catálogo de administración.",
+	"fr": "Ce code d’accès est invalide ou expiré. Scannez un nouveau code QR depuis le catalogue d’administration.",
+	"it": "Il codice di accesso non è valido o è scaduto. Scansiona un nuovo codice QR dal catalogo di amministrazione.",
+	"nl": "Deze toegangscode is ongeldig of verlopen. Scan een nieuwe QR-code uit de beheercatalogus.",
+	"sv": "Åtkomstkoden är ogiltig eller har gått ut. Skanna en ny QR-kod från administratörskatalogen.",
+}
+
+var pluginShareJoinPage = template.Must(template.New("share-join").Parse(
+	"<!doctype html><html lang=\"{{.Language}}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>MuPiBox Community App</title></head><body><p id=\"status\" role=\"status\" hidden>{{.Message}}</p><script src=\"/plugin-apps/share-assets/join.js\"></script></body></html>"))
+
+const pluginShareJoinScript = `(async function(){
+"use strict";
+const code=location.hash.slice(1);
+history.replaceState(null,"",location.pathname);
+try{
+ if(!/^[a-f0-9]{64}$/.test(code))throw Error();
+ const response=await fetch(location.pathname,{
+  method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})
+ });
+ if(!response.ok)throw Error();
+ location.replace(location.pathname.slice(0,-"/join".length));
+}catch(_error){document.querySelector("#status").hidden=false}
+})();`
+
+func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *pluginapps.Manager) *pluginWebShares {
+	shares := &pluginWebShares{grants: make(map[[sha256.Size]byte]pluginShareGrant)}
+	allowedApp := func(w http.ResponseWriter, id string) (pluginapps.App, bool) {
+		app, err := manager.Lookup(id)
+		if err != nil || !app.Enabled || app.Runtime != "web" || !a.communityAppsEnabled() {
+			problem(w, 404, errors.New("shareable community app unavailable"))
+			return app, false
+		}
+		if err := a.parentalPlaybackAllowed("games"); err != nil {
+			problem(w, 403, err)
+			return app, false
+		}
+		if err := a.parentalGameAllowed(id); err != nil {
+			problem(w, 403, err)
+			return app, false
+		}
+		return app, true
+	}
+	validSession := func(w http.ResponseWriter, r *http.Request) bool {
+		id := r.PathValue("id")
+		cookie, err := r.Cookie(pluginShareCookie)
+		if err != nil || !shares.sessionValid(id, cookie.Value, time.Now()) {
+			problem(w, 403, errors.New("community app session expired or revoked"))
+			return false
+		}
+		return true
+	}
+	requireOrigin := func(w http.ResponseWriter, r *http.Request) bool {
+		if _, ok := pluginShareOrigin(r); !ok {
+			problem(w, 403, errors.New("same-origin community app request required"))
+			return false
+		}
+		return true
+	}
+	mux.HandleFunc("POST /api/admin/plugin-apps/{id}/web-share", func(w http.ResponseWriter, r *http.Request) {
+		pluginShareHeaders(w)
+		if !a.requireAdminProtected(w, r) || !requireOrigin(w, r) {
+			return
+		}
+		id := r.PathValue("id")
+		if _, ok := allowedApp(w, id); !ok {
+			return
+		}
+		origin, _ := pluginShareOrigin(r)
+		var input struct {
+			IncludeSharedAssets bool `json:"includeSharedAssets"`
+		}
+		if r.ContentLength != 0 {
+			r.Body = http.MaxBytesReader(w, r.Body, 256)
+			if err := decode(w, r, &input); err != nil {
+				problem(w, 400, errors.New("invalid web share options"))
+				return
+			}
+		}
+		scope := ""
+		if input.IncludeSharedAssets {
+			scope = pluginShareAssetsScope(manager, id)
+			if scope == "" {
+				problem(w, 403, errors.New("no approved shared directories"))
+				return
+			}
+		}
+		token, err := newPluginShareToken()
+		if err != nil {
+			problem(w, 500, errors.New("could not create access code"))
+			return
+		}
+		joinURL := origin + pluginSharePath(id) + "/join#" + token
+		png, err := qrcode.Encode(joinURL, qrcode.Medium, adminQRSize)
+		if err != nil {
+			problem(w, 400, errors.New("could not encode app URL"))
+			return
+		}
+		if !shares.addInvite(id, token, time.Now(), scope) {
+			problem(w, 429, errors.New("too many active community app shares"))
+			return
+		}
+		jsonResponse(w, 200, map[string]any{"url": joinURL, "png": png})
+	})
+	mux.HandleFunc("DELETE /api/admin/plugin-apps/{id}/web-share", func(w http.ResponseWriter, r *http.Request) {
+		pluginShareHeaders(w)
+		if !a.requireAdminProtected(w, r) || !requireOrigin(w, r) {
+			return
+		}
+		shares.revokeApp(r.PathValue("id"))
+		w.WriteHeader(204)
+	})
+	mux.HandleFunc("GET /plugin-apps/share/{id}/join", func(w http.ResponseWriter, r *http.Request) {
+		pluginShareHeaders(w)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		language := a.boxLanguage()
+		_ = pluginShareJoinPage.Execute(w, struct{ Language, Message string }{language, resolveLabel(pluginShareMessages, language)})
+	})
+	mux.HandleFunc("POST /plugin-apps/share/{id}/join", func(w http.ResponseWriter, r *http.Request) {
+		pluginShareHeaders(w)
+		origin, ok := pluginShareOrigin(r)
+		if !ok {
+			problem(w, 403, errors.New("same-origin community app request required"))
+			return
+		}
+		id := r.PathValue("id")
+		if _, ok := allowedApp(w, id); !ok {
+			return
+		}
+		var input struct{ Code string }
+		r.Body = http.MaxBytesReader(w, r.Body, 256)
+		if err := decode(w, r, &input); err != nil {
+			problem(w, 400, errors.New("invalid app access code"))
+			return
+		}
+		session, err := newPluginShareToken()
+		if err != nil {
+			problem(w, 500, errors.New("could not create app session"))
+			return
+		}
+		if !shares.redeem(id, input.Code, session, time.Now()) {
+			problem(w, 403, errors.New("invalid or expired app access code"))
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: pluginShareCookie, Value: session, Path: pluginSharePath(id),
+			MaxAge: int(pluginShareSessionTTL.Seconds()), HttpOnly: true, Secure: strings.HasPrefix(origin, "https://"), SameSite: http.SameSiteStrictMode})
+		w.WriteHeader(204)
+	})
+	mux.HandleFunc("GET /plugin-apps/share/{id}", func(w http.ResponseWriter, r *http.Request) {
+		pluginShareHeaders(w)
+		if !validSession(w, r) {
+			return
+		}
+		app, ok := allowedApp(w, r.PathValue("id"))
+		if !ok {
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		renderPluginHostPage(w, pluginAppHostTemplate, pluginHostPageData{AppID: app.ID, Entry: app.Entry, Controller: "false", Shared: true, SessionRestart: resolveLabel(pluginShareMessages, a.boxLanguage())})
+	})
+	mux.HandleFunc("POST /plugin-apps/share/{id}/bridge", func(w http.ResponseWriter, r *http.Request) {
+		pluginShareHeaders(w)
+		if !requireOrigin(w, r) || !validSession(w, r) {
+			return
+		}
+		id := r.PathValue("id")
+		if _, ok := allowedApp(w, id); ok {
+			cookie, _ := r.Cookie(pluginShareCookie)
+			var assets []string
+			if cookie != nil {
+				assets = shares.assetsAllowed(id, cookie.Value, pluginShareAssetsScope(manager, id), time.Now())
+			}
+			a.handlePluginAppBridgeForView(w, r, manager, id, true, assets)
+		}
+	})
+	mux.HandleFunc("GET /plugin-apps/share/{id}/shared/{asset...}", func(w http.ResponseWriter, r *http.Request) {
+		pluginShareHeaders(w)
+		if !validSession(w, r) {
+			return
+		}
+		id := r.PathValue("id")
+		if _, ok := allowedApp(w, id); !ok {
+			return
+		}
+		cookie, _ := r.Cookie(pluginShareCookie)
+		var assets []string
+		if cookie != nil {
+			assets = shares.assetsAllowed(id, cookie.Value, pluginShareAssetsScope(manager, id), time.Now())
+		}
+		if r.Header.Get("X-MuPiBox-Shared-Read") != "1" || len(assets) == 0 {
+			problem(w, 403, errors.New("shared files not authorized for this session"))
+			return
+		}
+		a.servePluginSharedRead(w, id, r.PathValue("asset"), assets)
+	})
+	mux.HandleFunc("POST /plugin-apps/share/{id}/close", func(w http.ResponseWriter, r *http.Request) {
+		pluginShareHeaders(w)
+		origin, ok := pluginShareOrigin(r)
+		if !ok {
+			problem(w, 403, errors.New("same-origin community app request required"))
+			return
+		}
+		id := r.PathValue("id")
+		if cookie, err := r.Cookie(pluginShareCookie); err == nil {
+			shares.closeSession(id, cookie.Value)
+		}
+		http.SetCookie(w, &http.Cookie{Name: pluginShareCookie, Path: pluginSharePath(id), MaxAge: -1,
+			HttpOnly: true, Secure: strings.HasPrefix(origin, "https://"), SameSite: http.SameSiteStrictMode})
+		w.WriteHeader(204)
+	})
+	for path, script := range map[string]string{"join.js": pluginShareJoinScript, "runner.js": pluginAppRunnerScript} {
+		mux.HandleFunc("GET /plugin-apps/share-assets/"+path, func(w http.ResponseWriter, r *http.Request) {
+			pluginShareHeaders(w)
+			w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+			_, _ = io.WriteString(w, script)
+		})
+	}
+	return shares
+}

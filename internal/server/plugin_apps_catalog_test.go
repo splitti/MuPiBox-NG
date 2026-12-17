@@ -147,6 +147,10 @@ func TestPluginCatalogAdminOnlyAndVerifiedInstall(t *testing.T) {
 	if r = call("POST", "/api/admin/plugin-apps/catalog/community.tictactoe/install", string(missing), cookie); r.Code != 403 {
 		t.Fatalf("missing permission approved: %d %s", r.Code, r.Body)
 	}
+	updateOnly, _ := json.Marshal(map[string]any{"version": entry.Version, "sha256": entry.SHA256, "approved_permissions": entry.Permissions, "update_only": true})
+	if r = call("POST", "/api/admin/plugin-apps/catalog/community.tictactoe/install", string(updateOnly), cookie); r.Code != 409 {
+		t.Fatalf("bulk update allowed new app: %d %s", r.Code, r.Body)
+	}
 	downloadTampered = true
 	if r = call("POST", "/api/admin/plugin-apps/catalog/community.tictactoe/install", string(approved), cookie); r.Code != 502 {
 		t.Fatalf("tampered zip accepted: %d %s", r.Code, r.Body)
@@ -154,6 +158,9 @@ func TestPluginCatalogAdminOnlyAndVerifiedInstall(t *testing.T) {
 	downloadTampered = false
 	if r = call("POST", "/api/admin/plugin-apps/catalog/community.tictactoe/install", string(approved), cookie); r.Code != 201 {
 		t.Fatalf("official catalog install failed: %d %s", r.Code, r.Body)
+	}
+	if r = call("POST", "/api/admin/plugin-apps/catalog/community.tictactoe/install", string(updateOnly), cookie); r.Code != 409 {
+		t.Fatalf("bulk update allowed same version: %d %s", r.Code, r.Body)
 	}
 	if r = call("GET", "/api/admin/plugin-apps", "", cookie); r.Code != 200 || !strings.Contains(r.Body.String(), entry.ID) {
 		t.Fatalf("installed app missing: %d %s", r.Code, r.Body)

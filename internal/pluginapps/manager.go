@@ -112,6 +112,7 @@ type Manifest struct {
 	NetworkHosts       []string           `json:"networkHosts,omitempty"`
 	Display            Display            `json:"display,omitempty"`
 	Category           string             `json:"category,omitempty"`
+	StoreCategory      string             `json:"storeCategory,omitempty"`
 	GalleryDirectories []GalleryDirectory `json:"galleryDirectories,omitempty"`
 	SharedDirectories  []string           `json:"sharedDirectories,omitempty"`
 	AdminSettings      *AdminSettingsSpec `json:"adminSettings,omitempty"`
@@ -147,11 +148,11 @@ func validPath(s string) bool {
 // Never accept undeclared capabilities merely because an Admin approved them.
 var allowedPermissions = map[string]bool{
 	"storage": true, "controller": true, "audio": true, "camera": true, "photo-save": true, "photo-import": true,
-	"shared-assets": true, "links": true, "homeassistant": true,
+	"shared-assets": true, "links": true, "homeassistant": true, "timers": true, "weather": true,
 	"device-status": true, "playback": true, "playback-control": true, "media-library": true, "media-library-control": true, "optical-media": true, "cover-art": true, "coloring-pages": true,
 }
 
-const permissionNames = "storage, controller, audio, camera, photo-save, photo-import, shared-assets, links, homeassistant, device-status, playback, playback-control, media-library, media-library-control, optical-media, cover-art, coloring-pages"
+const permissionNames = "storage, controller, audio, camera, photo-save, photo-import, shared-assets, links, homeassistant, timers, weather, device-status, playback, playback-control, media-library, media-library-control, optical-media, cover-art, coloring-pages"
 
 // ValidatePermissions runs before any package is unpacked, so an invalid
 // manifest cannot create an installed directory or replace an existing app.
@@ -246,7 +247,7 @@ func validateManifest(a Manifest, assets map[string]bool, notes bool) error {
 	if a.Display.Orientation != "" && a.Display.Orientation != "landscape" && a.Display.Orientation != "portrait" && a.Display.Orientation != "any" {
 		return errors.New("invalid display orientation")
 	}
-	if a.Category != "" && !ValidCategory(a.Category) || a.Display.Background != "" && !ValidBackground(a.Display.Background) {
+	if a.StoreCategory != "" && !ValidStoreCategory(a.StoreCategory) || a.Category != "" && !ValidCategory(a.Category) || a.Display.Background != "" && !ValidBackground(a.Display.Background) {
 		return errors.New("invalid plugin category/background")
 	}
 	if len(a.GalleryDirectories) > 8 {
@@ -470,10 +471,10 @@ func (m *Manager) Install(blob []byte, approved []string) (App, error) {
 	if s.manifest.ID == NotesID {
 		return App{}, errors.New("Lost Notes installs through the signed Qt catalog")
 	}
-	return m.install(s, approved)
+	return m.install(s, approved, false)
 }
 
-func (m *Manager) install(s scanned, approved []string) (App, error) {
+func (m *Manager) install(s scanned, approved []string, updateOnly bool) (App, error) {
 	var empty App
 	if err := ValidatePermissions(approved); err != nil {
 		return empty, fmt.Errorf("invalid permission approval: %w", err)
@@ -483,6 +484,13 @@ func (m *Manager) install(s scanned, approved []string) (App, error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Check under the same lock as Remove and the package replacement.
+	if updateOnly {
+		current, err := m.Lookup(s.manifest.ID)
+		if err != nil || CompareVersions(current.Version, s.manifest.Version) >= 0 {
+			return empty, errors.New("app no longer installed or update no longer newer")
+		}
+	}
 	if err := os.MkdirAll(m.appsDir(), 0700); err != nil {
 		return empty, err
 	}
@@ -491,6 +499,11 @@ func (m *Manager) install(s scanned, approved []string) (App, error) {
 		return empty, err
 	}
 	defer os.RemoveAll(staged)
+	root, err := os.OpenRoot(staged)
+	if err != nil {
+		return empty, err
+	}
+	defer root.Close()
 	dirMode, fileMode := fs.FileMode(0700), fs.FileMode(0600)
 	if s.manifest.Runtime == NotesRuntime {
 		// Its mounted /app tree must be readable by the DynamicUser guest.
@@ -504,11 +517,14 @@ func (m *Manager) install(s scanned, approved []string) (App, error) {
 		}
 	}
 	for _, f := range s.files {
-		destination := filepath.Join(staged, filepath.FromSlash(f.Name))
-		if err := os.MkdirAll(filepath.Dir(destination), dirMode); err != nil {
+		destination, err := filepath.Localize(f.Name)
+		if err != nil {
 			return empty, err
 		}
-		out, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
+		if err := root.MkdirAll(filepath.Dir(destination), dirMode); err != nil {
+			return empty, err
+		}
+		out, err := root.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
 		if err != nil {
 			return empty, err
 		}
@@ -518,8 +534,8 @@ func (m *Manager) install(s scanned, approved []string) (App, error) {
 				out.Close()
 				return empty, err
 			}
-			for dir := filepath.Dir(destination); dir != staged; dir = filepath.Dir(dir) {
-				if err := os.Chmod(dir, dirMode); err != nil {
+			for dir := filepath.Dir(destination); dir != "."; dir = filepath.Dir(dir) {
+				if err := root.Chmod(dir, dirMode); err != nil {
 					out.Close()
 					return empty, err
 				}

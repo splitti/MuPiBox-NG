@@ -40,6 +40,7 @@ func TestARDSoundsCoverPersistsAfterRestart(t *testing.T) {
 	fakeNetwork(t, true, "wlan0=192.168.249.110/23")
 	root := t.TempDir()
 	cache := artwork.New(root)
+	cache.Client = upstream.Client()
 	showID := "urn:ard:show:f9729e4506b88ae3"
 	row := HomeRowConfig{ID: "ard-row", Provider: "ard-sounds", SourceType: "show", SourceRef: showID, Collection: true,
 		Labels: map[string]string{"de": "Big Bäääm"}}

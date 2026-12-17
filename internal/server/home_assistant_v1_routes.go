@@ -104,6 +104,7 @@ func (a *API) registerHomeAssistantV1Routes(mux *http.ServeMux) {
 	a.registerHAPoweroffTimerRoute(mux)
 	a.registerHAFavoritesRoutes(mux)
 	a.registerHAAppTimeRoutes(mux)
+	a.registerHAUserProfileRoutes(mux)
 	a.registerHAMediaRoutes(mux)
 	a.registerHAMaintenanceRoutes(mux)
 	mux.HandleFunc("GET /api/ha/v1/health", func(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +147,7 @@ func (a *API) registerHomeAssistantV1Routes(mux *http.ServeMux) {
 			return
 		}
 		for _, scope := range request.RequestedScopes {
-			if scope != "read" && scope != "control" && scope != "power" && scope != "notify" && scope != "parental_control" && scope != "parental_settings" && scope != "library_refresh" && scope != "ui_restart" {
+			if scope != "read" && scope != "control" && scope != "power" && scope != "notify" && scope != "parental_control" && scope != "parental_settings" && scope != "library_refresh" && scope != "ui_restart" && scope != "user_profile_control" {
 				haV1Error(w, 400, "invalid_value", "Unsupported scope")
 				return
 			}
@@ -168,7 +169,7 @@ func (a *API) registerHomeAssistantV1Routes(mux *http.ServeMux) {
 		}
 		log.Printf("home assistant v1 pairing start accepted; code shown on local display")
 		// Reading the code locally and entering it in HA approves exactly the displayed permissions.
-		scopeLabels := map[string]string{"read": "Status lesen", "control": "Wiedergabe steuern", "power": "Ein/Ausschalten", "notify": "Nachrichten", "parental_control": "App-Spielzeit verlängern/zurücksetzen", "parental_settings": "Dauerhafte App-Spielzeitlimits ändern", "library_refresh": "Medienbibliothek aktualisieren", "ui_restart": "Oberfläche neu starten"}
+		scopeLabels := map[string]string{"read": "Status lesen", "control": "Wiedergabe steuern", "power": "Ein/Ausschalten", "notify": "Nachrichten", "parental_control": "App-Spielzeit verlängern/zurücksetzen", "parental_settings": "Dauerhafte App-Spielzeitlimits ändern", "library_refresh": "Medienbibliothek aktualisieren", "ui_restart": "Oberfläche neu starten", "user_profile_control": "Benutzerprofile wechseln"}
 		var permissions []string
 		for _, scope := range request.RequestedScopes {
 			permissions = append(permissions, scopeLabels[scope])
@@ -247,7 +248,7 @@ func (a *API) registerHomeAssistantV1Routes(mux *http.ServeMux) {
 			capabilities = append(capabilities, "sleep_timer")
 		}
 		if a.Store != nil {
-			capabilities = append(capabilities, "parental_app_time", "parental_app_time_settings", "media_browser", "provider_status")
+			capabilities = append(capabilities, "parental_app_time", "parental_app_time_settings", "media_browser", "provider_status", "users", "users_select")
 		}
 		if a.librarySnapshot() != nil {
 			capabilities = append(capabilities, "library_refresh")
@@ -487,6 +488,7 @@ func (a *API) smartHomeState(w http.ResponseWriter, r *http.Request) {
 		}
 		payload["sleep_timer"] = timer
 		payload["parental_app_time"] = haAppTimeState(a.parentalStatusAt(time.Now()))
+		payload["user"] = haActiveUser(a.haUserProfiles())
 		if settings, ok, err := a.Store.LoadBoxSettings(); err == nil && ok {
 			payload["parental_app_time_settings"] = haAppTimeSettings(settings.ParentalControl)
 		}

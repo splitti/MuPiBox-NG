@@ -193,7 +193,7 @@ type spotifySession interface {
 }
 
 func (a *API) spotifyPlayerReady() bool {
-	if a.Spotify == nil {
+	if a.Spotify == nil || !a.spotifyUseAllowed() {
 		return false
 	}
 	if session, ok := a.Spotify.(spotifySession); ok {

@@ -2,6 +2,7 @@
 package store
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
@@ -46,10 +47,11 @@ type Store struct {
 	// RestoreSnapshot, which both invalidate it). The cached value is never
 	// handed out or mutated: each caller gets its own deep copy
 	// (cloneBoxSettings), so callers may freely mutate what they receive.
-	boxSettingsMu  sync.RWMutex
-	boxSettings    BoxSettings
-	boxSettingsOK  bool
-	boxSettingsGen uint64 // bumped on invalidation so a racing load cannot re-cache a stale row
+	boxSettingsWriteMu sync.Mutex
+	boxSettingsMu      sync.RWMutex
+	boxSettings        BoxSettings
+	boxSettingsOK      bool
+	boxSettingsGen     uint64 // bumped on invalidation so a racing load cannot re-cache a stale row
 }
 
 type TTSSettings struct {
@@ -454,6 +456,7 @@ type IPv4Settings struct {
 
 type ProviderAccountSettings struct {
 	Enabled           bool   `json:"enabled"`
+	TermsAccepted     bool   `json:"terms_accepted,omitempty"`
 	ClientID          string `json:"client_id,omitempty"`
 	ClientSecret      string `json:"client_secret,omitempty"`
 	SecurityProfileID string `json:"security_profile_id,omitempty"`
@@ -801,14 +804,15 @@ type GPIOButtonPin struct {
 // UI, but nothing here assumes MuPiHAT is present -- every pin is
 // independently configurable or left unset (Pin==0 means "not configured").
 type ButtonSettings struct {
-	Enabled      bool            `json:"enabled"`
-	PowerLED     GPIOLEDSettings `json:"power_led"`
-	PlayPause    GPIOButtonPin   `json:"play_pause"`
-	Previous     GPIOButtonPin   `json:"previous"`
-	Next         GPIOButtonPin   `json:"next"`
-	VolumeUp     GPIOButtonPin   `json:"volume_up"`
-	VolumeDown   GPIOButtonPin   `json:"volume_down"`
-	OutputSwitch GPIOButtonPin   `json:"output_switch,omitempty"`
+	Enabled         bool            `json:"enabled"`
+	PowerLED        GPIOLEDSettings `json:"power_led"`
+	PlayPause       GPIOButtonPin   `json:"play_pause"`
+	Previous        GPIOButtonPin   `json:"previous"`
+	Next            GPIOButtonPin   `json:"next"`
+	VolumeUp        GPIOButtonPin   `json:"volume_up"`
+	VolumeDown      GPIOButtonPin   `json:"volume_down"`
+	OutputSwitch    GPIOButtonPin   `json:"output_switch,omitempty"`
+	HeadphoneDetect GPIOButtonPin   `json:"headphone_detect,omitempty"`
 }
 
 // RotarySettings configures a two-channel quadrature encoder used for
@@ -1283,6 +1287,10 @@ func (s *Store) RestoreSnapshot(source string) error {
 }
 
 func (s *Store) restoreSnapshotTables(source string, contentsOnly bool) error {
+	if !contentsOnly {
+		s.boxSettingsWriteMu.Lock()
+		defer s.boxSettingsWriteMu.Unlock()
+	}
 	if strings.TrimSpace(source) == "" {
 		return errors.New("snapshot source is required")
 	}
@@ -1356,6 +1364,13 @@ func (s *Store) restoreSnapshotTables(source string, contentsOnly bool) error {
 		return err
 	}
 	defer tx.Rollback()
+	var spotifyPolicy ProviderSettings
+	if !contentsOnly {
+		spotifyPolicy, err = readSpotifySettings(context.Background(), tx)
+		if err != nil {
+			return fmt.Errorf("read local Spotify settings: %w", err)
+		}
+	}
 	for _, table := range copies {
 		if table.name != "playback_progress" {
 			continue
@@ -1406,6 +1421,16 @@ func (s *Store) restoreSnapshotTables(source string, contentsOnly bool) error {
 			if _, err = tx.Exec(statement); err != nil {
 				return fmt.Errorf("restore database: %w", err)
 			}
+		}
+	}
+	if !contentsOnly {
+		// Consent is specific to the target installation. Import the source
+		// settings while retaining the target's Spotify consent and enablement.
+		_, err = tx.Exec(`UPDATE settings SET value=json_set(value, '$.providers.spotify.enabled', json(?),
+			'$.providers.spotify.terms_accepted', json(?)) WHERE key='box.settings'`,
+			strconv.FormatBool(spotifyPolicy.Spotify.Enabled), strconv.FormatBool(spotifyPolicy.Spotify.TermsAccepted))
+		if err != nil {
+			return fmt.Errorf("restore local Spotify settings: %w", err)
 		}
 	}
 	return tx.Commit()
@@ -3154,6 +3179,26 @@ func ValidateBoxSettings(v BoxSettings) error {
 			}
 		}
 	}
+	if pin := v.Buttons.HeadphoneDetect; !pin.Disabled && pin.Pin != 0 {
+		if pin.Pin < 2 || pin.Pin > 27 || pin.LED.Enabled {
+			return errors.New("headphone detector requires a BCM header GPIO 2..27 and no LED")
+		}
+		if err := validateGPIOButtonPin("headphone_detect", pin); err != nil {
+			return err
+		}
+		if err := claim("headphone_detect", pin.Pin); err != nil {
+			return err
+		}
+		if (v.MuPiHAT.Enabled || v.OnOffShim.Enabled) && (pin.Pin == 4 || pin.Pin == 17) ||
+			v.MuPiHAT.Enabled && (pin.Pin == 2 || pin.Pin == 3) ||
+			v.MuPiHAT.AudioEnabled && (pin.Pin == 16 || pin.Pin == 18 || pin.Pin == 19 || pin.Pin == 21) {
+			return errors.New("headphone detector GPIO is reserved by power or audio hardware")
+		}
+		if v.RFID.Enabled && ((v.RFID.SelectedReaderType == "rc522-spi" || v.RFID.SelectedReaderType == "pn532-spi") && pin.Pin >= 7 && pin.Pin <= 11 ||
+			v.RFID.SelectedReaderType == "pn532-gpio-uart" && (pin.Pin == 14 || pin.Pin == 15)) {
+			return errors.New("headphone detector GPIO is reserved by RFID")
+		}
+	}
 	if v.Rotary.Enabled {
 		if v.Rotary.ClockPin < 1 || v.Rotary.ClockPin > 53 {
 			return errors.New("rotary.clock_pin must be 1..53")
@@ -4032,7 +4077,7 @@ func normalizeBoxSettings(v *BoxSettings) {
 	if (v.Rotary.ClockPin != 0 || v.Rotary.DataPin != 0 || v.Rotary.Enabled) && v.Rotary.DebounceMS == 0 {
 		v.Rotary.DebounceMS = 2
 	}
-	for _, pin := range []*GPIOButtonPin{&v.Buttons.PlayPause, &v.Buttons.Previous, &v.Buttons.Next, &v.Buttons.VolumeUp, &v.Buttons.VolumeDown, &v.Buttons.OutputSwitch} {
+	for _, pin := range []*GPIOButtonPin{&v.Buttons.PlayPause, &v.Buttons.Previous, &v.Buttons.Next, &v.Buttons.VolumeUp, &v.Buttons.VolumeDown, &v.Buttons.OutputSwitch, &v.Buttons.HeadphoneDetect} {
 		if pin.Pin != 0 && pin.PullMode == "" {
 			pin.PullMode = "up" // sensible default; never assumed for an unconfigured (Pin==0) action
 		}
@@ -4046,7 +4091,7 @@ func normalizeBoxSettings(v *BoxSettings) {
 	// active unless GPIO13 is already used by another configured subsystem.
 	if v.Buttons.PowerLED.Pin == 0 {
 		v.Buttons.PowerLED.Pin = 13
-		pin13Used := false
+		pin13Used := !v.Buttons.HeadphoneDetect.Disabled && v.Buttons.HeadphoneDetect.Pin == 13
 		if v.Buttons.Enabled {
 			for _, pin := range []GPIOButtonPin{v.Buttons.PlayPause, v.Buttons.Previous, v.Buttons.Next, v.Buttons.VolumeUp, v.Buttons.VolumeDown, v.Buttons.OutputSwitch} {
 				if pin.Disabled {
@@ -4157,6 +4202,26 @@ func cloneInto(dst, src reflect.Value) {
 	}
 }
 func (s *Store) SaveBoxSettings(v BoxSettings) error {
+	return s.saveBoxSettings(v, false)
+}
+
+// SaveBoxSettingsWithSpotifyTerms is used for an explicit Spotify consent
+// edit. Other settings saves preserve the current confirmation even if the
+// caller loaded its settings before the confirmation was changed.
+func (s *Store) SaveBoxSettingsWithSpotifyTerms(v BoxSettings) error {
+	return s.saveBoxSettings(v, true)
+}
+
+func (s *Store) saveBoxSettings(v BoxSettings, updateSpotifyTerms bool) error {
+	s.boxSettingsWriteMu.Lock()
+	defer s.boxSettingsWriteMu.Unlock()
+	if !updateSpotifyTerms {
+		current, _, err := s.LoadBoxSettings()
+		if err != nil {
+			return err
+		}
+		v.Providers.Spotify.TermsAccepted = current.Providers.Spotify.TermsAccepted
+	}
 	normalizeBoxSettings(&v)
 	if err := ValidateBoxSettings(v); err != nil {
 		return err
@@ -4311,6 +4376,29 @@ func (s *Store) SaveSpotifyAuthorizedAt(at time.Time) error {
 		return s.saveSecretSetting("spotify.authorized_at", "")
 	}
 	return s.saveSecretSetting("spotify.authorized_at", at.UTC().Format(time.RFC3339))
+}
+
+// TouchSleepConfig is kept outside public BoxSettings, like admin credentials.
+type TouchSleepConfig struct {
+	Enabled bool   `json:"enabled"`
+	PINHash string `json:"pin_hash,omitempty"`
+}
+
+func (s *Store) LoadTouchSleepConfig() (TouchSleepConfig, error) {
+	var c TouchSleepConfig
+	raw, ok, err := s.loadSecretSetting("parental.touch_sleep")
+	if err != nil || !ok {
+		return c, err
+	}
+	err = json.Unmarshal([]byte(raw), &c)
+	return c, err
+}
+func (s *Store) SaveTouchSleepConfig(c TouchSleepConfig) error {
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	return s.saveSecretSetting("parental.touch_sleep", string(raw))
 }
 
 func (s *Store) loadSecretSetting(key string) (string, bool, error) {
@@ -5260,6 +5348,10 @@ func (s *Store) ListRecentProgress(limit int) ([]Progress, error) {
 }
 
 func (s *Store) ListRecentProgressForProfile(profile string, limit int) ([]Progress, error) {
+	return s.ListRecentProgressWithPolicy(profile, false, limit)
+}
+
+func (s *Store) ListRecentProgressWithPolicy(profile string, audibleShared bool, limit int) ([]Progress, error) {
 	enabled, err := s.resumePositionsEnabled()
 	if err != nil || !enabled {
 		return nil, err
@@ -5269,7 +5361,7 @@ func (s *Store) ListRecentProgressForProfile(profile string, limit int) ([]Progr
 	} else if limit > 1000 {
 		limit = 1000
 	}
-	filter, args := profileAccountFilter("account_id", profile)
+	filter, args := profileAccountFilter("account_id", profile, audibleShared)
 	args = append(args, limit)
 	rows, err := s.db.Query(`SELECT provider,account_id,media_id,position_ms,duration_ms,context_id,item_index,completed,title,subtitle,cover,context_title,updated_at
   FROM playback_progress WHERE completed=0 AND position_ms>0 AND `+filter+` ORDER BY updated_at DESC LIMIT ?`, args...)

@@ -142,6 +142,9 @@ func collectSmartSync(ctx context.Context, c syncCatalog, cfg store.SpotifySmart
 	return items, reports, nil
 }
 func (a *API) startSpotifySmartSync() error {
+	if !a.spotifyUseAllowed() {
+		return spotify.ErrUseDisabled
+	}
 	if a.Store == nil || a.SpotifyWebAPI == nil || a.SpotifyAuth == nil || !a.SpotifyAuth.Connected() {
 		return errors.New("connected Spotify account required")
 	}
@@ -175,7 +178,9 @@ func (a *API) startSpotifySmartSync() error {
 	}
 	j.running = true
 	j.mu.Unlock()
-	a.runBackground(func(ctx context.Context) {
+	session := a.spotifyJobContext()
+	a.runBackground(func(_ context.Context) {
+		ctx := session
 		defer func() { j.mu.Lock(); j.running = false; j.mu.Unlock() }()
 		ctx, cancel := context.WithTimeout(spotify.WithBackground(ctx), 10*time.Minute)
 		defer cancel()
@@ -226,7 +231,8 @@ func (a *API) StartSpotifySmartSync() {
 	if a.Store == nil {
 		return
 	}
-	a.runBackground(func(ctx context.Context) {
+	ctx := a.spotifyJobContext()
+	a.runBackground(func(_ context.Context) {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
 		for {
@@ -234,6 +240,9 @@ func (a *API) StartSpotifySmartSync() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				if !a.spotifyUseAllowed() {
+					continue
+				}
 				cfg, e := a.Store.LoadSpotifySmartSync()
 				if e != nil || !cfg.Enabled {
 					continue

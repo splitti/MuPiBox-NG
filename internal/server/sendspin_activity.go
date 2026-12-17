@@ -218,6 +218,7 @@ func (a *API) markSendspinLocalHandoff(player map[string]any) {
 	a.sendspinPauseIntent = nil
 	a.sendspinPauseUntil = time.Time{}
 	a.sendspinResumeUntil = time.Time{}
+	a.sendspinSkipPending = false
 }
 
 // A successful explicit box-initiated MA command is new user intent, not
@@ -237,6 +238,7 @@ func (a *API) releaseSendspinLocalHandoff() {
 	a.sendspinPauseIntent = nil
 	a.sendspinPauseUntil = time.Time{}
 	a.sendspinResumeUntil = time.Time{}
+	a.sendspinSkipPending = false
 }
 
 // A Sendspin stream can end on PAUSE. Preserve the explicitly paused queue,
@@ -254,6 +256,7 @@ func (a *API) noteSendspinPause(player map[string]any) {
 	a.sendspinPauseIntent = meta
 	a.sendspinPauseUntil = time.Now().Add(sendspinPauseGrace)
 	a.sendspinResumeUntil = time.Time{}
+	a.sendspinSkipPending = false
 	a.sendspinProbeMeta = meta
 	a.sendspinProbePlaying = true
 	a.sendspinProbeAt = time.Now()
@@ -263,6 +266,10 @@ func (a *API) noteSendspinPause(player map[string]any) {
 // An accepted resume belongs to the existing MA queue, not the parked local
 // queue. Keep that identity while MA starts its asynchronous Sendspin stream.
 func (a *API) noteSendspinResume(player map[string]any) {
+	a.noteSendspinTransition(player, false)
+}
+
+func (a *API) noteSendspinTransition(player map[string]any, skip bool) {
 	meta := make(map[string]any, len(player))
 	for k, v := range player {
 		meta[k] = v
@@ -281,6 +288,7 @@ func (a *API) noteSendspinResume(player map[string]any) {
 	a.sendspinPauseIntent = meta
 	a.sendspinPauseUntil = time.Time{}
 	a.sendspinResumeUntil = a.sendspinProbeAt.Add(sendspinResumeGrace)
+	a.sendspinSkipPending = skip
 }
 
 func (a *API) pausedSendspinPlayer(state string, player map[string]any) (map[string]any, bool) {
@@ -316,14 +324,20 @@ func pausedSendspinMetadata(intent map[string]any, state string, player map[stri
 // The web player polls frequently: it must never make an MA network request
 // synchronously just to render its status or block on PipeWire inspection.
 func (a *API) sendspinPlaybackSnapshot() (string, map[string]any, bool) {
+	state, meta, _, active := a.sendspinTimedPlaybackSnapshot()
+	return state, meta, active
+}
+
+// The media and timestamp must come from the same cached snapshot.
+func (a *API) sendspinTimedPlaybackSnapshot() (string, map[string]any, time.Time, bool) {
 	if !a.sendspinSessionActive(false) {
-		return "", nil, false
+		return "", nil, time.Time{}, false
 	}
 	a.sendspinProbeMu.Lock()
 	defer a.sendspinProbeMu.Unlock()
 	// An in-flight source handoff may have invalidated the cached snapshot.
 	if !a.sendspinProbePlaying {
-		return "", nil, false
+		return "", nil, time.Time{}, false
 	}
 	meta := make(map[string]any, len(a.sendspinProbeMeta))
 	for key, value := range a.sendspinProbeMeta {
@@ -332,10 +346,10 @@ func (a *API) sendspinPlaybackSnapshot() (string, map[string]any, bool) {
 	state := strings.ToLower(maText(meta["state"]))
 	switch state {
 	case "playing", "buffering", "paused":
-		return state, meta, true
+		return state, meta, a.sendspinProbeAt, true
 	default:
 		// PipeWire can report audible audio before MA returns metadata.
-		return "playing", meta, true
+		return "playing", meta, a.sendspinProbeAt, true
 	}
 }
 
@@ -381,6 +395,7 @@ func (a *API) refreshSendspinActivity() bool {
 	pauseIntent := a.sendspinPauseIntent
 	pauseUntil := a.sendspinPauseUntil
 	resumeUntil := a.sendspinResumeUntil
+	skipPending := a.sendspinSkipPending
 	a.sendspinProbeMu.Unlock()
 	if !resumeUntil.IsZero() && !time.Now().Before(resumeUntil) {
 		pauseIntent = nil
@@ -408,7 +423,28 @@ func (a *API) refreshSendspinActivity() bool {
 			sendspinMediaIdentity(meta) != "" && sendspinMediaIdentity(meta) == sendspinMediaIdentity(pauseIntent) {
 			pauseState = "paused"
 		}
-		if paused, ok := pausedSendspinMetadata(pauseIntent, pauseState, meta); ok {
+		paused, retain := pausedSendspinMetadata(pauseIntent, pauseState, meta)
+		// Keep the acknowledged queue during stale track echoes, but never
+		// retain an unavailable or different player, or a confirmed new item.
+		if skipPending && pauseIntent != nil && maText(pauseIntent["id"]) != "" &&
+			maText(pauseIntent["id"]) == maText(meta["id"]) {
+			available, known := meta["available"].(bool)
+			identity := sendspinMediaIdentity(meta)
+			changed := identity != "" && identity != sendspinMediaIdentity(pauseIntent)
+			activeState := state == "playing" || state == "buffering" || state == "paused"
+			if (!known || available) && (activeState || state == "idle" || state == "stopped") {
+				if changed && activeState {
+					retain = false
+				} else {
+					paused = make(map[string]any, len(pauseIntent))
+					for key, value := range pauseIntent {
+						paused[key] = value
+					}
+					retain = true
+				}
+			}
+		}
+		if retain {
 			retainedPause = true
 			if state != "paused" {
 				var queue map[string]any
@@ -460,6 +496,7 @@ func (a *API) refreshSendspinActivity() bool {
 		a.sendspinPauseIntent = nil
 		a.sendspinPauseUntil = time.Time{}
 		a.sendspinResumeUntil = time.Time{}
+		a.sendspinSkipPending = false
 	}
 	if a.sendspinHandoffBlocked {
 		if maErr == nil && (state == "idle" || state == "stopped" || state == "off") {
@@ -582,6 +619,7 @@ func (a *API) rejectIncomingSendspin(generation uint64, player map[string]any) b
 	a.sendspinPauseIntent = nil
 	a.sendspinPauseUntil = time.Time{}
 	a.sendspinResumeUntil = time.Time{}
+	a.sendspinSkipPending = false
 	a.sendspinProbeMu.Unlock()
 	log.Printf("playback arbitration: rejected incoming local Sendspin")
 	return true

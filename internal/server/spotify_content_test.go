@@ -433,6 +433,7 @@ func TestSpotifyContentItemCachesArtworkOnInsertAndServesIt(t *testing.T) {
 
 	api, _ := spotifyContentTestAPI(t, http.NewServeMux())
 	api.ArtworkCache = artwork.New(t.TempDir())
+	api.ArtworkCache.Client = imgSrv.Client()
 	create := `{"row_id":"spotify-row","provider_type":"album","provider_id":"album-1","provider_name":"Cover Test","cover":"` + imgSrv.URL + `"}`
 	w := ttsRequest(t, api.Handler(), http.MethodPost, "/api/admin/spotify/content", create)
 	if w.Code != 200 {
@@ -470,6 +471,7 @@ func TestSpotifyContentItemArtworkDownloadFailureDoesNotBlockCreation(t *testing
 
 	api, _ := spotifyContentTestAPI(t, http.NewServeMux())
 	api.ArtworkCache = artwork.New(t.TempDir())
+	api.ArtworkCache.Client = brokenImgSrv.Client()
 	create := `{"row_id":"spotify-row","provider_type":"album","provider_id":"album-2","provider_name":"Broken Cover","cover":"` + brokenImgSrv.URL + `"}`
 	w := ttsRequest(t, api.Handler(), http.MethodPost, "/api/admin/spotify/content", create)
 	if w.Code != 200 {
@@ -551,6 +553,7 @@ func TestSpotifyContentItemDeleteRemovesCachedArtworkFile(t *testing.T) {
 	api, _ := spotifyContentTestAPI(t, http.NewServeMux())
 	cacheDir := t.TempDir()
 	api.ArtworkCache = artwork.New(cacheDir)
+	api.ArtworkCache.Client = imgSrv.Client()
 	create := `{"row_id":"spotify-row","provider_type":"album","provider_id":"album-del","provider_name":"Delete Me","cover":"` + imgSrv.URL + `"}`
 	w := ttsRequest(t, api.Handler(), http.MethodPost, "/api/admin/spotify/content", create)
 	var item spotifyContentItemView

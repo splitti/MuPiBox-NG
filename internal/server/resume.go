@@ -817,7 +817,8 @@ func (a *API) buildResumeItems(limit int) []HomeItem {
 	if a.Store == nil {
 		return []HomeItem{}
 	}
-	recent, err := a.Store.ListRecentProgressForProfile(a.activeProgressProfile(), min(1000, limit*20))
+	policy := a.activeProgressPolicy()
+	recent, err := a.Store.ListRecentProgressWithPolicy(policy.Profile, policy.AudibleShared, min(1000, limit*20))
 	if err != nil {
 		return []HomeItem{}
 	}

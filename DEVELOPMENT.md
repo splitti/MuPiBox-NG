@@ -56,6 +56,17 @@ services, real hardware or external provider access. Those are not
 validated by the initial source CI. Use synthetic data, not production
 devices or accounts, in development and tests.
 
+## Spotify activation
+
+Admin requires a saved, explicit Spotify terms confirmation for installations used only by adults.
+The provider also has to be enabled. Existing installations and legacy backups do not imply
+confirmation. A full backup restore keeps the target installation’s Spotify confirmation and
+enablement. The check applies to catalog requests, account connection and both Spotify Connect
+playback services. Saving a deactivation stops the Connect services.
+
+The [Spotify Developer Policy](https://developer.spotify.com/policy) governs which products
+and services may use the Spotify platform. It excludes products and services aimed at children.
+
 ## Official installation and updates
 
 Follow the [installation documentation](https://docs.mupibox.de/ng/en/installation/)
@@ -73,6 +84,25 @@ is enabled. The public initial password and Dropbear settings are retained
 for compatibility. See [SECURITY.md](SECURITY.md). Do not use the installation
 scripts on a production device for development testing.
 
+
+## Community app browser pairing
+
+In the Admin Community Apps catalog, show a QR code for an installed and
+enabled web app. On a second device that can reach the same box address, scan
+the two-minute, single-use code and verify the app opens in a browser with no
+Admin session. Test app storage, expiry and revocation. The app session lasts
+up to two hours. Revoke web access from the catalog to end sessions immediately.
+
+The browser runner reuses the app sandbox and exposes app-local
+configuration and storage with the existing grant. An administrator may
+additionally opt in to read-only access to the app's approved shared-assets
+directories when generating each QR code. The consent is scoped to the paired
+session and exact directory declaration; permission revocation or changes
+require a fresh pairing. No writes or other app directories are exposed.
+The authenticated preview remains unchanged. Access to the general box media,
+camera, Home Assistant and touchscreen-only resources requires its respective
+existing runner. The browser never receives an Admin or touch session. Pair
+over a trusted network, using the box's HTTPS address where configured.
 
 ## Development and release separation
 
@@ -148,3 +178,94 @@ gh api --method POST repos/splitti/MuPiBox-NG/dependency-graph/snapshots \
 
 Check the resulting dependency graph and alert state. This manual maintainer
 operation deliberately does not grant write credentials to pull request CI.
+
+## Audible progress ownership
+
+Named profiles default to private, locally managed Audible positions. A
+protected administrator can opt an inactive profile into the connected
+Audible account's existing shared positions. No private checkpoints are
+copied, merged or uploaded during the change. Returning to private mode
+restores that profile's previous local positions. Changing modes requires
+switching away from the profile first so playback has one owner. Favorites,
+manual listening-status marks, parental rules and per-profile history resets
+remain private; the shared playback position follows the existing Audible
+account conflict resolution. Real provider tests must verify switching,
+resume, and synchronization without leaking private positions.
+
+## Community web app timers (initial SDK)
+
+An app declaring the explicitly approved `timers` permission can call
+`timer.set` with `{slot: 1, delaySeconds: 60}`, `timer.list` with an empty
+object, and `timer.cancel` with `{slot: 1}`. Slots 1 and 2 can be used in
+parallel per app and active local profile. Delays range from five seconds
+to 30 days. Responses contain `timers` with slot, ISO 8601 dueAt and delivered.
+The delivered flag means the native host claimed the one-shot notification;
+it does not prove that the app played a sound.
+Cancel a due slot once handled. An open app receives the host event
+`timer.fired` with its slot; an app opened by a timer must call timer.list
+on startup to discover due slots. The app chooses its own sound using its
+existing audio grant. No additional background polling is needed.
+
+Timers are persisted in the existing SQLite settings store and survive app exit, core restart and power-off. A due alarm can only launch when the box is running; the existing five-minute grace window prevents stale alarms from launching after long downtime. The claim is persisted before launch to prevent replay after reboot. The active profile, version, permission
+and parental policy are verified at delivery. An expired timer can open
+its app once during a five-minute grace window, not after a long downtime.
+Disable, uninstall, update, profile deletion or timer permission revocation
+clears affected timers. Remote previews and paired browser sessions cannot
+schedule timers. Standby and hardware power-off are not bypassed. A timed
+launch can interrupt the current app/playback, as with RFID app launch.
+Physical touchscreen and alarm-audio acceptance is still required.
+
+Touch web sessions may renew an expired token within a bounded 24-hour grace period, only from the same-origin trusted runner. A server rejection before dispatch permits a single retry; revoked or unknown sessions and other errors never replay a write. Native sessions retain their original lifetime.
+## Portable named-profile archive (schema 1)
+
+The password-protected Admin can export an inactive profile and restore into a new inactive profile, atomically in the existing SQLite schema. The JSON file is limited to 16 MiB and contains private listening and profile data: store it securely. It excludes credentials, PIN hashes, cached artwork, media files, shared provider positions and unscoped records. A previously PIN-protected profile requires a new PIN; account-wide Audible mode defaults to private on restore. Spotify checkpoints for the source's currently connected account are anonymized and may map to the target account only with explicit consent. Local media IDs are derived from relative paths, NAS IDs also include the source ID; matching destination media and restrictions must be configured first. Podcast feed references are hashed and mapped only against the existing target navigation, never fetched from imported URLs. Unsupported or unmapped source references are counted and shown before export; missing target references block restore rather than silently dropping data. URL-based tile restrictions block export pending a safe mapping. Full-box backups, application data and media content are unchanged.
+### Experimental dual-HDMI preflight (issue #27)
+
+`python3 scripts/preview-hdmi-mirror.py --primary HDMI-A-1 --secondary HDMI-A-2 --mode 1920x1080` generates a candidate Qt EGLFS KMS JSON configuration on stdout. It reads DRM sysfs only, does not install a configuration or restart the UI, and refuses disconnected, ambiguous, different-card or additional connected outputs. This is not yet a supported installation setting. Both displays need the same advertised mode. Compatible buffer formats and correct Qt screen/touch mapping still require real hardware verification. A separate karaoke/text view and DSI-to-HDMI mirroring are outside this first preflight. See the [Qt EGLFS cloning documentation](https://doc.qt.io/qt-6/embedded-linux.html#cloning-mirroring). Before enabling on a test Pi, verify the default single-display path and recovery with a keyboard/SSH connection, both displays, touch mapping, unplug/replug, standby, updates and removal of the experimental configuration. No automatic activation in the release.
+
+### Sendspin compatibility gate (issue #36)
+
+Keep the pinned Go and C++ receiver versions until the following matrix has been verified on real receivers with the current and supported older Music Assistant servers. Record the exact server/receiver versions and board model for each run. Required cases: discovery and pairing, availability/state transitions, play/pause/seek/stop, disconnect/reconnect, local/Spotify/MA source handoff, volume, audio clock drift and glitches, CPU/RSS during extended playback, and rollback to the pinned receiver. Automated backend, watchdog, C++ lab and UI polling regression tests cover selected logic only; they do not establish wire protocol or hardware compatibility. Do not infer a passed matrix from these tests.
+
+## Community app store categories and batch updates
+
+The Admin catalog offers category tiles with counts, search by name,
+description, author or ID, and combined views for installed apps, recent
+publications (30 days) and updates. The default order is category then name.
+The optional `storeCategory` metadata in the catalog or app manifest is
+independent of the existing touchscreen `category` setting. Accepted values
+are `games`, `learning`, `music`, `creative`, `information`, `tools` and
+`other`. Older apps retain their existing category or a curated legacy
+mapping; no installed child menu settings are migrated.
+
+Update all apps uses the full installed/catalog intersection, regardless of
+the active search or filter. It processes one app at a time, verifies the
+archive and asks for explicit permission approval per app, then uses the
+existing authenticated catalog install path with `update_only: true`.
+The manager checks that the app still exists and the version is strictly
+newer under its installation lock. A rejected or failed update does not
+stop subsequent apps; the result shows updated, skipped and failed counts.
+The existing package replacement/rollback and disabled-state behavior are
+retained. Do not equate replacement rollback with a post-install health check.
+
+## Maintained headphone jack contact (FR #69)
+
+A second, already available local PipeWire output can be configured under
+Hardware → Audio output. The optional jack detector is a maintained GPIO
+input under Hardware → Controls, independent of the momentary hardware-button
+master switch. Configure only a free BCM header pin (2–27); no pin is assigned
+by default. Use an electrically isolated switch contact and 3.3 V-compatible
+GPIO wiring, not an audio signal. The detector observes both edges, reads the
+initial state and waits for a quiet debounce interval before reading the
+logical state again. It calls the same serialized output-policy path as the
+manual picker, without periodic GPIO polling, additional services, firmware
+changes or dependencies. Manual selection is preserved until the next stable
+contact transition (or detector reinitialization). Bluetooth and remote Music
+Assistant routes are not taken over. If the detector or secondary output is
+unavailable, manual selection remains usable; see Audio output status for the
+last detector state/error. Respect the existing parental-control and volume
+policy. The software ceiling is not a calibrated sound-pressure limit.
+
+Simulated contact and routing tests do not replace physical acceptance on a
+supported Raspberry Pi with a real, verified switched jack. The public user
+documentation and screenshots must match the released Admin UI.

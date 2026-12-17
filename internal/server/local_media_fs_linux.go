@@ -24,6 +24,9 @@ import (
 // is opened without following symlinks, a symlink is rejected, and leaving
 // the root's mount (for example into a NAS mount) is rejected by mount id.
 func openLocalMediaAt(dir *os.File, name string, flags uint64) (*os.File, error) {
+	if !filepath.IsLocal(name) || filepath.Clean(name) != name || strings.ContainsAny(name, "\\\x00") {
+		return nil, fmt.Errorf("unsafe media path: %w", unix.EXDEV)
+	}
 	rootMount, err := localMediaMountID(int(dir.Fd()))
 	if err != nil {
 		return nil, err

@@ -4,12 +4,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"io"
 	"log"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -29,13 +32,47 @@ const defaultPluginAppsDir = pluginapps.NotesAppsDir
 var pluginSystemWallpaperPath = regexp.MustCompile(`^/(?:api/background/(?:theme/[a-z0-9-]+\.(?:png|jpe?g)|custom|gallery-[a-z0-9-]+)|api/themes/[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+/assets/assets/[a-zA-Z0-9_./-]+\.(?:png|jpe?g|webp))$`)
 var pluginSystemWallpaperRevision = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,64}$`)
 
+// A CSP host-source is a token, not arbitrary request header text.
+// Reject delimiters and userinfo before embedding the authority in policy
+// or generated CSS. Preserve supported LAN names and IPv4/IPv6 literals.
+var pluginHostName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+
+func validPluginAssetHost(host string) bool {
+	if len(host) == 0 || len(host) > 300 || strings.IndexFunc(host, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._-:[]", r))
+	}) >= 0 {
+		return false
+	}
+	u, err := url.Parse("http://" + host)
+	if err != nil || u.Host != host || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	name := u.Hostname()
+	if name == "" || (!pluginHostName.MatchString(name) && net.ParseIP(name) == nil) {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		n, e := strconv.ParseUint(port, 10, 16)
+		if e != nil || n == 0 {
+			return false
+		}
+	} else if strings.HasSuffix(host, ":") {
+		return false
+	}
+	// IPv6 authorities must use brackets.
+	if strings.Contains(name, ":") && !strings.HasPrefix(host, "[") {
+		return false
+	}
+	return true
+}
+
 func pluginWallpaperForFrame(raw string) (string, bool) {
 	if len(raw) == 0 || len(raw) > 250 {
 		return "", false
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.IsAbs() || u.Host != "" || u.User != nil || u.Fragment != "" ||
-		u.RawPath != "" || !pluginSystemWallpaperPath.MatchString(u.Path) {
+		u.RawPath != "" || path.Clean(u.Path) != u.Path || !pluginSystemWallpaperPath.MatchString(u.Path) {
 		return "", false
 	}
 	if u.RawQuery != "" {
@@ -52,6 +89,14 @@ func pluginWallpaperForFrame(raw string) (string, bool) {
 // Returns the exact safe image source for the iframe CSP and an injected
 // CSS declaration. The sandbox cannot access Admin routes or file:// paths.
 func pluginWallpaperFrameStyle(host, path, adjustment string) (string, string) {
+	if !validPluginAssetHost(host) {
+		return "", ""
+	}
+	safePath, ok := pluginWallpaperForFrame(path)
+	if !ok {
+		return "", ""
+	}
+	path = safePath
 	bgURL := "http://" + host + path
 	image := "url(" + strconv.Quote(bgURL) + ")"
 	if n, err := strconv.Atoi(adjustment); err == nil && n != 0 {
@@ -158,6 +203,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		}
 	}
 	a.registerPluginAppsTouchRoutes(mux, manager)
+	webShares := a.registerPluginAppsShareRoutes(mux, manager)
 	a.registerPluginAutostartRoutes(mux, manager)
 	a.registerPluginAdminSettingsRoutes(mux, manager)
 	a.registerPluginAdminPageRoutes(mux, manager)
@@ -289,6 +335,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			Version             string   `json:"version"`
 			SHA256              string   `json:"sha256"`
 			ApprovedPermissions []string `json:"approved_permissions"`
+			UpdateOnly          bool     `json:"update_only,omitempty"`
 		}
 		decoder := json.NewDecoder(io.LimitReader(r.Body, 4096))
 		decoder.DisallowUnknownFields()
@@ -320,6 +367,13 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			problem(w, 403, errors.New("catalog permissions not explicitly approved"))
 			return
 		}
+		if input.UpdateOnly {
+			current, err := manager.Lookup(id)
+			if err != nil || pluginapps.CompareVersions(current.Version, entry.Version) >= 0 {
+				problem(w, 409, errors.New("app no longer installed or update no longer newer"))
+				return
+			}
+		}
 		if installed, err := manager.Lookup(id); err == nil && pluginapps.CompareVersions(installed.Version, entry.Version) > 0 {
 			problem(w, 409, errors.New("refusing to downgrade an installed app"))
 			return
@@ -341,7 +395,15 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		}
 		touchCameraSessions.revokeApp(id)
 		pluginTouchTokens.revokeApp(id)
-		installed, err := manager.InstallCatalog(packageBytes, input.ApprovedPermissions, entry)
+		if err := a.pluginTimers.clearApp(id); err != nil {
+			problem(w, 500, errors.New("could not persist timer removal"))
+			return
+		}
+		install := manager.InstallCatalog
+		if input.UpdateOnly {
+			install = manager.UpdateCatalog
+		}
+		installed, err := install(packageBytes, input.ApprovedPermissions, entry)
 		if err != nil {
 			problem(w, 400, err)
 			return
@@ -426,6 +488,10 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		}
 		touchCameraSessions.revokeApp(manifest.ID)
 		pluginTouchTokens.revokeApp(manifest.ID)
+		if err := a.pluginTimers.clearApp(manifest.ID); err != nil {
+			problem(w, 500, errors.New("could not persist timer removal"))
+			return
+		}
 		installed, err := manager.Install(blob, approved)
 		if err != nil {
 			problem(w, 400, err)
@@ -469,12 +535,17 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			problem(w, 400, errors.New("enabled is required"))
 			return
 		}
+		if err := a.pluginTimers.clearApp(r.PathValue("id")); err != nil {
+			problem(w, 500, errors.New("could not persist timer removal"))
+			return
+		}
 		if err := manager.SetEnabled(r.PathValue("id"), *input.Enabled); err != nil {
 			problem(w, 400, err)
 			return
 		}
 		if !*input.Enabled {
 			pluginTouchTokens.revokeApp(r.PathValue("id"))
+			webShares.revokeApp(r.PathValue("id"))
 		}
 		app, err := manager.Lookup(r.PathValue("id"))
 		if err != nil {
@@ -500,6 +571,11 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		pluginTouchTokens.revokeApp(r.PathValue("id"))
 		if err := manager.Remove(r.PathValue("id")); err != nil {
 			problem(w, 404, err)
+			return
+		}
+		webShares.revokeApp(r.PathValue("id"))
+		if err := a.pluginTimers.clearApp(r.PathValue("id")); err != nil {
+			problem(w, 500, errors.New("could not persist timer removal"))
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -562,6 +638,10 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		// Sandboxed iframes have opaque origins: CSP 'self' cannot authorize
 		// even their own JS/WASM. Allow ONLY this app's asset directory and
 		// the host's fixed, public bridge script; never blanket host API access.
+		if !validPluginAssetHost(r.Host) {
+			problem(w, http.StatusBadRequest, errors.New("invalid plugin asset host"))
+			return
+		}
 		assetCSP := r.Host + "/api/plugin-apps/assets/" + id + "/"
 		bridgeCSP := r.Host + "/api/plugin-apps/runtime-bridge.js"
 		imageSources := "img-src " + assetCSP + " data: blob:"
@@ -656,8 +736,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 				controller = "true"
 			}
 		}
-		html := strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(pluginAppRunnerPage, "__APP_ID__", id), "__ENTRY__", app.Entry), "__CONTROLLER__", controller)
-		_, _ = io.WriteString(w, html)
+		renderPluginHostPage(w, pluginAppHostTemplate, pluginHostPageData{AppID: app.ID, Entry: app.Entry, Controller: controller})
 	})
 	mux.HandleFunc("GET /plugin-apps/runner.js", func(w http.ResponseWriter, r *http.Request) {
 		if !a.adminAuthenticated(r) {
@@ -670,7 +749,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 	})
 }
 
-const pluginAppRunnerPage = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>MuPiBox Community App</title><style>html,body{margin:0;height:100%;background:#101e36;color:white;font-family:system-ui}body{display:flex;flex-direction:column}header{display:flex;justify-content:space-between;align-items:center;padding:7px 14px;font-size:14px}button{background:#4d8cff;color:#fff;border:0;padding:7px 16px;border-radius:8px}iframe{flex:1;border:0;width:100%;min-height:0}#status{font-size:12px;color:#cdd6e0;margin-left:12px}</style></head><body data-app-id="__APP_ID__" data-entry="__ENTRY__" data-controller="__CONTROLLER__"><header><span>MuPiBox · Community App <span id="status"></span></span><button id="close" type="button">Schließen</button></header><iframe id="game" title="Community App" sandbox="allow-scripts"></iframe><script src="/plugin-apps/runner.js"></script></body></html>`
+const pluginAppRunnerPage = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>MuPiBox Community App</title><style>html,body{margin:0;height:100%;background:#101e36;color:white;font-family:system-ui}body{display:flex;flex-direction:column}header{display:flex;justify-content:space-between;align-items:center;padding:7px 14px;font-size:14px}button{background:#4d8cff;color:#fff;border:0;padding:7px 16px;border-radius:8px}iframe{flex:1;border:0;width:100%;min-height:0}#status{font-size:12px;color:#cdd6e0;margin-left:12px}</style></head><body data-app-id="{{.AppID}}" data-entry="{{.Entry}}" data-controller="{{.Controller}}"{{if .Shared}} data-shared="true" data-share-message="{{.SessionRestart}}"{{end}}><header><span>MuPiBox · Community App <span id="status"></span></span><button id="close" type="button">Schließen</button></header><iframe id="game" title="Community App" sandbox="allow-scripts"></iframe><script src="{{if .Shared}}/plugin-apps/share-assets/runner.js{{else}}/plugin-apps/runner.js{{end}}"></script></body></html>`
 
 // The iframe does NOT get allow-same-origin. The parent retains the Admin
 // cookie; the app never sees it. Only message.source is trusted, not app input.
@@ -680,7 +759,34 @@ const id=document.body.dataset.appId;
 const frame=document.querySelector("#game");
 const status=document.querySelector("#status");
 const touch=document.body.dataset.touch==="true";
-const token=touch?document.body.dataset.token:"";
+const shared=document.body.dataset.shared==="true";
+const shareRoute="/plugin-apps/share/"+encodeURIComponent(id);
+let token=touch?document.body.dataset.token:"";
+let renewal=null;
+const restart=touch?document.querySelector("#session-restart"):null;
+if(restart)restart.onclick=()=>location.reload();
+// Retry only a response explicitly rejected by the server before dispatch.
+ // Network errors, denied permissions and revoked sessions are never replayed.
+ async function touchFetch(route,options){
+  if(!touch)return fetch(route,options);
+  const old=token;
+  const makeOptions=()=>({...options,headers:{...options.headers,"X-MuPiBox-Touch-Session":token}});
+  const response=await fetch(route,makeOptions());
+  if(response.status!==403 || !response.headers || response.headers.get("X-MuPiBox-Touch-Renew")!=="1")return response;
+  if(token===old){
+   if(!renewal)renewal=(async()=>{
+    const r=await fetch("/api/plugin-apps/touch/"+encodeURIComponent(id)+"/renew",{
+      method:"POST",headers:{"Content-Type":"application/json","X-MuPiBox-Touch-Session":old},body:"{}"});
+    if(!r.ok)throw Error("touch session renewal failed");
+    const data=await r.json();
+    if(typeof data.token!=="string"||!(/^[a-f0-9]{64}$/).test(data.token))throw Error("invalid renewal token");
+    token=data.token; cameraActive=false;cameraDevice="";
+    if(cameraLive)cameraLive.hidden=true;
+   })().finally(()=>{renewal=null});
+   try{await renewal}catch(_e){return response}
+  }
+  return fetch(route,makeOptions());
+ }
 const cameraPreapproved=touch&&document.body.dataset.cameraAuto==="true";
 // Paint the chosen QtQuick wallpaper inside Chromium itself. QtWebEngine on
 // Raspberry Pi can show black instead of compositing a transparent WebEngineView
@@ -713,6 +819,12 @@ if(touch&&document.body.dataset.background==="system"){
 
 document.querySelector("#close").onclick=()=>{
  if(touch){location.href="/plugin-apps/touch-exit";return}
+ if(shared){
+  frame.remove();
+  void fetch(shareRoute+"/close",{method:"POST",keepalive:true})
+   .catch(()=>{}).finally(()=>location.replace("about:blank"));
+  return;
+ }
  window.close();if(!window.closed)location.href="/admin/"
 };
 let ready=false;
@@ -778,15 +890,15 @@ if(cameraLive)cameraLive.onclick=()=>{
  emit("camera.stopped",{});
 };
 async function sharedRequest(payload){
- if(!touch)throw Error("Shared files are available only on the MuPiBox touchscreen");
+ if(!touch&&!shared)throw Error("Shared files are available only on the MuPiBox touchscreen or an authorized paired browser");
  const target=payload&&payload.path;
  if(typeof target!=="string"||target.length<1||target.length>240||
     target.split("/").some(part=>!part||part[0]==="."||part.includes("\\")||part.includes(":")))
   throw Error("invalid shared file path");
- const url="/api/plugin-apps/touch/"+encodeURIComponent(id)+"/shared/"+
+ const url=(shared?shareRoute:"/api/plugin-apps/touch/"+encodeURIComponent(id))+"/shared/"+
    target.split("/").map(encodeURIComponent).join("/");
- const response=await fetch(url,{method:"GET",cache:"no-store",
-   headers:{"X-MuPiBox-Touch-Session":token}});
+ const response=await touchFetch(url,{method:"GET",cache:"no-store",
+   headers:shared?{"X-MuPiBox-Shared-Read":"1"}:{"X-MuPiBox-Touch-Session":token}});
  if(!response.ok)throw Error("shared file HTTP "+response.status);
  return {blob:await response.blob()};
 }
@@ -821,7 +933,7 @@ async function photoRequest(method,payload){
   if(!["photos","originals","edited"].includes(bucket))throw Error("invalid photo bucket");
   url+="?bucket="+encodeURIComponent(bucket);
  }
- const response=await fetch(url,options);
+ const response=await touchFetch(url,options);
  if(!response.ok){
   const problem=await response.json().catch(()=>({}));
   throw Error(problem.error||"photo HTTP "+response.status);
@@ -831,10 +943,14 @@ async function photoRequest(method,payload){
 }
 
 const emit=(event,payload)=>{if(ready)frame.contentWindow.postMessage({kind:"mupi.event",event,payload},"*")};
+if(touch)window.addEventListener("mupi-timer-due",e=>{
+ const slot=Number(e.detail);
+ if(Number.isInteger(slot)&&slot>=1&&slot<=2)emit("timer.fired",{slot});
+});
 window.addEventListener("message",async(e)=>{
  if(e.source!==frame.contentWindow || !e.data || e.data.kind!=="mupi.invoke")return;
  const {seq,method,payload}=e.data;
-if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.capabilities","device.info","device.system","device.display","device.audio","device.metrics","library.folders","library.tracks","library.play","playback.status","playback.queue","playback.transport","playback.control","playback.seek","playback.volume","playback.select","optical.list","optical.disc","optical.play","optical.status","optical.transport","optical.seek","optical.metadata","optical.drive","storage.get","storage.set","config.get","audio.note","audio.chord","audio.clip","audio.sample.prepare", "audio.sample.play","audio.sample.stop","audio.sample.volume","audio.music.prepare","audio.music.pause","audio.music.resume","audio.music.hold","audio.music.restore","audio.music.play","audio.music.stop","audio.music.volume","camera.list","camera.modes","camera.start","camera.preview","camera.capture","camera.stop","photos.save","photos.list","photos.get","photos.delete","photos.album.list","photos.album.page","photos.album.get","photos.album.import","shared.list","shared.read","covers.sample","coloring.list","coloring.get","tts.status","tts.speak","tts.stop","tts.wait","tts.prepare","links.list","links.open","homeassistant.list","homeassistant.command","app.exit"].includes(method))return;
+if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.capabilities","device.info","device.system","device.display","device.audio","device.metrics","library.folders","library.tracks","library.play","playback.status","playback.queue","playback.transport","playback.control","playback.seek","playback.volume","playback.select","optical.list","optical.disc","optical.play","optical.status","optical.transport","optical.seek","optical.metadata","optical.drive","storage.get","storage.set","config.get","timer.set","timer.list","timer.cancel","audio.note","audio.chord","audio.clip","audio.sample.prepare", "audio.sample.play","audio.sample.stop","audio.sample.volume","audio.music.prepare","audio.music.pause","audio.music.resume","audio.music.hold","audio.music.restore","audio.music.play","audio.music.stop","audio.music.volume","camera.list","camera.modes","camera.start","camera.preview","camera.capture","camera.stop","photos.save","photos.list","photos.get","photos.delete","photos.album.list","photos.album.page","photos.album.get","photos.album.import","shared.list","shared.read","covers.sample","coloring.list","coloring.get","tts.status","tts.speak","tts.stop","tts.wait","tts.prepare","links.list","links.open","homeassistant.list","homeassistant.command","weather.forecast","app.exit"].includes(method))return;
  if(inFlight>=16)return;
  inFlight++;
  try{
@@ -854,15 +970,27 @@ if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.cap
    frame.contentWindow.postMessage({kind:"mupi.reply",seq,data:result},"*");
    return;
   }
-  const route=touch?"/api/plugin-apps/touch/"+encodeURIComponent(id)+"/bridge":"/api/admin/plugin-apps/"+encodeURIComponent(id)+"/bridge";
+  const route=shared?shareRoute+"/bridge":touch?"/api/plugin-apps/touch/"+encodeURIComponent(id)+"/bridge":"/api/admin/plugin-apps/"+encodeURIComponent(id)+"/bridge";
   const headers={"Content-Type":"application/json"};
   if(touch)headers["X-MuPiBox-Touch-Session"]=token;
-  const response=await fetch(route,{
+  const response=await touchFetch(route,{
     method:"POST",headers,
     body:JSON.stringify({method,payload})
   });
   const data=await response.json();
-  if(!response.ok){const error=Error(data.error||"HTTP "+response.status);if(method.startsWith("library."))error.status=response.status;throw error}
+  if(!response.ok){
+   if(shared&&response.status===403&&data.error==="community app session expired or revoked"){
+    status.textContent=document.body.dataset.shareMessage;
+    status.setAttribute("role","status");
+   }
+   if(restart&&restart.hidden&&response.status===403&&data.error==="invalid or expired touch session"){
+    restart.hidden=false;
+    restart.focus();
+   }
+   const error=Error(data.error||"HTTP "+response.status);
+   if(method.startsWith("library."))error.status=response.status;
+   throw error;
+  }
   frame.contentWindow.postMessage({kind:"mupi.reply",seq,data},"*");
  }catch(error){frame.contentWindow.postMessage({kind:"mupi.reply",seq,error:String(error.message||error),status:error.status},"*")}
  finally{inFlight=Math.max(0,inFlight-1)}
@@ -871,11 +999,11 @@ frame.addEventListener("load",()=>{ready=true;status.textContent="";emit("lifecy
 window.addEventListener("pagehide",()=>{
  emit("lifecycle.pause",{});
  // A remote Admin preview also owns audio; it must stop on navigation.
- if(!touch)void fetch("/api/admin/plugin-apps/"+encodeURIComponent(id)+"/bridge",{
+ if(!touch&&!shared)void fetch("/api/admin/plugin-apps/"+encodeURIComponent(id)+"/bridge",{
    method:"POST",headers:{"Content-Type":"application/json"},keepalive:true,
    body:JSON.stringify({method:"tts.stop",payload:{}})
  }).catch(()=>{});
- if(!touch)void fetch("/api/admin/plugin-apps/"+encodeURIComponent(id)+"/bridge",{
+ if(!touch&&!shared)void fetch("/api/admin/plugin-apps/"+encodeURIComponent(id)+"/bridge",{
    method:"POST",headers:{"Content-Type":"application/json"},keepalive:true,
    body:JSON.stringify({method:"audio.sample.stop",payload:{}})
  }).catch(()=>{});
@@ -978,3 +1106,25 @@ window.addEventListener("message",(e)=>{
 });
 })();
 `
+
+// The trusted host wrappers use contextual HTML escaping. Third-party app
+// documents themselves remain confined to the existing opaque-origin iframe.
+type pluginHostPageData struct {
+	AppID, AppName, Entry, Controller, Background, CameraAuto, TouchToken, AssetLease string
+	SessionRestart                                                                    string
+	Shared                                                                            bool
+}
+
+var (
+	pluginAppHostTemplate   = template.Must(template.New("play").Parse(pluginAppRunnerPage))
+	pluginTouchHostTemplate = template.Must(template.New("touch").Parse(pluginTouchRunnerPage))
+	pluginAdminHostTemplate = template.Must(template.New("admin").Parse(pluginAdminPage))
+)
+
+func renderPluginHostPage(w http.ResponseWriter, page *template.Template, data pluginHostPageData) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if err := page.Execute(w, data); err != nil {
+		log.Printf("plugin host render failed: %v", err)
+	}
+}

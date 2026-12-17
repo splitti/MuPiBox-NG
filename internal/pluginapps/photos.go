@@ -56,9 +56,37 @@ func PhotoBucket(bucket string) (string, bool) {
 func (m *Manager) photosDir(id string) string {
 	return filepath.Join(m.dataDir(), id, "photos")
 }
-func (m *Manager) photoBucketDir(id string, bucket []string) (string, error) {
+
+// Open a single verified directory relative to an already confined root.
+// Never treat a symlink as an app or album directory, even if it stays
+// within the parent. Compare identity after opening to reject replacement.
+func photoChild(parent *os.Root, name string, create bool) (*os.Root, error) {
+	if create {
+		if err := parent.Mkdir(name, 0700); err != nil && !os.IsExist(err) {
+			return nil, err
+		}
+	}
+	before, err := parent.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !before.IsDir() || before.Mode()&os.ModeSymlink != 0 {
+		return nil, ErrPhotoInvalid
+	}
+	child, err := parent.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	after, err := child.Stat(".")
+	if err != nil || !os.SameFile(before, after) {
+		child.Close()
+		return nil, ErrPhotoInvalid
+	}
+	return child, nil
+}
+func (m *Manager) photoBucketRoot(id string, bucket []string, create bool) (*os.Root, error) {
 	if !CheckID(id) || len(bucket) > 1 {
-		return "", ErrPhotoInvalid
+		return nil, ErrPhotoInvalid
 	}
 	name := ""
 	if len(bucket) == 1 {
@@ -66,19 +94,33 @@ func (m *Manager) photoBucketDir(id string, bucket []string) (string, error) {
 	}
 	name, ok := PhotoBucket(name)
 	if !ok {
-		return "", ErrPhotoInvalid
+		return nil, ErrPhotoInvalid
 	}
-	root := m.dataDir()
-	for _, path := range []string{root, filepath.Join(root, id), filepath.Join(root, id, name)} {
-		st, err := os.Lstat(path)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
-			return "", ErrPhotoInvalid
-		}
+	base, err := os.OpenRoot(m.Root)
+	if err != nil {
+		return nil, err
 	}
-	return filepath.Join(root, id, name), nil
+	defer base.Close()
+	data, err := photoChild(base, "data", create)
+	if err != nil {
+		return nil, err
+	}
+	defer data.Close()
+	app, err := photoChild(data, id, create)
+	if err != nil {
+		return nil, err
+	}
+	defer app.Close()
+	return photoChild(app, name, create)
+}
+
+func photoEntries(dir *os.Root) ([]os.DirEntry, error) {
+	f, err := dir.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return f.ReadDir(-1)
 }
 
 func photoMedia(id string) string {
@@ -127,29 +169,23 @@ func (m *Manager) PhotosSave(id string, data []byte, mime string, bucket ...stri
 	if err := checkPhoto(data, mime); err != nil {
 		return Photo{}, err
 	}
-	dir, err := m.photoBucketDir(id, bucket)
+	dir, err := m.photoBucketRoot(id, bucket, true)
 	if err != nil {
 		return Photo{}, err
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return Photo{}, err
-	}
-	// Forbid following an existing local symlink in the storage tree.
-	stat, err := os.Lstat(dir)
-	if err != nil || !stat.IsDir() || stat.Mode()&os.ModeSymlink != 0 {
-		return Photo{}, ErrPhotoInvalid
-	}
+	defer dir.Close()
 	var total int64
 	count := 0
 	for _, name := range []string{"photos", "originals", "edited"} {
-		bdir, err := m.photoBucketDir(id, []string{name})
-		if err != nil {
-			return Photo{}, err
-		}
-		entries, err := os.ReadDir(bdir)
+		bdir, err := m.photoBucketRoot(id, []string{name}, false)
 		if os.IsNotExist(err) {
 			continue
 		}
+		if err != nil {
+			return Photo{}, err
+		}
+		entries, err := photoEntries(bdir)
+		bdir.Close()
 		if err != nil {
 			return Photo{}, err
 		}
@@ -185,15 +221,12 @@ func (m *Manager) PhotosSave(id string, data []byte, mime string, bucket ...stri
 	if !photoIDPattern.MatchString(filename) {
 		return Photo{}, fmt.Errorf("generated invalid photo ID")
 	}
-	temp, err := os.CreateTemp(dir, ".photo-")
+	tempName := ".photo-" + hex.EncodeToString(random)
+	temp, err := dir.OpenFile(tempName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return Photo{}, err
 	}
-	defer os.Remove(temp.Name())
-	if err := temp.Chmod(0600); err != nil {
-		temp.Close()
-		return Photo{}, err
-	}
+	defer dir.Remove(tempName)
 	if _, err := temp.Write(data); err != nil {
 		temp.Close()
 		return Photo{}, err
@@ -205,17 +238,14 @@ func (m *Manager) PhotosSave(id string, data []byte, mime string, bucket ...stri
 	if err := temp.Close(); err != nil {
 		return Photo{}, err
 	}
-	destination := filepath.Join(dir, filename)
-	// The generated random filename is not provided by an app.
-	if err := os.Rename(temp.Name(), destination); err != nil {
+	// Rename within the same open album root, never by an absolute path.
+	if err := dir.Rename(tempName, filename); err != nil {
 		return Photo{}, err
 	}
-	// A rename is atomic but not crash-durable until the directory entry
-	// is persisted. A power loss must not silently erase a saved photo.
 	if err := syncPhotoDir(dir); err != nil {
 		return Photo{}, err
 	}
-	info, err := os.Stat(destination)
+	info, err := dir.Lstat(filename)
 	if err != nil {
 		return Photo{}, err
 	}
@@ -228,14 +258,15 @@ func (m *Manager) PhotosList(id string, bucket ...string) ([]Photo, error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	dir, err := m.photoBucketDir(id, bucket)
-	if err != nil {
-		return nil, err
-	}
-	entries, err := os.ReadDir(dir)
+	dir, err := m.photoBucketRoot(id, bucket, false)
 	if os.IsNotExist(err) {
 		return []Photo{}, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	entries, err := photoEntries(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -263,12 +294,15 @@ func (m *Manager) PhotosGet(id, photoID string, bucket ...string) (Photo, []byte
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	dir, err := m.photoBucketDir(id, bucket)
+	dir, err := m.photoBucketRoot(id, bucket, false)
+	if os.IsNotExist(err) {
+		return Photo{}, nil, ErrPhotoNotFound
+	}
 	if err != nil {
 		return Photo{}, nil, err
 	}
-	path := filepath.Join(dir, photoID)
-	info, err := os.Lstat(path)
+	defer dir.Close()
+	info, err := dir.Lstat(photoID)
 	if os.IsNotExist(err) {
 		return Photo{}, nil, ErrPhotoNotFound
 	}
@@ -278,11 +312,23 @@ func (m *Manager) PhotosGet(id, photoID string, bucket ...string) (Photo, []byte
 	if !info.Mode().IsRegular() || info.Size() > MaxPhotoBytes {
 		return Photo{}, nil, ErrPhotoNotFound
 	}
-	raw, err := os.ReadFile(path)
+	file, err := dir.Open(photoID)
 	if err != nil {
 		return Photo{}, nil, err
 	}
-	return photoMetadata(photoID, info), raw, nil
+	defer file.Close()
+	actual, err := file.Stat()
+	if err != nil || !actual.Mode().IsRegular() || !os.SameFile(info, actual) || actual.Size() > MaxPhotoBytes {
+		return Photo{}, nil, ErrPhotoNotFound
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, MaxPhotoBytes+1))
+	if err != nil {
+		return Photo{}, nil, err
+	}
+	if int64(len(raw)) > MaxPhotoBytes {
+		return Photo{}, nil, ErrPhotoInvalid
+	}
+	return photoMetadata(photoID, actual), raw, nil
 }
 
 func (m *Manager) PhotosDelete(id, photoID string, bucket ...string) error {
@@ -294,12 +340,15 @@ func (m *Manager) PhotosDelete(id, photoID string, bucket ...string) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	dir, err := m.photoBucketDir(id, bucket)
+	dir, err := m.photoBucketRoot(id, bucket, false)
+	if os.IsNotExist(err) {
+		return ErrPhotoNotFound
+	}
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, photoID)
-	info, err := os.Lstat(path)
+	defer dir.Close()
+	info, err := dir.Lstat(photoID)
 	if os.IsNotExist(err) {
 		return ErrPhotoNotFound
 	}
@@ -309,14 +358,14 @@ func (m *Manager) PhotosDelete(id, photoID string, bucket ...string) error {
 	if !info.Mode().IsRegular() {
 		return ErrPhotoNotFound
 	}
-	if err := os.Remove(path); err != nil {
+	if err := dir.Remove(photoID); err != nil {
 		return err
 	}
 	return syncPhotoDir(dir)
 }
 
-func syncPhotoDir(dir string) error {
-	file, err := os.Open(dir)
+func syncPhotoDir(dir *os.Root) error {
+	file, err := dir.Open(".")
 	if err != nil {
 		return err
 	}

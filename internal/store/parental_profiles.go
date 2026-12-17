@@ -36,22 +36,23 @@ func (v ProfileAppearance) Validate() error {
 }
 
 type ParentalProfile struct {
-	Appearance          ProfileAppearance     `json:"appearance,omitempty"`
-	PINHash             string                `json:"pin_hash,omitempty"`
-	QuietWindows        []ParentalQuietWindow `json:"quiet_windows,omitempty"`
-	Tiles               map[string]TileBudget `json:"tiles,omitempty"`
-	SpotifyRestricted   bool                  `json:"spotify_restricted,omitempty"`
-	SpotifyItems        []string              `json:"spotify_items,omitempty"`
-	LibraryRestricted   bool                  `json:"library_restricted,omitempty"`
-	LibraryRows         []string              `json:"library_rows,omitempty"`
-	Photos              PhotoBudget           `json:"photos,omitempty"`
-	Name                string                `json:"name"`
-	ListeningLimits     map[string]int        `json:"listening_limits,omitempty"`
-	GameLimits          map[string]int        `json:"game_limits,omitempty"`
-	ListeningSeconds    map[string]int64      `json:"listening_seconds,omitempty"`
-	GameSeconds         map[string]int64      `json:"game_seconds,omitempty"`
-	ListeningExtensions map[string]int        `json:"listening_extensions,omitempty"`
-	GameExtensions      map[string]int        `json:"game_extensions,omitempty"`
+	AudibleSharedProgress bool                  `json:"audible_shared_progress,omitempty"`
+	Appearance            ProfileAppearance     `json:"appearance,omitempty"`
+	PINHash               string                `json:"pin_hash,omitempty"`
+	QuietWindows          []ParentalQuietWindow `json:"quiet_windows,omitempty"`
+	Tiles                 map[string]TileBudget `json:"tiles,omitempty"`
+	SpotifyRestricted     bool                  `json:"spotify_restricted,omitempty"`
+	SpotifyItems          []string              `json:"spotify_items,omitempty"`
+	LibraryRestricted     bool                  `json:"library_restricted,omitempty"`
+	LibraryRows           []string              `json:"library_rows,omitempty"`
+	Photos                PhotoBudget           `json:"photos,omitempty"`
+	Name                  string                `json:"name"`
+	ListeningLimits       map[string]int        `json:"listening_limits,omitempty"`
+	GameLimits            map[string]int        `json:"game_limits,omitempty"`
+	ListeningSeconds      map[string]int64      `json:"listening_seconds,omitempty"`
+	GameSeconds           map[string]int64      `json:"game_seconds,omitempty"`
+	ListeningExtensions   map[string]int        `json:"listening_extensions,omitempty"`
+	GameExtensions        map[string]int        `json:"game_extensions,omitempty"`
 }
 
 func ValidParentalProfileID(id string) bool { return parentalProfileID.MatchString(id) }

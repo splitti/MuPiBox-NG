@@ -44,7 +44,7 @@ func localRequestHost(hostHeader string) bool {
 	return false
 }
 
-// RejectForeignHosts guards the plain-HTTP LAN listener against DNS
+// RejectForeignHosts guards the HTTP and HTTPS LAN listeners against DNS
 // rebinding. After rebinding, a website's own (public) hostname resolves to
 // the box, so its scripts pass the Origin==Host check and can read every
 // unauthenticated response -- including all of /api/admin/* while no Admin

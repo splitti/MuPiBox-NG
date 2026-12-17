@@ -1854,6 +1854,7 @@ html:not([data-admin-expert="1"]) [data-admin-expert-only="true"]{display:none!i
 /* Listening-history maintenance remains collapsed unless Admin requests it. */
 .listening-history-maintenance{margin:12px 0 18px;padding:12px;border:1px solid var(--border,#536a73);border-radius:12px}
 .listening-history-maintenance>summary{cursor:pointer;font-weight:650}
+#diagnostics-fieldset textarea{width:100%;min-width:0;resize:vertical;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text);font:inherit}
 .listening-history-maintenance .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
 .listening-history-maintenance select{max-width:100%;width:100%}
 #listening-history-status[data-state="error"]{color:var(--danger,#f49a9a)}
@@ -2046,3 +2047,10 @@ html:not([data-admin-expert="1"]) [data-admin-expert-only="true"]{display:none!i
 #local-album-rules .local-album-row select{width:100%;max-width:340px;min-width:0}
 #local-album-rules .local-album-override{border-color:var(--accent)}
 .local-album-pages{justify-content:center}
+
+.plugin-catalog-tiles{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.plugin-catalog-tiles button[aria-pressed="true"]{font-weight:700;outline:2px solid currentColor;outline-offset:1px}
+#plugin-apps-search{width:min(100%,260px);margin:0}
+
+/* A maintained jack contact needs room for its explanation and wiring settings. */
+#buttons-grid .button-pin-row[data-action="headphone_detect"]{grid-column:1/-1;width:100%;max-width:440px;box-sizing:border-box}

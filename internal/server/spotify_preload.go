@@ -167,6 +167,9 @@ func (a *API) estimatePreload(level string, artists, albums, playlists []string)
 
 // StartSpotifyPreload starts a preload; it fails if one is already running.
 func (a *API) StartSpotifyPreload(level string) (preloadState, error) {
+	if !a.spotifyUseAllowed() {
+		return preloadState{}, spotify.ErrUseDisabled
+	}
 	if level != preloadAlbums && level != preloadTracks {
 		return preloadState{}, errors.New("level must be albums or tracks")
 	}
@@ -192,7 +195,7 @@ func (a *API) StartSpotifyPreload(level string) (preloadState, error) {
 	j.st = preloadState{Running: true, Level: level, Phase: preloadAlbums, StartedAt: time.Now().UTC().Format(time.RFC3339),
 		ArtistsTotal: len(artists), PaceMS: a.SpotifyWebAPI.Limits().PreloadGapMS,
 		EstimatedRequests: a.estimatePreload(level, artists, albums, playlists)}
-	ctx, cancel := context.WithCancel(a.backgroundContext())
+	ctx, cancel := context.WithCancel(a.spotifyJobContext())
 	j.cancel = cancel
 	st := j.st
 	j.mu.Unlock()

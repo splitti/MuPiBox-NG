@@ -21,6 +21,11 @@ type Presentation struct {
 
 var categories = map[string]bool{"games": true, "creative": true, "learning": true, "tools": true, "other": true}
 
+// ValidStoreCategory is independent of the existing touchscreen presentation.
+func ValidStoreCategory(category string) bool {
+	return ValidCategory(category) || category == "music" || category == "information"
+}
+
 func ValidCategory(category string) bool     { return categories[category] }
 func ValidBackground(background string) bool { return background == "system" || background == "app" }
 

@@ -84,6 +84,14 @@ TestCase {
         nearly(clock.position, 0.9, 0.00001)
     }
 
+    function test_sendspin_buffering_freezes_old_track_then_new_track_resets() {
+        var clock = ProgressClock.reconcile(null, 50, 0, true, "ma:one", 200, false)
+        clock = ProgressClock.reconcile(clock, 51, 1000, false, "ma:one", 200, false)
+        compare(ProgressClock.positionAt(clock, 4000, 200), 51)
+        clock = ProgressClock.reconcile(clock, 0, 4000, true, "ma:two", 180, false)
+        compare(ProgressClock.positionAt(clock, 5000, 180), 1)
+    }
+
     function test_clamps_to_duration_and_handles_invalid_samples() {
         var clock = ProgressClock.reconcile(null, NaN, 0, true, "track:a", 12, false)
         compare(clock.position, 0)
