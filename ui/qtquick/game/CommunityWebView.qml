@@ -95,6 +95,27 @@ Item {
         settings.localContentCanAccessRemoteUrls: false
         settings.fullScreenSupportEnabled: false
 
+        // Qt 6.8 WebEngine's default native selection handles can crash
+        // the embedded EGLFS UI on a long press, before the menu signal.
+        // Use an ordinary in-scene handle and suppress browser chrome;
+        // the app still receives its normal touch/pointer events.
+        touchHandleDelegate: Component {
+            Rectangle {
+                width: 18
+                height: 18
+                radius: 9
+                color: "#3b82f6"
+                border.color: "white"
+                border.width: 1
+            }
+        }
+        onContextMenuRequested: function(request) {
+            request.accepted = true
+        }
+        onTouchSelectionMenuRequested: function(request) {
+            request.accepted = true
+        }
+
         onNavigationRequested: function(request) {
             // The top-level browser is the trusted *local* runner. The
             // app itself is sandboxed in an opaque-origin child iframe.
