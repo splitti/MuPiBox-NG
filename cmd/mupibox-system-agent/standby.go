@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -93,10 +94,21 @@ func setPowerKeyMode(ctx context.Context, standby bool) (bool, error) {
 			return true, err
 		}
 	}
-	// The backend applies the mode on every start: if it restarted while the
-	// box was in standby, bring the UI and the board LEDs back.
+	// The backend applies the mode on every start. If it restarted while the
+	// box was in standby, no wake follows, so undo what standby changed: the
+	// UI, the board LEDs, the frozen background services and the Bluetooth
+	// radio. Each step only restores what standby itself changed (frozen
+	// units, the Bluetooth snapshot); a service or radio that was off before
+	// standby stays off. The other callers run while the box is awake, where
+	// these steps are no-ops.
 	_ = freezeUI(ctx, false)
 	_ = switchPiLEDs(true)
+	if err := setStandbyServices(ctx, false); err != nil {
+		log.Printf("standby recovery: thaw services: %v", err)
+	}
+	if err := setStandbyBluetooth(false); err != nil {
+		log.Printf("standby recovery: restore Bluetooth: %v", err)
+	}
 	return changed, nil
 }
 

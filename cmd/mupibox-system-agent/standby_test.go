@@ -16,6 +16,11 @@ func fakeStandbyHost(t *testing.T) (calls *[]string) {
 	var log []string
 	oldDropIn, oldState, oldLEDs, oldCtl, oldPS, oldBacklight, oldGov, oldIfaces, oldActive := logindDropInPath, standbyLEDState, sysClassLEDs, standbySystemctl, standbySetWiFiPS, standbyBacklight, standbyGovernor, standbyWiFiIfaces, standbyUnitActive
 	oldBlank, oldMarker := fbBlankPath, displaySignalMarker
+	oldBTRoot, oldBTSnapshot := standbyBluetoothRFKillRoot, standbyBluetoothSnapshot
+	// No Bluetooth hardware and no snapshot unless a test fakes them: never
+	// the real /sys/class/rfkill or /var/lib here.
+	standbyBluetoothRFKillRoot = filepath.Join(dir, "rfkill")
+	standbyBluetoothSnapshot = filepath.Join(dir, "bt-state.json")
 	// No framebuffer console unless a test creates one: never /sys here.
 	fbBlankPath = filepath.Join(dir, "fb0", "blank")
 	displaySignalMarker = filepath.Join(dir, "display-signal-off")
@@ -61,6 +66,7 @@ func fakeStandbyHost(t *testing.T) (calls *[]string) {
 	t.Cleanup(func() {
 		logindDropInPath, standbyLEDState, sysClassLEDs, standbySystemctl, standbySetWiFiPS, standbyBacklight, standbyGovernor, standbyWiFiIfaces, standbyUnitActive = oldDropIn, oldState, oldLEDs, oldCtl, oldPS, oldBacklight, oldGov, oldIfaces, oldActive
 		fbBlankPath, displaySignalMarker = oldBlank, oldMarker
+		standbyBluetoothRFKillRoot, standbyBluetoothSnapshot = oldBTRoot, oldBTSnapshot
 	})
 	return &log
 }
@@ -175,5 +181,54 @@ func TestStandbySignalOffStopsTheUIAndPowersTheOutputDown(t *testing.T) {
 	*calls = nil
 	if err := setDisplaySignal(context.Background(), true); err != nil || slices.Contains(*calls, "systemctl start mupibox-ui.service") {
 		t.Fatalf("a UI the agent did not stop must stay stopped: %v %v", err, *calls)
+	}
+}
+
+// The backend sends power-key-mode on every start. After a restart during
+// standby no wake follows, so this call must also undo the frozen services
+// and the Bluetooth radio, restoring only what standby itself changed.
+func TestPowerKeyModeAfterBackendRestartInStandbyRestoresServicesAndBluetooth(t *testing.T) {
+	calls := fakeStandbyHost(t)
+	soft, _ := fakeBluetoothRFKill(t, "0") // radio on before standby
+	ctx := context.Background()
+	if err := setStandbyHost(ctx, standbyHostRequest{Active: true, BluetoothOff: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(*calls, "systemctl freeze wsdd2.service") || soft(0) != "1" {
+		t.Fatalf("precondition: standby must freeze wsdd2 and block Bluetooth: %v soft=%s", *calls, soft(0))
+	}
+	*calls = nil
+
+	if _, err := setPowerKeyMode(ctx, true); err != nil { // backend restarted
+		t.Fatal(err)
+	}
+	if !slices.Contains(*calls, "systemctl thaw wsdd2.service") {
+		t.Fatalf("frozen service stays frozen after a backend restart: %v", *calls)
+	}
+	for _, call := range *calls {
+		if strings.Contains(call, "sendspin") || strings.Contains(call, "nmbd") || strings.HasPrefix(call, "systemctl start") {
+			t.Fatalf("services that were not running must stay untouched: %v", *calls)
+		}
+	}
+	if soft(0) != "0" {
+		t.Fatal("Bluetooth stays blocked after a backend restart in standby")
+	}
+	if _, err := os.Stat(standbyBluetoothSnapshot); !os.IsNotExist(err) {
+		t.Fatal("Bluetooth snapshot must be consumed by the restore")
+	}
+}
+
+func TestPowerKeyModeAfterBackendRestartKeepsBluetoothThatWasOff(t *testing.T) {
+	fakeStandbyHost(t)
+	soft, _ := fakeBluetoothRFKill(t, "1") // radio already blocked before standby
+	ctx := context.Background()
+	if err := setStandbyHost(ctx, standbyHostRequest{Active: true, BluetoothOff: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := setPowerKeyMode(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if soft(0) != "1" {
+		t.Fatal("a radio that was off before standby must stay off")
 	}
 }
