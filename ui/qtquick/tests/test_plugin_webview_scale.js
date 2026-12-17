@@ -43,3 +43,16 @@ test('fullscreen portrait uses the whole logical viewport and zoom is bounded', 
   assert.equal(geometry(6, 480).zoom, 5);
   assert.equal(geometry(6, 600).height, 0);
 });
+
+test('embedded WebEngine uses an in-scene touch handle and consumes native menus', () => {
+  assert.match(page, /touchHandleDelegate:\s*Component\s*\{\s*Rectangle\s*\{/);
+  for (const signal of ['onContextMenuRequested', 'onTouchSelectionMenuRequested']) {
+    const handler = page.match(new RegExp(signal + ': function\\(request\\) \\{([^}]+)\\}'));
+    assert.ok(handler, signal + ' must be handled synchronously');
+    const request = { accepted: false };
+    vm.runInNewContext(handler[1], { request });
+    assert.equal(request.accepted, true);
+  }
+  assert.match(page, /settings\.localContentCanAccessRemoteUrls: false/);
+  assert.match(page, /settings\.fullScreenSupportEnabled: false/);
+});
