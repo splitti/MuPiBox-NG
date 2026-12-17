@@ -3802,5 +3802,12 @@
  "touch_sleep_clear": "Rimuovi protezione PIN",
  "touch_sleep_save": "Salva timer",
  "touch_sleep_pin_on": "PIN attivo",
- "touch_sleep_pin_off": "Nessun PIN configurato"
+ "touch_sleep_pin_off": "Nessun PIN configurato",
+  "headphone_detector_title": "Rilevamento jack cuffie",
+  "headphone_detector_enable": "Attiva rilevamento automatico",
+  "headphone_detector_hint": "La scelta manuale resta attiva fino al prossimo inserimento o rimozione stabile. Attivabile indipendentemente dai pulsanti fisici.",
+  "headphone_detector_inserted": "Inserito",
+  "headphone_detector_removed": "Rimosso",
+  "headphone_detector_unknown": "Sconosciuto",
+  "headphone_detector_pin_invalid": "Seleziona un GPIO BCM libero da 2 a 27."
 }

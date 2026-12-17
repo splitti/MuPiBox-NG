@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"mupibox/internal/gpio"
 	"mupibox/internal/store"
 	"net/http"
 	"os"
@@ -53,6 +54,7 @@ type audioStatus struct {
 	MPVInstalled             bool                           `json:"mpv_installed"`
 	Cards                    []audioCard                    `json:"cards"`
 	MPVDevices               []audioDevice                  `json:"mpv_devices"`
+	HeadphoneDetector        gpio.DetectorStatus            `json:"headphone_detector"`
 	HeadphoneCandidates      []audioPipeWireSink            `json:"headphone_candidates,omitempty"`
 	PipeWireSinks            []audioPipeWireSink            `json:"pipewire_sinks,omitempty"`
 	PipeWireDevices          []audioPipeWireDevice          `json:"pipewire_devices,omitempty"`
@@ -780,6 +782,7 @@ func (a *API) registerAudioRoutes(mux *http.ServeMux) {
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
 		status := audioStatusWithDietPi(a, ctx, settings.Audio.Device, settings.MuPiHAT.Enabled, settings.MuPiHAT.AudioEnabled)
+		status.HeadphoneDetector = a.headphoneDetectorStatus()
 		status.HeadphoneCandidates = secondaryAudioCandidates(settings, status.PipeWireSinks)
 		jsonResponse(w, http.StatusOK, status)
 	})

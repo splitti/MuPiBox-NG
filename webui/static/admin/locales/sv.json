@@ -3802,5 +3802,12 @@
  "touch_sleep_clear": "Ta bort PIN-skydd",
  "touch_sleep_save": "Spara skärmtimer",
  "touch_sleep_pin_on": "PIN aktiv",
- "touch_sleep_pin_off": "Ingen PIN inställd"
+ "touch_sleep_pin_off": "Ingen PIN inställd",
+  "headphone_detector_title": "Detektering av hörlurskontakt",
+  "headphone_detector_enable": "Aktivera automatisk detektering",
+  "headphone_detector_hint": "Manuellt val gäller till nästa stabila anslutning eller urkoppling. Kan aktiveras oberoende av hårdvaruknappar.",
+  "headphone_detector_inserted": "Ansluten",
+  "headphone_detector_removed": "Urkopplad",
+  "headphone_detector_unknown": "Okänd",
+  "headphone_detector_pin_invalid": "Välj en ledig BCM-GPIO mellan 2 och 27."
 }

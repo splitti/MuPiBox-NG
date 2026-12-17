@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -190,6 +191,14 @@ func (a *API) registerHeadphoneRoutes(mux *http.ServeMux) {
 		if err := a.Store.SaveBoxSettings(settings); err != nil {
 			problem(w, http.StatusInternalServerError, err)
 			return
+		}
+		// Reconcile the current physical contact when a secondary output is
+		// newly enabled or replaced, without resetting manual overrides on
+		// volume-only edits.
+		if input.Enabled && (!previousSettings.Output.HeadphonesEnabled || previousSettings.Output.HeadphonesSink != settings.Output.HeadphonesSink) {
+			if err := a.StartHeadphoneDetector(settings); err != nil {
+				log.Printf("headphone detector reconfiguration: %v", err)
+			}
 		}
 		if a.Player != nil {
 			if err := a.Player.SetMaxVolume(store.EffectiveOutputMaxVolume(settings)); err != nil {
