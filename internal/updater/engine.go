@@ -273,6 +273,11 @@ func (e *Engine) Install(ctx context.Context, channel Channel, release *Release)
 		return e.fail(release, channel, StageDownloading, err)
 	}
 	archivePath := staging + ".tar.gz"
+	// Registered before the download: an interrupted transfer must not
+	// leave a partial archive of up to maxArtifactBytes on the card, where
+	// nothing else would ever remove it (the next attempt truncates it only
+	// for the same version).
+	defer os.Remove(archivePath)
 	lastProgress := -1
 	if err := DownloadWithProgress(ctx, release.ArtifactURL, archivePath, func(copied, total int64) {
 		if total <= 0 {
@@ -290,7 +295,6 @@ func (e *Engine) Install(ctx context.Context, channel Channel, release *Release)
 	}); err != nil {
 		return e.fail(release, channel, StageDownloading, err)
 	}
-	defer os.Remove(archivePath)
 
 	e.writeStatus(StateRunning, StageVerifying, release.Version, channel, "verifying checksum", "")
 	if err := VerifySHA256(archivePath, release.SHA256); err != nil {
