@@ -14,7 +14,10 @@ function method(name) {
     assert.ok(end > start, name + " has no end");
     return qml.slice(start, end + "\n    }".length).trim();
 }
-const names = ["listeningState", "listeningMenuSelection", "listeningCount", "filteredListeningItems", "refreshListeningStatuses", "markListening"];
+const names = ["listeningStatusItems", "listeningState", "listeningMenuSelection", "listeningCount", "filteredListeningItems", "refreshListeningStatuses", "markListening"];
+// trUi() resolves display text through UiStrings.js, as in App.qml.
+const uiStrings = vm.createContext({});
+vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "UiStrings.js"), "utf8").replace(/^\s*\.pragma library\s*$/m, ""), uiStrings);
 
 function fixture(count = 173) {
     const calls = [];
@@ -31,7 +34,8 @@ function fixture(count = 173) {
         favoriteSnapshot: item => item,
         canTrackListening: () => true,
         requestJson: (method, url, payload, done, failed) => calls.push({method, url, payload, done, failed}),
-        showMessage: msg => { root.lastMessage=msg; }
+        showMessage: msg => { root.lastMessage=msg; },
+        trUi: key => uiStrings.text(root.boxLanguage, key)
     };
     const Qt = {callLater: callback => callback()};
     for (const name of names) {
@@ -60,7 +64,9 @@ test("173 albums are not assumed unheard before resolve; batches publish progres
     const {root, items, calls, answerResolve, drain} = fixture();
     assert.equal(root.listeningState(items[0]), "unknown");
     assert.equal(root.listeningCount(items, "unheard"), 0);
-    assert.equal(root.listeningMenuSelection(items[0]), "unknown");
+    // Without a manual override the menu checks "automatic" (""); there is
+    // no "unknown" option to select.
+    assert.equal(root.listeningMenuSelection(items[0]), "");
     root.refreshListeningStatuses(true);
     assert.equal(calls[0].payload.items.length, 40);
     answerResolve(calls.shift(), {[items[0].id]: {state:"completed", percent:100}});
@@ -144,7 +150,9 @@ test("when all 173 statuses fail to load, a dedicated filter retains the covers"
     root.listeningFilter = "all";
     assert.equal(root.filteredListeningItems(items).length, 173);
     assert.match(qml, /unknown:"Nicht geladen"/);
-    assert.match(qml, /"all", "unheard", "started", "completed", "unknown"/);
+    // The filter chips are "all", "unheard", "started", "completed" (since
+    // the NG 1.1.1 import); unloaded covers stay reachable through "all".
+    assert.match(qml, /model: \["all", "unheard", "started", "completed"\]/);
 });
 
 test("invalid status response is visible as an error rather than silently empty filters", () => {
