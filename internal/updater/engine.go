@@ -458,21 +458,100 @@ func (e *Engine) fail(release *Release, channel Channel, stage Stage, cause erro
 	return fmt.Errorf("update failed at %s: %w", stage, cause)
 }
 
+// liveRollbackTimeout bounds the in-process rollback. It runs on a fresh
+// context: a hanging health check can exhaust the install context, and
+// systemctl would then refuse to bring the previous release back up.
+const liveRollbackTimeout = 3 * time.Minute
+
+// recoveryRebootTimeout bounds the reboot request that hands an incomplete
+// live rollback over to boot confirmation.
+const recoveryRebootTimeout = 30 * time.Second
+
 // rollback restores the previous release + persistent state after a
 // restart or health-check failure post-activation -- the point past
 // which the old release/state genuinely need to come back, not just an
 // aborted attempt that never touched the active symlink.
+//
+// Success is reported only after every step was verified. Otherwise
+// pending.json is kept in rollback_in_progress and a reboot is requested:
+// mupibox-boot-confirm then repeats the idempotent rollback from the top.
 func (e *Engine) rollback(ctx context.Context, release *Release, channel Channel, previousVersion, backupDir string, cause error) error {
 	e.writeStatus(StateRunning, StageRollingBack, release.Version, channel, "rolling back to "+previousVersion, cause.Error())
-	if previousVersion != "" {
-		_, _ = e.Layout.Activate(previousVersion)
+	rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), liveRollbackTimeout)
+	defer cancel()
+	if err := e.rollbackLive(rollbackCtx, previousVersion, backupDir); err != nil {
+		return e.handOverRollback(ctx, release, channel, previousVersion, cause, err)
 	}
-	_ = Restore(e.Paths, backupDir)
-	e.restartBestEffort(ctx)
-	// This rollback ran synchronously within the same Install() call that
-	// created pending.json -- the update never left this process alive,
-	// so there is nothing left for a later boot to confirm or resume.
-	_ = e.Layout.DeletePendingMarker()
+	// The verified rollback ran synchronously within the same Install()
+	// call that created pending.json -- there is nothing left for a later
+	// boot to confirm or resume. A marker that cannot be removed is still
+	// harmless: with current == PreviousVersion boot confirmation only
+	// cleans it up.
+	if err := e.Layout.DeletePendingMarker(); err != nil {
+		fmt.Fprintf(os.Stderr, "WARNING: removing pending marker after rollback failed: %v\n", err)
+	}
 	e.writeStatus(StateFailed, StageFailed, release.Version, channel, "rolled back to "+previousVersion, cause.Error())
 	return fmt.Errorf("update failed after activation, rolled back to %s: %w", previousVersion, cause)
+}
+
+// rollbackLive stops the candidate before the release and the database are
+// swapped back -- systemctl start leaves a running unit alone, so without
+// the stop the candidate keeps running on the restored database -- and
+// then starts the previous release.
+func (e *Engine) rollbackLive(ctx context.Context, previousVersion, backupDir string) error {
+	if e.Services != nil {
+		if err := e.Services.Stop(ctx); err != nil {
+			return fmt.Errorf("stop candidate services: %w", err)
+		}
+	}
+	if previousVersion != "" {
+		if _, err := e.Layout.Activate(previousVersion); err != nil {
+			return fmt.Errorf("activate %s: %w", previousVersion, err)
+		}
+		current, err := e.Layout.CurrentVersion()
+		if err != nil {
+			return fmt.Errorf("verify active release: %w", err)
+		}
+		if current != previousVersion {
+			return fmt.Errorf("active release is %q, expected %q", current, previousVersion)
+		}
+	}
+	if err := Restore(e.Paths, backupDir); err != nil {
+		return fmt.Errorf("restore persistent state: %w", err)
+	}
+	if e.Services != nil {
+		if err := e.Services.Start(ctx); err != nil {
+			return fmt.Errorf("start previous release: %w", err)
+		}
+	}
+	return nil
+}
+
+// handOverRollback keeps the recovery state for the next attempt: the
+// pending marker moves to rollback_in_progress (fresh attempt budget) and a
+// reboot lets mupibox-boot-confirm finish the rollback before the box is
+// used again.
+func (e *Engine) handOverRollback(ctx context.Context, release *Release, channel Channel, previousVersion string, cause, rollbackErr error) error {
+	marker, err := e.Layout.ReadPendingMarker()
+	switch {
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "WARNING: reading pending marker for rollback hand-over failed: %v\n", err)
+	case marker == nil:
+		fmt.Fprintf(os.Stderr, "WARNING: pending marker missing; boot confirmation cannot resume the rollback\n")
+	case marker.Phase != PhaseRollbackInProgress:
+		if _, err := e.Layout.TransitionPhase(*marker, PhaseRollbackInProgress); err != nil {
+			fmt.Fprintf(os.Stderr, "WARNING: marking rollback for boot confirmation failed: %v\n", err)
+		}
+	}
+	e.writeStatus(StateFailed, StageFailed, release.Version, channel,
+		"rollback to "+previousVersion+" incomplete, finishing after reboot",
+		fmt.Sprintf("%v; live rollback: %v", cause, rollbackErr))
+	if e.System != nil {
+		rebootCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recoveryRebootTimeout)
+		defer cancel()
+		if err := e.System.Reboot(rebootCtx); err != nil {
+			fmt.Fprintf(os.Stderr, "WARNING: triggering recovery reboot failed: %v\n", err)
+		}
+	}
+	return fmt.Errorf("update failed after activation; live rollback to %s incomplete (%v), boot confirmation resumes it: %w", previousVersion, rollbackErr, cause)
 }

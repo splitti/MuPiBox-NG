@@ -174,3 +174,52 @@ func TestSystemctlServicesRefusesToStopBackendIfListenerRemainsActive(t *testing
 		t.Fatalf("must not stop backend after listener failure: calls=%v want=%v", calls, want)
 	}
 }
+
+// A candidate whose critical start fails returns before the listeners are
+// restored. The rollback's second Stop no longer sees the socket as active,
+// yet the rollback's Start must still bring it back.
+func TestSystemctlServicesRestoresListenerAfterFailedStartAndSecondStop(t *testing.T) {
+	active := map[string]bool{"mupibox-web-port80.socket": true}
+	failBackendStart := true
+	s := &SystemctlServices{
+		Units:       []string{"mupibox-ng.service"},
+		SocketUnits: []string{"mupibox-web-port80.socket"},
+		run: func(_ context.Context, args ...string) error {
+			switch args[0] {
+			case "is-active":
+				if active[args[2]] {
+					return nil
+				}
+				return errors.New("inactive")
+			case "stop":
+				for _, unit := range args[1:] {
+					active[unit] = false
+				}
+			case "start":
+				if args[1] == "mupibox-ng.service" && failBackendStart {
+					return errors.New("candidate failed to start")
+				}
+				for _, unit := range args[1:] {
+					active[unit] = true
+				}
+			}
+			return nil
+		},
+	}
+	if err := s.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(context.Background()); err == nil {
+		t.Fatal("expected the candidate start to fail")
+	}
+	failBackendStart = false
+	if err := s.Stop(context.Background()); err != nil { // rollback stop
+		t.Fatal(err)
+	}
+	if err := s.Start(context.Background()); err != nil { // previous release
+		t.Fatal(err)
+	}
+	if !active["mupibox-web-port80.socket"] {
+		t.Fatal("port-80 listener stayed disabled after the rollback")
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 )
 
 // SystemctlServices is the real ServiceController, shelling out to a
@@ -32,7 +33,10 @@ type SystemctlServices struct {
 	// running during backup. Only active units are stopped.
 	DependentUnits []string
 	// Remember only sockets that were active: deliberately disabled ports
-	// must remain disabled after the update or a rollback.
+	// must remain disabled after the update or a rollback. An entry stays
+	// until a Start restored it: a candidate whose start failed returns
+	// before the listeners come back, and the rollback's own Stop then no
+	// longer sees them as active.
 	socketsToRestore []string
 
 	// run is test-only injection. Production uses runSystemctl.
@@ -47,7 +51,6 @@ func (s SystemctlServices) command(ctx context.Context, args ...string) error {
 }
 
 func (s *SystemctlServices) Stop(ctx context.Context) error {
-	s.socketsToRestore = nil
 	// Stop listeners first; stopping only the proxy service is insufficient,
 	// because a live socket can immediately reactivate it on the next HTTP
 	// request. Absent/inactive units on older releases are harmless.
@@ -55,7 +58,9 @@ func (s *SystemctlServices) Stop(ctx context.Context) error {
 		if s.command(ctx, "is-active", "--quiet", unit) != nil {
 			continue
 		}
-		s.socketsToRestore = append(s.socketsToRestore, unit)
+		if !slices.Contains(s.socketsToRestore, unit) {
+			s.socketsToRestore = append(s.socketsToRestore, unit)
+		}
 		if err := s.command(ctx, "stop", unit); err != nil {
 			return fmt.Errorf("stop update listener %s: %w", unit, err)
 		}
@@ -95,11 +100,14 @@ func (s *SystemctlServices) Start(ctx context.Context) error {
 	// Restore the original listener state only after the backend is up.
 	// A port-80 conflict must not turn a healthy :8090 installation into
 	// a rollback; logging a warning keeps the underlying error visible.
+	var notRestored []string
 	for _, unit := range s.socketsToRestore {
 		if err := s.command(ctx, "start", unit); err != nil {
 			fmt.Fprintf(os.Stderr, "WARNING: update listener %s could not be restored: %v\n", unit, err)
+			notRestored = append(notRestored, unit)
 		}
 	}
+	s.socketsToRestore = notRestored
 	return nil
 }
 
