@@ -130,6 +130,9 @@ func buildGPIOInventory(settings store.BoxSettings, raw, path string) gpioInvent
 			}
 		}
 	}
+	if p := settings.Buttons.HeadphoneDetect; !p.Disabled && p.Pin != 0 {
+		claim(p.Pin, "Headphone jack detection", "input")
+	}
 	if settings.Rotary.Enabled {
 		claim(settings.Rotary.ClockPin, "Rotary CLK", "input")
 		claim(settings.Rotary.DataPin, "Rotary DT", "input")

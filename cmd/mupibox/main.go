@@ -574,6 +574,9 @@ func run() error {
 		if ctx.Err() != nil {
 			return
 		}
+		if err := api.StartHeadphoneDetector(settings); err != nil {
+			log.Printf("headphone detector unavailable: %v", err)
+		}
 		if settings.Buttons.Enabled {
 			if err := api.StartButtonManager(settings.Buttons); err != nil {
 				log.Printf("gpio buttons unavailable, continuing without them: %v", err)
