@@ -75,6 +75,50 @@ func (a *API) haSetPoweroffTimer(minutes int, now time.Time) (haPoweroffTimerSta
 	return a.haPoweroffTimerStatusAt(now)
 }
 
+// haPoweroffTimerCatchUp bounds how late a deadline that elapsed while the
+// Go backend was restarting (service restart, crash, live update) is still
+// honored. It only applies to deadlines inside the current boot: the box was
+// running at that moment, so the requested shutdown is still owed. A
+// deadline that passed before this boot was overtaken by the box being
+// switched off; it is discarded without shutdown sound or power request, so
+// switching the box on again never powers it straight back off. Five minutes
+// matches the community-timer grace window and covers a slow backend start.
+const haPoweroffTimerCatchUp = 5 * time.Minute
+
+type haPoweroffTimerDecision int
+
+const (
+	haPoweroffTimerWait haPoweroffTimerDecision = iota
+	haPoweroffTimerFire
+	haPoweroffTimerDiscard
+)
+
+// decideHAPoweroffTimer classifies an armed deadline. Without a known boot
+// time only the catch-up bound applies.
+func decideHAPoweroffTimer(end, now, boot time.Time, bootKnown bool) haPoweroffTimerDecision {
+	if end.After(now) {
+		return haPoweroffTimerWait
+	}
+	if bootKnown && end.Before(boot) {
+		return haPoweroffTimerDiscard
+	}
+	if now.Sub(end) > haPoweroffTimerCatchUp {
+		return haPoweroffTimerDiscard
+	}
+	return haPoweroffTimerFire
+}
+
+// haPoweroffTimerBootTime derives the wall-clock boot time from the kernel
+// uptime. Without an RTC the clock may still show the saved pre-shutdown time
+// until NTP corrects it; the deadline is then judged again after the jump.
+func haPoweroffTimerBootTime(now time.Time) (time.Time, bool) {
+	seconds := uptimeSeconds()
+	if seconds < 0 {
+		return time.Time{}, false
+	}
+	return now.Add(-time.Duration(seconds) * time.Second), true
+}
+
 // The timer survives a restart of the Go backend. Re-read after shutdown
 // sound: an authorized client may have canceled or replaced it meanwhile.
 func (a *API) StartHAPoweroffTimerMonitor(ctx context.Context) {
@@ -89,24 +133,42 @@ func (a *API) StartHAPoweroffTimerMonitor(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case now := <-ticker.C:
-				a.haPoweroffTimerMu.Lock()
-				state, err := a.Store.LoadPoweroffTimer()
-				if err != nil {
-					a.haPoweroffTimerMu.Unlock()
-					log.Printf("HA poweroff timer: cannot read state: %v", err)
-					continue
-				}
-				end, err := time.Parse(time.RFC3339, state.EndsAt)
-				if state.EndsAt == "" || err != nil || end.After(now) || a.haPoweroffTimerFiring {
-					a.haPoweroffTimerMu.Unlock()
-					continue
-				}
-				a.haPoweroffTimerFiring = true
-				a.haPoweroffTimerMu.Unlock()
-				go a.fireHAPoweroffTimer(state.EndsAt, state.Revision)
+				a.checkHAPoweroffTimer(now, haPoweroffTimerBootTime)
 			}
 		}
 	}()
+}
+
+// checkHAPoweroffTimer runs one monitor step. bootTime is only consulted for
+// a deadline that is already due.
+func (a *API) checkHAPoweroffTimer(now time.Time, bootTime func(time.Time) (time.Time, bool)) haPoweroffTimerDecision {
+	a.haPoweroffTimerMu.Lock()
+	state, err := a.Store.LoadPoweroffTimer()
+	if err != nil {
+		a.haPoweroffTimerMu.Unlock()
+		log.Printf("HA poweroff timer: cannot read state: %v", err)
+		return haPoweroffTimerWait
+	}
+	end, err := time.Parse(time.RFC3339, state.EndsAt)
+	if state.EndsAt == "" || err != nil || end.After(now) || a.haPoweroffTimerFiring {
+		a.haPoweroffTimerMu.Unlock()
+		return haPoweroffTimerWait
+	}
+	boot, bootKnown := bootTime(now)
+	if decideHAPoweroffTimer(end, now, boot, bootKnown) == haPoweroffTimerDiscard {
+		err := a.Store.SavePoweroffTimer(store.PoweroffTimerState{})
+		a.haPoweroffTimerMu.Unlock()
+		if err != nil {
+			log.Printf("HA poweroff timer: cannot clear stale timer: %v", err)
+		} else {
+			log.Printf("HA poweroff timer: discarded a deadline that ended %s ago, before this boot or beyond the %s catch-up window; not powering off", now.Sub(end).Round(time.Second), haPoweroffTimerCatchUp)
+		}
+		return haPoweroffTimerDiscard
+	}
+	a.haPoweroffTimerFiring = true
+	a.haPoweroffTimerMu.Unlock()
+	go a.fireHAPoweroffTimer(state.EndsAt, state.Revision)
+	return haPoweroffTimerFire
 }
 
 func (a *API) fireHAPoweroffTimer(expectedEnd, expectedRevision string) {
