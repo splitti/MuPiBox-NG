@@ -42,7 +42,7 @@ Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine St
 
 | PR | Thema | Status | Wartet auf | Nächster Schritt | Zuordnung |
 | --- | --- | --- | --- | --- | --- |
-| [#74](https://github.com/splitti/MuPiBox-NG/pull/74) | Stable 1.1.2: promote complete cumulative Test 8 | PR – Review | Maintainer | Release Acceptance im zweiten Lauf bestanden. Geräteabnahme und Touch-Absturz (Plugins #148) bleiben offen. | Eigenständiger PR / Zuordnung prüfen |
+| [#75](https://github.com/splitti/MuPiBox-NG/pull/75) | Prepare Test 1.1.2-test.9 with the Community WebView long-press fix | PR – Review | Maintainer | Langdruck-Fix für Test 9 vorbereitet. PR-Prüfungen bestanden; manueller Merge, Release-CI und Geräteabnahme stehen aus. | Eigenständiger PR / Zuordnung prüfen |
 | [#71](https://github.com/splitti/MuPiBox-NG/pull/71) | feat(audio): automatic GPIO headphone jack detection with manual override (#69) | PR – Review | Maintainer | GPIO-Kopfhörerumschaltung ist über PR #72 in 1.1.2-test.8 verfügbar. Prüfung am Gerät steht aus. | Mit Issue verknüpft |
 | [#67](https://github.com/splitti/MuPiBox-NG/pull/67) | Prepare cumulative Test 1.1.2-test.7: HDMI, sleep timer, Community Store and HA profiles | PR – Entwurf | Maintainer | Entwurf durch PR #68 ersetzt. Der dort gemergte Commit ist als 1.1.2-test.7 im Testkanal. | Eigenständiger PR / Zuordnung prüfen |
 | [#66](https://github.com/splitti/MuPiBox-NG/pull/66) | Fix #65: implement secure Home Assistant user profile selection | PR – Review | Maintainer | Änderung für Issue #65 ist über PR #68 in 1.1.2-test.7 verfügbar. | Eigenständiger PR / Zuordnung prüfen |
