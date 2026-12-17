@@ -109,7 +109,16 @@ func (a *API) extractEmbeddedCover(s *embeddedCoverState, call *embeddedCoverCal
 	s.mu.Lock()
 	delete(s.calls, version)
 	if err != nil {
-		s.failed[version] = time.Now()
+		now := time.Now()
+		// An entry only suppresses retries within embeddedCoverRetryAfter;
+		// drop the outdated ones so the map does not grow with every
+		// broken file the library ever offered.
+		for key, failedAt := range s.failed {
+			if now.Sub(failedAt) >= embeddedCoverRetryAfter {
+				delete(s.failed, key)
+			}
+		}
+		s.failed[version] = now
 	}
 	s.mu.Unlock()
 	close(call.done)
