@@ -2,6 +2,7 @@ package updater
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -855,5 +856,95 @@ func TestBootConfirmHealthyHonorsTimeoutWithHangingCheck(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("healthy() ignored HealthTimeout while a check hung")
+	}
+}
+
+// When the health loop has used up most of the run, the rollback must not
+// start in this run (systemd would cut it off after the services were
+// stopped). The box reboots instead and the next boot rolls back with a
+// full budget.
+func TestBootConfirmDefersRollbackWhenRunBudgetIsShort(t *testing.T) {
+	f := newBootconfirmFixture(t)
+	f.makeRelease("0.1.0", map[string]string{"mupibox-ng.service": "unit-A"}, true)
+	f.activate("0.1.0")
+	f.makeRelease("0.2.0", map[string]string{"mupibox-ng.service": "unit-B"}, true)
+	f.activate("0.2.0")
+	if err := f.layout.CreatePendingMarker("0.2.0", "0.1.0", f.makeBackup("restored-db")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.paths.Database, []byte("candidate-db"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	marker, _ := f.layout.ReadPendingMarker()
+	if _, err := f.layout.IncrementBootAttempts(*marker); err != nil { // first failed boot already happened
+		t.Fatal(err)
+	}
+
+	services := &fakeServices{}
+	system := &fakeSystemManager{}
+	bc := f.bootConfirm(services, fakeHealth{fail: true}, system)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second) // less than the 45 s rollback minimum
+	defer cancel()
+	if err := bc.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	marker, _ = f.layout.ReadPendingMarker()
+	if marker == nil || marker.Phase != PhaseRollbackInProgress || marker.BootAttempts != 0 {
+		t.Fatalf("expected a durable rollback_in_progress marker with a fresh budget, got %+v", marker)
+	}
+	if services.stopCalls != 0 {
+		t.Fatal("services must not be stopped in a run without enough time for the rollback")
+	}
+	if current, _ := f.layout.CurrentVersion(); current != "0.2.0" {
+		t.Fatalf("nothing may be switched yet, current=%q", current)
+	}
+	if system.rebootCalls != 1 {
+		t.Fatalf("expected one reboot to start the rollback on the next boot, got %d", system.rebootCalls)
+	}
+	raw, _ := os.ReadFile(filepath.Join(f.layout.StateDir(), "last-boot-confirm.json"))
+	var result BootConfirmResult
+	if err := json.Unmarshal(raw, &result); err != nil || result.Result != "rollback_scheduled" {
+		t.Fatalf("last-boot-confirm.json=%s err=%v", raw, err)
+	}
+
+	// Next boot: a fresh 90 s run.
+	next, cancelNext := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancelNext()
+	if err := bc.Run(next); err != nil {
+		t.Fatal(err)
+	}
+	if current, _ := f.layout.CurrentVersion(); current != "0.1.0" {
+		t.Fatalf("expected rollback to 0.1.0 on the next boot, got %q", current)
+	}
+	if db, _ := os.ReadFile(f.paths.Database); string(db) != "restored-db" {
+		t.Fatalf("database not restored: %q", db)
+	}
+	if marker, err := f.layout.ReadPendingMarker(); err != nil || marker != nil {
+		t.Fatalf("expected the rollback to close the cycle, got %+v err %v", marker, err)
+	}
+}
+
+// With enough time left the rollback still runs in the same boot.
+func TestBootConfirmRollsBackInSameRunWithEnoughBudget(t *testing.T) {
+	f := newBootconfirmFixture(t)
+	f.makeRelease("0.1.0", nil, true)
+	f.activate("0.1.0")
+	f.makeRelease("0.2.0", nil, true)
+	f.activate("0.2.0")
+	if err := f.layout.CreatePendingMarker("0.2.0", "0.1.0", f.makeBackup("db")); err != nil {
+		t.Fatal(err)
+	}
+	marker, _ := f.layout.ReadPendingMarker()
+	if _, err := f.layout.IncrementBootAttempts(*marker); err != nil {
+		t.Fatal(err)
+	}
+	bc := f.bootConfirm(&fakeServices{}, fakeHealth{fail: true}, &fakeSystemManager{})
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	if err := bc.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if current, _ := f.layout.CurrentVersion(); current != "0.1.0" {
+		t.Fatalf("expected the rollback in the same run, current=%q", current)
 	}
 }

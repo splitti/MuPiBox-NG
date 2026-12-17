@@ -555,6 +555,10 @@ type BootConfirm struct {
 	// RebootRetryDelay is the pause between bounded reboot-command
 	// retries (see rebootOrFallback).
 	RebootRetryDelay time.Duration
+	// RollbackMinBudget is the run time a rollback must still have left to
+	// start right after the health evaluation; otherwise the box reboots
+	// first and the next boot runs the rollback with a full budget.
+	RollbackMinBudget time.Duration
 }
 
 func (b *BootConfirm) defaults() {
@@ -570,7 +574,14 @@ func (b *BootConfirm) defaults() {
 	if b.RebootRetryDelay <= 0 {
 		b.RebootRetryDelay = 3 * time.Second
 	}
+	if b.RollbackMinBudget <= 0 {
+		b.RollbackMinBudget = 45 * time.Second
+	}
 }
+
+// rollbackRebootTimeout bounds the reboot request that defers a rollback to
+// the next boot, independent of the run context the health loop used up.
+const rollbackRebootTimeout = 15 * time.Second
 
 // Run is cmd/mupibox-boot-confirm's single entry point. Returns nil when
 // there was nothing to do (no pending marker -- the systemd unit's
@@ -673,6 +684,28 @@ func (b *BootConfirm) runAwaiting(ctx context.Context, marker PendingMarker, cur
 	marker, err = b.Layout.TransitionPhase(marker, PhaseRollbackInProgress)
 	if err != nil {
 		return err
+	}
+	// The health loop can use most of this run (the unit's TimeoutStartSec
+	// equals runTimeout). A rollback that systemd cuts off after stopping
+	// the services leaves the box without backend and with nothing left to
+	// reboot it. Start the rollback here only with enough time left;
+	// otherwise reboot now: rollback_in_progress is durable and the next
+	// boot runs it from the top with its full budget.
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < b.RollbackMinBudget {
+		if err := b.Layout.WriteLastBootConfirm(BootConfirmResult{
+			Result: "rollback_scheduled", CandidateVersion: marker.CandidateVersion, ToVersion: marker.PreviousVersion,
+			Reason: fmt.Sprintf("candidate unhealthy after %d boots; rolling back on the next boot (%s left in this run)", maxAwaitingBootAttempts, time.Until(deadline).Round(time.Second)),
+		}); err != nil {
+			return err
+		}
+		if b.System != nil {
+			rebootCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackRebootTimeout)
+			defer cancel()
+			if err := b.System.Reboot(rebootCtx); err != nil {
+				log.Printf("WARNING: triggering rollback reboot failed: %v", err)
+			}
+		}
+		return nil
 	}
 	return b.runRollback(ctx, marker, current)
 }
