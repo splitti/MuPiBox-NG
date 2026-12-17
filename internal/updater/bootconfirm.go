@@ -723,7 +723,12 @@ func (b *BootConfirm) healthy(ctx context.Context) bool {
 		}
 	}()
 	for time.Now().Before(deadline) {
-		if lastErr = b.Health.Healthy(ctx); lastErr == nil {
+		// Bound the attempt by the remaining budget: a checker that hangs
+		// must not consume the time the rollback in this run still needs.
+		attemptCtx, cancel := context.WithDeadline(ctx, deadline)
+		lastErr = b.Health.Healthy(attemptCtx)
+		cancel()
+		if lastErr == nil {
 			select {
 			case <-ctx.Done():
 				return false

@@ -3,8 +3,11 @@ package updater
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestSystemctlServicesStopsCriticalAndOptionalUnitsTogether(t *testing.T) {
@@ -221,5 +224,36 @@ func TestSystemctlServicesRestoresListenerAfterFailedStartAndSecondStop(t *testi
 	}
 	if !active["mupibox-web-port80.socket"] {
 		t.Fatal("port-80 listener stayed disabled after the rollback")
+	}
+}
+
+// A backend that accepts the connection but never answers must not block
+// the caller beyond the per-request bound, even on an unbounded context.
+func TestHTTPHealthCheckerEndsHungRequest(t *testing.T) {
+	release := make(chan struct{})
+	hung := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer hung.Close()
+	defer close(release) // runs first: lets Close return even if a request is stuck
+	done := make(chan error, 1)
+	go func() { done <- (HTTPHealthChecker{URL: hung.URL}).Healthy(context.Background()) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a hung request must not count as healthy")
+		}
+	case <-time.After(8 * time.Second): // default per-request bound is 5 s
+		t.Fatal("health request without per-request timeout hung")
+	}
+	start := time.Now()
+	if err := (HTTPHealthChecker{URL: hung.URL, Timeout: 100 * time.Millisecond}).Healthy(context.Background()); err == nil {
+		t.Fatal("a hung request must not count as healthy")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("explicit timeout ignored: %s", elapsed)
 	}
 }

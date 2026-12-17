@@ -827,3 +827,33 @@ func TestDurableWriteFileConcurrentWriters(t *testing.T) {
 		t.Fatalf("stale temporary files: %v, %v", stale, err)
 	}
 }
+
+// hangingHealth models a request that never returns on its own.
+type hangingHealth struct{}
+
+func (hangingHealth) Healthy(ctx context.Context) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// HealthTimeout used to be checked only between attempts: one hanging
+// request consumed the whole 90 s run, leaving no time for the rollback.
+func TestBootConfirmHealthyHonorsTimeoutWithHangingCheck(t *testing.T) {
+	f := newBootconfirmFixture(t)
+	bc := f.bootConfirm(&fakeServices{}, hangingHealth{}, &fakeSystemManager{})
+	bc.HealthTimeout = 300 * time.Millisecond
+	done := make(chan bool, 1)
+	start := time.Now()
+	go func() { done <- bc.healthy(context.Background()) }()
+	select {
+	case healthy := <-done:
+		if healthy {
+			t.Fatal("a hanging check must not count as healthy")
+		}
+		if elapsed := time.Since(start); elapsed > 2*time.Second {
+			t.Fatalf("healthy() overran its %s budget: %s", bc.HealthTimeout, elapsed)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("healthy() ignored HealthTimeout while a check hung")
+	}
+}

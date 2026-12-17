@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"time"
 )
 
 // SystemctlServices is the real ServiceController, shelling out to a
@@ -120,15 +121,29 @@ func runSystemctl(ctx context.Context, args ...string) error {
 	return nil
 }
 
+// DefaultHealthRequestTimeout bounds one health request. /api/health does
+// no I/O, so a backend that has not answered by then is hanging, and the
+// caller's retry loop gets the next attempt instead of losing its whole
+// budget (or the install context) to one stuck connection.
+const DefaultHealthRequestTimeout = 5 * time.Second
+
 // HTTPHealthChecker polls the given health endpoint once. Production
 // callers should give it a short-lived context with a retry loop around
 // it (a fresh restart needs a moment); kept deliberately simple here --
 // the retry/backoff policy belongs to the caller, not this package.
 type HTTPHealthChecker struct {
 	URL string
+	// Timeout bounds one request; zero means DefaultHealthRequestTimeout.
+	Timeout time.Duration
 }
 
 func (h HTTPHealthChecker) Healthy(ctx context.Context) error {
+	timeout := h.Timeout
+	if timeout <= 0 {
+		timeout = DefaultHealthRequestTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.URL, nil)
 	if err != nil {
 		return err
