@@ -1,7 +1,9 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -358,14 +360,26 @@ func (a *API) loadParentalRuntimeLocked() store.ParentalRuntimeState {
 		return a.parentalRuntime
 	}
 	value := store.NormalizeParentalRuntime(store.ParentalRuntimeState{})
+	a.parentalRuntimeSaved = nil
 	if a.Store != nil {
 		if loaded, err := a.Store.LoadParentalRuntime(); err == nil {
 			value = loaded
+			a.parentalRuntimeSaved = parentalRuntimeJSON(value)
 		}
 	}
 	a.parentalRuntime = value
 	a.parentalRuntimeLoaded = true
 	return value
+}
+
+// parentalRuntimeJSON is the comparison key for the flush (encoding/json
+// sorts map keys, so equal states give equal bytes). Nil on error.
+func parentalRuntimeJSON(value store.ParentalRuntimeState) []byte {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil
+	}
+	return raw
 }
 
 func (a *API) parentalRuntimeSnapshot() store.ParentalRuntimeState {
@@ -403,7 +417,9 @@ func (a *API) mutateParentalRuntime(persist bool, fn func(*store.ParentalRuntime
 	value = store.NormalizeParentalRuntime(value)
 	a.parentalRuntime = value
 	if persist && a.Store != nil {
-		_ = a.Store.SaveParentalRuntime(value)
+		if err := a.Store.SaveParentalRuntime(value); err == nil {
+			a.parentalRuntimeSaved = parentalRuntimeJSON(value)
+		}
 	}
 	return parentalRuntimeClone(value)
 }
@@ -417,7 +433,17 @@ func (a *API) flushParentalRuntime() {
 	if !a.parentalRuntimeLoaded {
 		return
 	}
-	_ = a.Store.SaveParentalRuntime(a.parentalRuntime)
+	// Called every 30 s around the clock: write only what changed. A
+	// failed write keeps the old comparison key, so the next flush retries.
+	current := parentalRuntimeJSON(a.parentalRuntime)
+	if current != nil && bytes.Equal(current, a.parentalRuntimeSaved) {
+		return
+	}
+	if err := a.Store.SaveParentalRuntime(a.parentalRuntime); err != nil {
+		log.Printf("parental control: cannot persist runtime state: %v", err)
+		return
+	}
+	a.parentalRuntimeSaved = current
 }
 
 func (a *API) parentalSettings() store.ParentalControlSettings {

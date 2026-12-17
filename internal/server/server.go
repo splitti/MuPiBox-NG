@@ -576,6 +576,7 @@ type API struct {
 	parentalRuntimeMu       sync.Mutex
 	parentalRuntimeLoaded   bool
 	parentalRuntime         store.ParentalRuntimeState
+	parentalRuntimeSaved    []byte // JSON last loaded or written; nil forces the next flush
 	ttsPreRenderMu          sync.Mutex
 	ttsPreRenderCtx         context.Context
 	ttsPreRenderCancel      context.CancelFunc
