@@ -1486,7 +1486,7 @@ function fillSettings(v){
  fillParentalSettings(v.parental_control||{});
  void loadFanStatus();void loadHomeAssistantDiscoveryStatus();void loadParentalStatus();
 }
-const BUTTON_ACTIONS=[['play_pause','buttons_play_pause','Play/Pause'],['previous','buttons_previous','Zurück'],['next','buttons_next','Weiter'],['volume_up','buttons_volume_up','Lauter'],['volume_down','buttons_volume_down','Leiser'],['output_switch','headphones_button','Audioausgang wechseln']];
+const BUTTON_ACTIONS=[['play_pause','buttons_play_pause','Play/Pause'],['previous','buttons_previous','Zurück'],['next','buttons_next','Weiter'],['volume_up','buttons_volume_up','Lauter'],['volume_down','buttons_volume_down','Leiser'],['output_switch','headphones_button','Audioausgang wechseln'],['headphone_detect','headphone_detector_title','Kopfhörer-Steckererkennung']];
 // Content display is intentionally one global mode for the first public releases.
 // Per-media overrides remain backward-compatible in the store but are not exposed
 // until every corresponding QML view consumes them consistently.
@@ -1525,16 +1525,18 @@ function updatePowerSetupUI(){
 function renderButtonsGrid(buttons){
  const grid=$('buttons-grid');grid.replaceChildren();
  BUTTON_ACTIONS.forEach(([action,i18nKey,fallback])=>{
-  const pin=buttons[action]||{};
+  const pin=buttons[action]||{};const detector=action==='headphone_detect';
   const wrap=document.createElement('div');wrap.className='button-pin-row';wrap.dataset.action=action;
   const title=document.createElement('strong');title.textContent=t(i18nKey,fallback);wrap.append(title);
-  const enabledLabel=document.createElement('label');enabledLabel.className='toggle';const enabledInput=document.createElement('input');enabledInput.type='checkbox';enabledInput.className='button-enabled';enabledInput.checked=!pin.disabled&&Number(pin.pin||0)>0;enabledLabel.append(enabledInput);const enabledText=document.createElement('span');enabledText.textContent=t('buttons_single_enable','Diese Taste aktivieren');enabledLabel.append(enabledText);wrap.append(enabledLabel);
-  const pinLabel=document.createElement('label');pinLabel.innerHTML='<span data-i18n="buttons_pin">GPIO-Pin</span>';const pinInput=document.createElement('input');pinInput.type='number';pinInput.min='0';pinInput.max='53';pinInput.className='button-pin';pinInput.value=pin.pin||0;pinLabel.append(pinInput);wrap.append(pinLabel);
-  const pullLabel=document.createElement('label');pullLabel.innerHTML='<span data-i18n="buttons_pull_mode">Pull</span>';const pullSelect=document.createElement('select');pullSelect.className='button-pull';['up','down','none'].forEach(mode=>pullSelect.append(new Option(mode,mode)));pullSelect.value=pin.pull_mode||'up';pullLabel.append(pullSelect);wrap.append(pullLabel);
+  const enabledLabel=document.createElement('label');enabledLabel.className='toggle';const enabledInput=document.createElement('input');enabledInput.type='checkbox';enabledInput.className='button-enabled';enabledInput.checked=!pin.disabled&&Number(pin.pin||0)>0;enabledLabel.append(enabledInput);const enabledText=document.createElement('span');enabledText.textContent=detector?t('headphone_detector_enable','Automatische Erkennung aktivieren'):t('buttons_single_enable','Diese Taste aktivieren');enabledLabel.append(enabledText);wrap.append(enabledLabel);
+  const pinLabel=document.createElement('label');const pinLabelText=document.createElement('span');pinLabelText.textContent=t('buttons_pin','GPIO-Pin');pinLabel.append(pinLabelText);const pinInput=document.createElement('input');pinInput.type='number';pinInput.min=detector?'2':'0';pinInput.max=detector?'27':'53';pinInput.className='button-pin';pinInput.value=pin.pin||(detector?'':0);pinLabel.append(pinInput);wrap.append(pinLabel);
+  const pullLabel=document.createElement('label');const pullLabelText=document.createElement('span');pullLabelText.textContent=t('buttons_pull_mode','Pull');pullLabel.append(pullLabelText);const pullSelect=document.createElement('select');pullSelect.className='button-pull';['up','down','none'].forEach(mode=>pullSelect.append(new Option(mode,mode)));pullSelect.value=pin.pull_mode||'up';pullLabel.append(pullSelect);wrap.append(pullLabel);
   const activeLowLabel=document.createElement('label');activeLowLabel.className='toggle';const activeLowInput=document.createElement('input');activeLowInput.type='checkbox';activeLowInput.className='button-active-low';activeLowInput.checked=pin.active_low!==false;activeLowLabel.append(activeLowInput);const activeLowSpan=document.createElement('span');activeLowSpan.setAttribute('data-i18n','buttons_active_low');activeLowSpan.textContent=t('buttons_active_low','Active Low');activeLowLabel.append(activeLowSpan);wrap.append(activeLowLabel);
-  const debounceLabel=document.createElement('label');debounceLabel.innerHTML='<span data-i18n="buttons_debounce">Entprellzeit (ms)</span>';const debounceInput=document.createElement('input');debounceInput.type='number';debounceInput.min='0';debounceInput.max='2000';debounceInput.className='button-debounce';debounceInput.value=pin.debounce_ms||50;debounceLabel.append(debounceInput);wrap.append(debounceLabel);
+  const debounceLabel=document.createElement('label');const debounceLabelText=document.createElement('span');debounceLabelText.textContent=t('buttons_debounce','Entprellzeit (ms)');debounceLabel.append(debounceLabelText);const debounceInput=document.createElement('input');debounceInput.type='number';debounceInput.min='0';debounceInput.max='2000';debounceInput.className='button-debounce';debounceInput.value=pin.debounce_ms||50;debounceLabel.append(debounceInput);wrap.append(debounceLabel);
+  if(detector){const hint=document.createElement('p');hint.className='hint';hint.textContent=t('headphone_detector_hint','Manuelle Auswahl bleibt bis zum nächsten stabilen Ein-/Ausstecken erhalten. Separat von den Hardwaretasten aktivierbar.');wrap.append(hint);}
   const ledTitle=document.createElement('strong');ledTitle.className='button-led-title';ledTitle.textContent=t('buttons_led_title','Tastenbeleuchtung');wrap.append(ledTitle);
-  const ledControls=appendLEDControls(wrap,pin.led||{},'button-led',()=>enabledInput.checked);
+  const ledWrap=document.createElement('div'); if(detector){ledTitle.hidden=true;ledWrap.hidden=true;}if(detector)wrap.append(ledWrap);
+  const ledControls=appendLEDControls(detector?ledWrap:wrap,detector?{}:pin.led||{},'button-led',()=>!detector&&enabledInput.checked);
   const syncButton=()=>{const active=enabledInput.checked;pinInput.disabled=!active;pullSelect.disabled=!active;activeLowInput.disabled=!active;debounceInput.disabled=!active;ledTitle.classList.toggle('disabled-label',!active);ledControls.sync()};
   enabledInput.addEventListener('change',syncButton);syncButton();
   grid.append(wrap)
@@ -3143,6 +3145,12 @@ function bindImmediateSettingsField(inputName, path, statusId) {
 async function persistSettingsScope(scope,button=null,automatic=false){
  const run=async()=>{
   const next=scopedSettingsPayload(scope);
+  if(scope==='buttons'){
+   const d=next.buttons?.headphone_detect;
+   if(d&&!d.disabled&&(!Number.isInteger(d.pin)||d.pin<2||d.pin>27)){
+    message(t('headphone_detector_pin_invalid','Select a free BCM GPIO from 2 to 27.'),true);return false
+   }
+  }
   if(scope==='gallery'){
    const seconds=next.services?.gallery?.slideshow_interval_seconds;
    if(!Number.isInteger(seconds)||seconds<5||seconds>60){
@@ -8151,6 +8159,12 @@ function renderAudioStatus(){
  );
  $('audio-knisterschutz-mode').value=settings?.audio?.knisterschutz_mode||'off';
  $('audio-knisterschutz-battery').checked=!settings?.audio?.knisterschutz_allow_battery;
+ const detector=audioStatus.headphone_detector||{};
+ const detectorPin=settings?.buttons?.headphone_detect;
+ if(detectorPin?.pin&&!detectorPin.disabled){
+  const state=detector.known?t(detector.inserted?'headphone_detector_inserted':'headphone_detector_removed',detector.inserted?'Eingesteckt':'Entfernt'):t('headphone_detector_unknown','Unbekannt');
+  $('audio-status').append(statusItem(t('headphone_detector_title','Kopfhörer-Steckererkennung'),detector.error?state+' – '+detector.error:state));
+ }
  const cards=audioStatus.cards||[];
  const pipeWireDevices=audioStatus.pipewire_devices||[];
  const sinks=(audioStatus.pipewire_sinks||[]).filter(sink=>sink.name&&sink.name!=='mupibox_audio_bus');
@@ -9094,6 +9108,8 @@ function updateHeadphoneButtonVisibility(){
  const available=headphoneSwitchAvailable();
  const gpioRow=document.querySelector('#buttons-grid [data-action="output_switch"]');
  if(gpioRow)gpioRow.hidden=!available;
+ const detectorRow=document.querySelector('#buttons-grid [data-action="headphone_detect"]');
+ if(detectorRow)detectorRow.hidden=!available && !Number(settings?.buttons?.headphone_detect?.pin||0);
  const option=document.querySelector('[name="rotary_press_action"] option[value="output_switch"]');
  if(option){option.hidden=!available;option.disabled=!available}
 }
