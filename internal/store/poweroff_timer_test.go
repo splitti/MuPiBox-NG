@@ -64,9 +64,47 @@ func TestPoweroffTimerLoadsEntriesWithoutBootID(t *testing.T) {
 		t.Fatalf("bound timer = %+v, %v; want %+v", got, err, bound)
 	}
 	// The stored JSON keeps the fields earlier versions read and only adds
-	// boot_id and boot_clock_end_ns, which they ignore.
-	want := `{"ends_at":"2026-12-17T20:00:00Z","revision":"r","boot_id":"1b4c6f0e-3d1a-4a52-9c1e-7f2d0b9e5a11","boot_clock_end_ns":12600000000000}`
+	// boot_id, boot_clock_end_ns and boot_revision, which they ignore.
+	want := `{"ends_at":"2026-12-17T20:00:00Z","revision":"r","boot_id":"1b4c6f0e-3d1a-4a52-9c1e-7f2d0b9e5a11","boot_clock_end_ns":12600000000000,"boot_revision":"r"}`
 	if err := db.db.QueryRow(`SELECT value FROM settings WHERE key=?`, poweroffTimerSettingKey).Scan(&raw); err != nil || raw != want {
 		t.Fatalf("stored %q, %v; want %q", raw, err, want)
+	}
+}
+
+// After a downgrade, an earlier version that sets or clears a timer keeps
+// the boot fields it does not know. The binding then belongs to another
+// revision and must not count the new timer down to the old deadline.
+func TestPoweroffTimerDropsBindingOfAnotherRevision(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.SavePoweroffTimer(PoweroffTimerState{EndsAt: "2026-12-18T21:00:00Z", Revision: "r2", BootID: "boot-x", BootClockEndNs: int64(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	// What an earlier version leaves behind: its own timer next to the kept
+	// fields, as its preserveUnknownJSON writes them.
+	for _, raw := range []string{
+		`{"boot_clock_end_ns":3600000000000,"boot_id":"boot-x","boot_revision":"r2","ends_at":"2026-12-18T22:00:00Z","revision":"r3"}`,
+		`{"boot_clock_end_ns":3600000000000,"boot_id":"boot-x","boot_revision":"r2"}`,
+		// Written by a build of this change before boot_revision existed.
+		`{"ends_at":"2026-12-18T22:00:00Z","revision":"r3","boot_id":"boot-x","boot_clock_end_ns":3600000000000}`,
+	} {
+		if _, err := db.db.Exec(`UPDATE settings SET value=? WHERE key=?`, raw, poweroffTimerSettingKey); err != nil {
+			t.Fatal(err)
+		}
+		got, err := db.LoadPoweroffTimer()
+		if err != nil || got.BootID != "" || got.BootClockEndNs != 0 {
+			t.Fatalf("%s: loaded %+v, %v; the binding of another revision must be dropped", raw, got, err)
+		}
+	}
+	// Clearing writes no binding at all.
+	if err := db.SavePoweroffTimer(PoweroffTimerState{}); err != nil {
+		t.Fatal(err)
+	}
+	var raw string
+	if err := db.db.QueryRow(`SELECT value FROM settings WHERE key=?`, poweroffTimerSettingKey).Scan(&raw); err != nil || raw != `{}` {
+		t.Fatalf("cleared timer stored %q, %v", raw, err)
 	}
 }

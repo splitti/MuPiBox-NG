@@ -28,6 +28,16 @@ type PoweroffTimerState struct {
 
 const poweroffTimerSettingKey = "home_assistant.poweroff_timer"
 
+// storedPoweroffTimer is the stored form. BootRevision names the timer
+// revision the boot binding was written for. Earlier versions keep the
+// fields they do not know when they save, so after a downgrade they would
+// leave the binding of an older timer next to a timer they set themselves;
+// a binding whose revision does not match is dropped on load.
+type storedPoweroffTimer struct {
+	PoweroffTimerState
+	BootRevision string `json:"boot_revision,omitempty"`
+}
+
 func (s *Store) LoadPoweroffTimer() (PoweroffTimerState, error) {
 	var raw string
 	err := s.db.QueryRow("SELECT value FROM settings WHERE key=?", poweroffTimerSettingKey).Scan(&raw)
@@ -37,17 +47,26 @@ func (s *Store) LoadPoweroffTimer() (PoweroffTimerState, error) {
 	if err != nil {
 		return PoweroffTimerState{}, err
 	}
-	var value PoweroffTimerState
-	if err := json.Unmarshal([]byte(raw), &value); err != nil {
+	var stored storedPoweroffTimer
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
 		return PoweroffTimerState{}, fmt.Errorf("decode poweroff timer: %w", err)
 	}
+	value := stored.PoweroffTimerState
 	value.EndsAt = strings.TrimSpace(value.EndsAt)
 	value.BootID = strings.TrimSpace(value.BootID)
+	if stored.BootRevision != value.Revision {
+		// Not this timer's binding: the timer counts as unbound and never runs.
+		value.BootID, value.BootClockEndNs = "", 0
+	}
 	return value, nil
 }
 
 func (s *Store) SavePoweroffTimer(value PoweroffTimerState) error {
 	value.EndsAt = strings.TrimSpace(value.EndsAt)
 	value.BootID = strings.TrimSpace(value.BootID)
-	return s.saveStructSetting(poweroffTimerSettingKey, value)
+	stored := storedPoweroffTimer{PoweroffTimerState: value}
+	if value.BootID != "" {
+		stored.BootRevision = value.Revision
+	}
+	return s.saveStructSetting(poweroffTimerSettingKey, stored)
 }
