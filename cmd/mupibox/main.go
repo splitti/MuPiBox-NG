@@ -449,6 +449,7 @@ func run() error {
 	// them.
 	artworkCache.Client = artwork.NewSafeClient(artwork.DisallowLocalAndPrivate, 8*time.Second)
 	api := &server.API{Player: p, AudioAnalysis: audioAnalyzer, Library: lib, Store: stateStore, Connectivity: connectivityManager, Version: version, MusicDir: cfg.MusicDir, ColoringPagesDir: filepath.Join(filepath.Dir(cfg.MusicDir), "coloringpages"), GalleryDir: filepath.Join(cfg.MusicDir, "Fotos"), BackupDir: filepath.Join(filepath.Dir(cfg.DatabasePath), "backups"), SplashStateDir: filepath.Dir(cfg.DatabasePath), NASIndexDir: filepath.Dir(cfg.DatabasePath), SplashAssetsDir: "/opt/mupibox-release/current/ui/qtquick/assets", Spotify: spotifyManager, SpotifyAuth: spotifyAuth, SpotifyWebAPI: spotifyWebAPI, SpotifyDeviceName: spotifyDeviceName, SpotifyEmbed: spotifyEmbed, SpotifyAllowed: stateStore.SpotifyAllowed, SpotifyConfigDir: spotifyConfigDir, ArtworkCache: artworkCache, Lyrics: lyrics.NewResolver(filepath.Join(filepath.Dir(cfg.DatabasePath), "lyrics-cache")), NewAudioBackend: newAudioBackend, TTSVoicesDir: configuredTTSVoicesDir(cfg), Telemetry: telemetry.New(filepath.Dir(cfg.DatabasePath), stateStore), RequireAdminPassword: !cfg.AllowUnprotectedAdmin}
+	api.UIReadyMarker = uiReadyMarkerPath
 	spotify.GateNetwork(stateStore.SpotifyAllowed, spotifyAuth, spotifyWebAPI, spotifyEmbed, api.SpotifyRequestContext)
 	discoveryManager, discoveryErr := discovery.NewManager(stateStore, version, cfg.Listen)
 	if discoveryErr != nil {
@@ -1132,6 +1133,10 @@ func keepPreferredWiFi(ctx context.Context, manager *connectivity.Manager, setti
 		log.Printf("Onboard Wi-Fi fallback failed: %v", fallbackErr)
 	}
 }
+
+// uiReadyMarkerPath lies in the RuntimeDirectory of mupibox-ng.service;
+// scripts/wait-ui-ready.sh checks for the file.
+const uiReadyMarkerPath = "/run/mupibox-ng/ui-ready"
 
 func main() {
 	// Every log line passes the credential/signed-URL redaction before it

@@ -586,6 +586,11 @@ type API struct {
 	// answers the setup routes (see adminSetupRoute). The backend binary
 	// enables it; tests of unrelated Admin routes keep the open default.
 	RequireAdminPassword bool
+
+	// UIReadyMarker is created once the touchscreen UI reports ready, so
+	// boot services ordered after the UI (scripts/wait-ui-ready.sh) need
+	// not poll the journal. Empty disables it, as in tests.
+	UIReadyMarker string
 }
 
 func jsonResponse(w http.ResponseWriter, status int, v any) {
@@ -645,7 +650,17 @@ func (a *API) UIReadySignal() <-chan struct{} {
 
 func (a *API) markUIReady() {
 	a.UIReadySignal()
-	a.uiReadyOnce.Do(func() { close(a.uiReadyCh) })
+	a.uiReadyOnce.Do(func() {
+		close(a.uiReadyCh)
+		if a.UIReadyMarker == "" {
+			return
+		}
+		// The runtime directory is tmpfs: the marker means "ready in this
+		// boot", like MUPIBOX_UI_READY in this boot's journal.
+		if err := os.WriteFile(a.UIReadyMarker, nil, 0o644); err != nil {
+			log.Printf("UI ready marker not written: %v", err)
+		}
+	})
 }
 
 func (a *API) backgroundContext() context.Context {
