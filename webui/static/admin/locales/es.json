@@ -3467,6 +3467,8 @@
   "headphones_limit": "Volumen máximo de auriculares (1–100 %)",
   "headphones_volume_warning": "Advertencia: Por encima del 50 %, los auriculares pueden sonar demasiado alto, especialmente para niños. Aumente poco a poco y compruébelo. El límite global sigue vigente; los porcentajes no son valores en dB.",
   "headphones_missing": "La salida de auriculares no está disponible. El altavoz sigue funcionando.",
+  "onboard_audio_off_title": "Salida integrada de 3,5 mm",
+  "onboard_audio_off": "Desactivada. DietPi la desactiva en cuanto se selecciona otra tarjeta de sonido.",
   "headphones_save": "Guardar salida de auriculares",
   "headphones_button": "Cambiar salida de audio",
   "headphones_missing_device": "No disponible: ",

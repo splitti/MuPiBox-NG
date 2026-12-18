@@ -3467,6 +3467,8 @@
   "headphones_limit": "Maximal hörlursvolym (1–100 %)",
   "headphones_volume_warning": "Varning: Över 50 % kan hörlurar vara för högljudda, särskilt för barn. Höj långsamt och kontrollera själv. Den globala volymgränsen gäller fortfarande; procent är inte dB-värden.",
   "headphones_missing": "Den inställda hörlursutgången är inte tillgänglig. Högtalaren kan fortfarande användas.",
+  "onboard_audio_off_title": "Inbyggd 3,5 mm-utgång",
+  "onboard_audio_off": "Avstängd. DietPi stänger av den så snart ett annat ljudkort har valts.",
   "headphones_save": "Spara hörlursutgång",
   "headphones_button": "Byt ljudutgång",
   "headphones_missing_device": "Inte tillgänglig: ",
