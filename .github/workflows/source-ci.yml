@@ -56,8 +56,6 @@ jobs:
           node --check webui/static/app.js
           node --check webapp/app.js
           python3 -c 'import json,pathlib; files=list(pathlib.Path("webui/static/admin/locales").glob("*.json")); assert files; [json.loads(p.read_text()) for p in files]'
-      - name: Touch UI, web admin and script tests (all Node test files)
-        run: bash .github/scripts/run-test-files.sh node
       - name: Translation coverage and localized media regression
         run: |
           python3 -B scripts/check-i18n.py
@@ -82,5 +80,9 @@ jobs:
         run: |
           for script in scripts/install-from-release.sh scripts/build-base-image.sh scripts/install-shell-profile.sh scripts/dietpi-autoinstall.sh scripts/build-qt-guest-runner.sh; do bash -n "$script"; done
           for profile in generic-lan generic-wifi waveshare-5-dsi-lan waveshare-5-dsi-wifi waveshare-4.3-dsi-lan waveshare-4.3-dsi-wifi; do bash scripts/build-base-image.sh --check --profile "$profile"; done
+      # The broad per-file runners come last, so that a stale UI or script test
+      # does not hide the result of the targeted gates above.
       - name: Script, packaging and CLA gate tests (all Python test files)
         run: bash .github/scripts/run-test-files.sh python
+      - name: Touch UI, web admin and script tests (all Node test files)
+        run: bash .github/scripts/run-test-files.sh node
