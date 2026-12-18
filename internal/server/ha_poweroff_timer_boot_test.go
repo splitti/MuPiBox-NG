@@ -251,3 +251,35 @@ func TestHAPoweroffTimerCancelOrReplaceWhileFiringSkipsPoweroff(t *testing.T) {
 		t.Fatalf("canceled timer came back: %+v", state)
 	}
 }
+
+// A Pi without RTC starts with the clock systemd-timesyncd saved at the
+// last sync or shutdown, so an interrupted timer first looks like it is
+// still running. Once NTP corrects the clock, the deadline lies before this
+// boot and is dropped without shutdown sound or power request.
+func TestHAPoweroffTimerWithoutRTCIsDroppedOnceTimeSyncs(t *testing.T) {
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	agent, received := fakeSystemAgent(t, map[string]any{"ok": true})
+	setAt := time.Date(2026, 12, 16, 18, 0, 0, 0, time.UTC)
+	if err := db.SavePoweroffTimer(store.PoweroffTimerState{EndsAt: setAt.Add(30 * time.Minute).Format(time.RFC3339), Revision: "evening"}); err != nil {
+		t.Fatal(err)
+	}
+	a := &API{Store: db, Connectivity: agent}
+
+	restored := setAt.Add(10 * time.Minute) // switched off by hand at 18:10
+	if got := a.checkHAPoweroffTimer(restored.Add(20*time.Second), bootedAt(restored)); got != haPoweroffTimerWait {
+		t.Fatalf("before the time sync: got %v, want wait", got)
+	}
+	synced := time.Date(2026, 12, 17, 8, 0, 0, 0, time.UTC) // real power-on time
+	if got := a.checkHAPoweroffTimer(synced.Add(time.Minute), bootedAt(synced)); got != haPoweroffTimerDiscard {
+		t.Fatalf("after the time sync: got %v, want discard", got)
+	}
+	waitHAPoweroffTimerCleared(t, db)
+	expectNoAgentRequest(t, received)
+	if a.shutdownSoundPlayed.Load() {
+		t.Fatal("the shutdown sound was claimed for a deadline from before this boot")
+	}
+}
