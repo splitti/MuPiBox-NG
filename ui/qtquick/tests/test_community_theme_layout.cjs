@@ -26,7 +26,6 @@ test('both virtualized native coverflow variants use the same theme controls', (
     'spacing: -(height * root.coverflowCardRatio) * root.coverflowOverlap',
     'preferredHighlightBegin: width / 2 - (height * root.coverflowCardRatio) / 2',
     'preferredHighlightEnd: width / 2 + (height * root.coverflowCardRatio) / 2',
-    'highlightMoveDuration: root.coverflowSnapMs',
     'width: cardH * root.coverflowCardRatio',
     'scale: CoverflowMotion.cardScale(flowDistance, root.coverflowSideScale)',
     'opacity: CoverflowMotion.cardOpacity(flowDistance, root.coverflowSideOpacity)'
@@ -35,6 +34,9 @@ test('both virtualized native coverflow variants use the same theme controls', (
     const count = app.split(name).length - 1;
     assert.equal(count,2,name+' must be in category and Spotify browse');
   }
+  // Fast scrolling skips the snap animation; otherwise the theme value applies.
+  assert.equal((app.match(/highlightMoveDuration: \w+FastScroll\.pressed \? 0 : root\.coverflowSnapMs/g) || []).length, 2,
+    'theme snap duration must be in category and Spotify browse');
   assert.ok(app.includes('angle: CoverflowMotion.tilt(coverflowCard.flowDistance, root.coverflowTiltDegrees)'));
   assert.ok(app.includes('angle: CoverflowMotion.tilt(browseCoverflowCard.flowDistance, root.coverflowTiltDegrees)'));
 });
