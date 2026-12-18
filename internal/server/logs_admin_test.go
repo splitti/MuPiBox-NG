@@ -25,6 +25,25 @@ func TestUpdateLogResult(t *testing.T) {
 			t.Errorf("%v: %q, want %q", lines, got, want)
 		}
 	}
+	// Boot recovery results: a restored rollback is closed on the next
+	// boot, an unhealthy previous release is not a clean rollback.
+	for _, tc := range []struct {
+		want  string
+		lines []string
+	}{
+		{"running", []string{"boot-confirm: result=rollback_restored from=x to=y reboot=ok"}},
+		{"rolled_back", []string{"boot-confirm: result=rollback_restored", "boot-confirm: result=rolled_back from=x to=y reboot=not_needed"}},
+		{"failed", []string{"boot-confirm: result=rollback_restored", "boot-confirm: result=rolled_back_unhealthy from=x to=y"}},
+		{"retry", []string{"boot-confirm: result=rollback_retry_scheduled from=x to=y"}},
+		{"retry", []string{"boot-confirm: result=rollback_scheduled candidate=x"}},
+		{"failed", []string{"boot-confirm: result=rollback_waiting reason=no space"}},
+		{"failed", []string{"boot-confirm: result=marker_unreadable"}},
+	} {
+		lines, want := tc.lines, tc.want
+		if got := updateLogResult(lines); got != want {
+			t.Errorf("%v: %q, want %q", lines, got, want)
+		}
+	}
 }
 
 func TestUpdateLogRoutes(t *testing.T) {
