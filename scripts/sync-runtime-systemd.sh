@@ -226,7 +226,14 @@ if [[ -x "$ROOT/scripts/configure-eeprom-check-timer.sh" ]]; then
     bash "$ROOT/scripts/configure-eeprom-check-timer.sh"
 fi
 ensure_enabled mupibox-sendspin.service
-ensure_enabled mupibox-sendspin-watchdog.timer --now
+# The Sendspin watchdog timer follows mupibox-sendspin.service (Wants= there,
+# BindsTo= in the timer) instead of running on every box. Its timers.target
+# link is neither created nor removed here: earlier releases need it after a
+# rollback, and an administrator's choice stays as it is. A timer still
+# running from an earlier release while Sendspin is off is stopped.
+if ! systemctl is-active --quiet mupibox-sendspin.service; then
+    systemctl stop mupibox-sendspin-watchdog.timer >/dev/null 2>&1 || true
+fi
 ensure_enabled mupibox-shutdown-sound.service --now
 
 # Unit sandbox changes only take effect for newly started processes. Restart
