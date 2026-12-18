@@ -227,14 +227,10 @@ if [[ -x "$ROOT/scripts/configure-eeprom-check-timer.sh" ]]; then
 fi
 ensure_enabled mupibox-sendspin.service
 # The Sendspin watchdog timer follows mupibox-sendspin.service (Wants= there,
-# BindsTo= in the timer) instead of running for timers.target on every box.
-# Earlier releases enabled it; remove that link once so the next boot does
-# not start it, and stop a timer left over from them while Sendspin is off.
-if [[ -L /etc/systemd/system/timers.target.wants/mupibox-sendspin-watchdog.timer ]]; then
-    echo "MuPiBox: binding mupibox-sendspin-watchdog.timer to mupibox-sendspin.service"
-    systemctl disable mupibox-sendspin-watchdog.timer >/dev/null 2>&1 ||
-        rm -f /etc/systemd/system/timers.target.wants/mupibox-sendspin-watchdog.timer
-fi
+# BindsTo= in the timer) instead of running on every box. Its timers.target
+# link is neither created nor removed here: earlier releases need it after a
+# rollback, and an administrator's choice stays as it is. A timer still
+# running from an earlier release while Sendspin is off is stopped.
 if ! systemctl is-active --quiet mupibox-sendspin.service; then
     systemctl stop mupibox-sendspin-watchdog.timer >/dev/null 2>&1 || true
 fi

@@ -13,14 +13,20 @@ import (
 // follows mupibox-sendspin.service.
 func TestSendspinWatchdogTimerFollowsSendspinService(t *testing.T) {
 	timer := string(mustReadFile(t, filepath.Join("..", "..", "deploy", "mupibox-sendspin-watchdog.timer")))
-	for _, want := range []string{"\nBindsTo=mupibox-sendspin.service\n", "\nAfter=mupibox-sendspin.service\n", "\nOnActiveSec=", "\nOnUnitActiveSec=15s\n", "\nUnit=mupibox-sendspin-watchdog.service\n"} {
+	for _, want := range []string{
+		"\nBindsTo=mupibox-sendspin.service\n", "\nAfter=mupibox-sendspin.service\n",
+		// Without the implicit Before=timers.target, timers.target never
+		// waits for Sendspin (and the network) at boot.
+		"\nDefaultDependencies=no\n", "\nConflicts=shutdown.target\n", "\nBefore=shutdown.target\n",
+		"\nOnActiveSec=", "\nOnUnitActiveSec=15s\n", "\nUnit=mupibox-sendspin-watchdog.service\n",
+		// Earlier releases need the timers.target link after a rollback.
+		"\n[Install]\nWantedBy=timers.target\n",
+	} {
 		if !strings.Contains(timer, want) {
 			t.Errorf("mupibox-sendspin-watchdog.timer is missing %q", strings.TrimSpace(want))
 		}
 	}
-	// An [Install] section would let timers.target start the timer, and
-	// BindsTo= would then pull in Sendspin at every boot.
-	for _, forbidden := range []string{"\n[Install]", "\nWantedBy=", "\nOnBootSec="} {
+	for _, forbidden := range []string{"\nOnBootSec=", "\nBefore=timers.target", "\nRequires="} {
 		if strings.Contains(timer, forbidden) {
 			t.Errorf("mupibox-sendspin-watchdog.timer must not contain %q", strings.TrimSpace(forbidden))
 		}
@@ -30,8 +36,13 @@ func TestSendspinWatchdogTimerFollowsSendspinService(t *testing.T) {
 		t.Error("mupibox-sendspin.service must start the watchdog timer (Wants=)")
 	}
 	sync := string(mustReadFile(t, filepath.Join("..", "..", "scripts", "sync-runtime-systemd.sh")))
-	if strings.Contains(sync, "ensure_enabled mupibox-sendspin-watchdog.timer") {
-		t.Error("sync-runtime-systemd.sh must no longer enable the watchdog timer for timers.target")
+	// The sync script must leave the timers.target link alone: enabling it
+	// would undo an administrator's choice, removing it would leave an
+	// earlier release without its watchdog after a rollback.
+	for _, forbidden := range []string{"ensure_enabled mupibox-sendspin-watchdog.timer", "enable mupibox-sendspin-watchdog.timer", "disable mupibox-sendspin-watchdog.timer", "timers.target.wants/mupibox-sendspin-watchdog.timer"} {
+		if strings.Contains(sync, forbidden) {
+			t.Errorf("sync-runtime-systemd.sh must not contain %q", forbidden)
+		}
 	}
 }
 
@@ -49,19 +60,18 @@ func sendspinWatchdogMigration(t *testing.T, root string) string {
 }
 
 func TestSendspinWatchdogMigrationOnExistingInstall(t *testing.T) {
+	stop := []string{"is-active --quiet mupibox-sendspin.service", "stop mupibox-sendspin-watchdog.timer"}
+	keep := []string{"is-active --quiet mupibox-sendspin.service"}
 	for _, tc := range []struct {
-		name          string
-		legacyLink    bool
-		sendspinUp    bool
-		disableFails  bool
-		wantCalls     []string
-		wantLinkAfter bool
+		name       string
+		legacyLink bool
+		sendspinUp bool
+		wantCalls  []string
 	}{
-		{"enabled timer, Sendspin off", true, false, false, []string{"disable mupibox-sendspin-watchdog.timer", "is-active --quiet mupibox-sendspin.service", "stop mupibox-sendspin-watchdog.timer"}, false},
-		{"enabled timer, Sendspin running", true, true, false, []string{"disable mupibox-sendspin-watchdog.timer", "is-active --quiet mupibox-sendspin.service"}, false},
-		{"disable fails, link removed directly", true, false, true, []string{"disable mupibox-sendspin-watchdog.timer", "is-active --quiet mupibox-sendspin.service", "stop mupibox-sendspin-watchdog.timer"}, false},
-		{"already migrated, Sendspin running", false, true, false, []string{"is-active --quiet mupibox-sendspin.service"}, false},
-		{"already migrated, Sendspin off", false, false, false, []string{"is-active --quiet mupibox-sendspin.service", "stop mupibox-sendspin-watchdog.timer"}, false},
+		{"upgrade, timer enabled by an earlier release, Sendspin off", true, false, stop},
+		{"upgrade, timer enabled by an earlier release, Sendspin running", true, true, keep},
+		{"fresh install or timer disabled by an administrator, Sendspin off", false, false, stop},
+		{"fresh install or timer disabled by an administrator, Sendspin running", false, true, keep},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -83,32 +93,34 @@ func TestSendspinWatchdogMigrationOnExistingInstall(t *testing.T) {
 			fake := `#!/bin/sh
 echo "$*" >> "$CALLS"
 case "$1" in
-  disable) [ "$DISABLE_FAILS" = 1 ] && exit 1; rm -f "$LINK" ;;
   is-active) [ "$SENDSPIN_UP" = 1 ] ;;
 esac
 `
 			if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte(fake), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			flag := func(on bool) string {
-				if on {
-					return "1"
+			up := "0"
+			if tc.sendspinUp {
+				up = "1"
+			}
+			block := sendspinWatchdogMigration(t, root)
+			// Run twice: the block runs on every update and post-boot sync.
+			var got []string
+			for run := 0; run < 2; run++ {
+				_ = os.Remove(calls)
+				cmd := exec.Command("bash", "-euo", "pipefail", "-c", block)
+				cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "CALLS="+calls, "SENDSPIN_UP="+up)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("migration run %d failed: %v\n%s", run+1, err, out)
 				}
-				return "0"
+				raw, _ := os.ReadFile(calls)
+				got = strings.Split(strings.TrimSpace(string(raw)), "\n")
+				if strings.Join(got, "|") != strings.Join(tc.wantCalls, "|") {
+					t.Fatalf("run %d: systemctl calls = %q, want %q", run+1, got, tc.wantCalls)
+				}
 			}
-			cmd := exec.Command("bash", "-euo", "pipefail", "-c", sendspinWatchdogMigration(t, root))
-			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "CALLS="+calls, "LINK="+link,
-				"SENDSPIN_UP="+flag(tc.sendspinUp), "DISABLE_FAILS="+flag(tc.disableFails))
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("migration failed: %v\n%s", err, out)
-			}
-			raw, _ := os.ReadFile(calls)
-			got := strings.Split(strings.TrimSpace(string(raw)), "\n")
-			if strings.Join(got, "|") != strings.Join(tc.wantCalls, "|") {
-				t.Fatalf("systemctl calls = %q, want %q", got, tc.wantCalls)
-			}
-			if _, err := os.Lstat(link); (err == nil) != tc.wantLinkAfter {
-				t.Fatalf("timers.target link present = %v, want %v", err == nil, tc.wantLinkAfter)
+			if _, err := os.Lstat(link); (err == nil) != tc.legacyLink {
+				t.Fatalf("timers.target link present = %v, want it unchanged (%v)", err == nil, tc.legacyLink)
 			}
 		})
 	}
