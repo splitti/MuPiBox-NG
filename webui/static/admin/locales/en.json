@@ -3467,6 +3467,8 @@
   "headphones_limit": "Maximum headphone volume (1–100 %)",
   "headphones_volume_warning": "Warning: Above 50%, headphones may be too loud, especially for children. Increase slowly and check yourself. The global volume limit still applies; percentages are not dB values.",
   "headphones_missing": "The configured headphone output is unavailable. The speaker remains usable.",
+  "onboard_audio_off_title": "Built-in 3.5 mm output",
+  "onboard_audio_off": "Switched off. DietPi switches it off as soon as another sound card is selected.",
   "headphones_save": "Save headphone output",
   "headphones_button": "Switch audio output",
   "headphones_missing_device": "Unavailable: ",

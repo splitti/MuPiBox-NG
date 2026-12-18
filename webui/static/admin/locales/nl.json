@@ -3467,6 +3467,8 @@
   "headphones_limit": "Maximaal hoofdtelefoonvolume (1–100 %)",
   "headphones_volume_warning": "Waarschuwing: boven 50% kan het geluid te hard zijn, vooral voor kinderen. Verhoog langzaam en controleer zelf. De globale volumelimiet blijft gelden; percentages zijn geen dB-waarden.",
   "headphones_missing": "De ingestelde hoofdtelefoonuitgang is niet beschikbaar. De luidspreker blijft bruikbaar.",
+  "onboard_audio_off_title": "Ingebouwde 3,5mm-uitgang",
+  "onboard_audio_off": "Uitgeschakeld. DietPi schakelt deze uit zodra een andere geluidskaart is gekozen.",
   "headphones_save": "Hoofdtelefoonuitgang opslaan",
   "headphones_button": "Audio-uitgang wisselen",
   "headphones_missing_device": "Niet beschikbaar: ",

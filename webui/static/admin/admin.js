@@ -8148,6 +8148,10 @@ $('tts2-stop-rendering').onclick=stopTTSRendering;
 $('tts2-cleanup').onclick=cleanupTTSCache;
 
 let audioStatus=null;
+function onboardAudioItems(status){
+ return status.onboard_audio_off?[statusItem(t('onboard_audio_off_title','Eingebauter 3,5-mm-Ausgang'),
+  t('onboard_audio_off','Abgeschaltet. DietPi schaltet ihn ab, sobald eine andere Soundkarte gewählt ist.'))]:[];
+}
 function renderAudioStatus(){
  if(!audioStatus)return;
  $('audio-status').replaceChildren(
@@ -8155,7 +8159,8 @@ function renderAudioStatus(){
   statusItem(t('audio_mpv','mpv'),audioStatus.mpv_installed?t('installed','installiert'):t('not_installed','nicht installiert')),
   statusItem(t('audio_mupihat_detected','MuPiHAT-Audio erkannt'),audioStatus.mupihat_detected?t('yes','Ja'):t('no','Nein')),
   ...(audioStatus.adafruit_stereo_configured?[statusItem(t('audio_adafruit_detected','Adafruit Stereo erkannt'),
-   audioStatus.adafruit_stereo_detected?t('yes','Ja'):t('no','Nein'))]:[])
+   audioStatus.adafruit_stereo_detected?t('yes','Ja'):t('no','Nein'))]:[]),
+  ...onboardAudioItems(audioStatus)
  );
  $('audio-knisterschutz-mode').value=settings?.audio?.knisterschutz_mode||'off';
  $('audio-knisterschutz-battery').checked=!settings?.audio?.knisterschutz_allow_battery;

@@ -3467,6 +3467,8 @@
   "headphones_limit": "Maximale Kopfhörerlautstärke (1–100 %)",
   "headphones_volume_warning": "Achtung: Über 50 % können insbesondere Kinderkopfhörer zu laut sein. Langsam erhöhen und selbst prüfen. Die globale Lautstärkegrenze gilt weiterhin; Prozentwerte sind keine dB-Angaben.",
   "headphones_missing": "Der konfigurierte Kopfhörerausgang ist nicht verfügbar. Der Lautsprecher bleibt nutzbar.",
+  "onboard_audio_off_title": "Eingebauter 3,5-mm-Ausgang",
+  "onboard_audio_off": "Abgeschaltet. DietPi schaltet ihn ab, sobald eine andere Soundkarte gewählt ist.",
   "headphones_save": "Kopfhörerausgang speichern",
   "headphones_button": "Audioausgang wechseln",
   "headphones_missing_device": "Nicht verfügbar: ",

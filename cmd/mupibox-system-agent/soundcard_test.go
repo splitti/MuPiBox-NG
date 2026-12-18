@@ -41,3 +41,29 @@ func TestDietPiRPiSoundCardOptionsPi5FiltersAnalogueAddsDAC8x(t *testing.T) {
 		t.Fatalf("unexpected Pi 5 options: %#v", got)
 	}
 }
+
+// Issue #64: "hifiberry-dac" was shown as selected, but the overlay was not in
+// the boot config and selecting it again did nothing.
+func TestSoundCardOverlayMissingRepeatsAnInterruptedSetup(t *testing.T) {
+	for _, tc := range []struct {
+		name, id, config string
+		missing          bool
+	}{
+		{"selected but never written", "hifiberry-dac", "dtparam=audio=off\ndtoverlay=vc4-kms-v3d,noaudio\n", true},
+		{"applied", "hifiberry-dac", "dtparam=audio=off\n  dtoverlay=hifiberry-dac\n", false},
+		{"applied with parameters", "hifiberry-dacplus-std", "dtoverlay=hifiberry-dacplus-std,slave\n", false},
+		{"commented out", "hifiberry-dac", "#dtoverlay=hifiberry-dac\n", true},
+		{"another card with the same prefix", "hifiberry-dac", "dtoverlay=hifiberry-dacplus-std\n", true},
+		{"equalizer variant", "hifiberry-dac-eq", "dtoverlay=hifiberry-dac\n", false},
+		{"Raspberry Pi DAC", "rpi-dac", "dtparam=audio=off\n", true},
+		{"onboard audio has no overlay", "rpi-bcm2835-3.5mm", "dtparam=audio=on\n", false},
+		{"USB", "usb-dac", "dtparam=audio=off\n", false},
+		{"detected card", "hw:1,0", "dtparam=audio=off\n", false},
+		{"disabled", "none", "dtparam=audio=off\n", false},
+		{"boot config not readable", "hifiberry-dac", "", false},
+	} {
+		if got := soundCardOverlayMissing(tc.id, tc.config); got != tc.missing {
+			t.Errorf("%s: missing = %t, want %t", tc.name, got, tc.missing)
+		}
+	}
+}
