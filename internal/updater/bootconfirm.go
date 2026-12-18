@@ -182,6 +182,10 @@ type PendingMarker struct {
 	// which would discard what the previous release has written since.
 	// Optional: markers of earlier releases do not have it.
 	RestoredAt string `json:"restored_at,omitempty"`
+	// RestoredUnverified says why the integrity of the restored database could
+	// not be determined (see CheckRestorable). The rollback then never ends as
+	// a plain "rolled_back", also after the reboot. Optional like RestoredAt.
+	RestoredUnverified string `json:"restored_unverified,omitempty"`
 }
 
 func (l Layout) pendingMarkerPath() string { return filepath.Join(l.StateDir(), "pending.json") }
@@ -256,9 +260,11 @@ func (l Layout) TransitionPhase(m PendingMarker, phase Phase) (PendingMarker, er
 }
 
 // MarkRestored durably records that the backup has been restored and
-// verified (see PendingMarker.RestoredAt).
-func (l Layout) MarkRestored(m PendingMarker) (PendingMarker, error) {
+// compared with the original (see PendingMarker.RestoredAt and
+// RestoredUnverified).
+func (l Layout) MarkRestored(m PendingMarker, unverified string) (PendingMarker, error) {
 	m.RestoredAt = time.Now().UTC().Format(time.RFC3339Nano)
+	m.RestoredUnverified = unverified
 	if err := l.writePendingMarker(m); err != nil {
 		return m, err
 	}
@@ -337,7 +343,8 @@ func (l Layout) ReadConfirmedVersion() (string, error) {
 type BootConfirmResult struct {
 	// confirmed | retry_scheduled | rollback_scheduled | rollback_restored |
 	// rollback_retry_scheduled | rollback_waiting | rolled_back |
-	// rolled_back_unhealthy | inconsistent | marker_unreadable | recovery_failed
+	// rolled_back_unhealthy | rolled_back_unverified | inconsistent |
+	// marker_unreadable | recovery_failed
 	Result           string `json:"result"`
 	CandidateVersion string `json:"candidate_version,omitempty"`
 	FromVersion      string `json:"from_version,omitempty"`
@@ -815,16 +822,20 @@ func (b *BootConfirm) writeConfirmedUpdateStatus(version string) {
 	}
 }
 
-func (b *BootConfirm) writeRolledBackUpdateStatus(candidate, previous string, unhealthy bool) {
+func (b *BootConfirm) writeRolledBackUpdateStatus(candidate, previous, result string) {
 	if b.Status == nil {
 		return
 	}
-	// The admin page recognizes the message; an unhealthy previous release
-	// gets its own message, so it is not shown as a clean rollback.
+	// The admin page recognizes the message; every other outcome gets its own
+	// message, so it is not shown as a clean rollback.
 	message, errText := "candidate failed boot confirmation and was rolled back", "candidate failed boot confirmation; previous release restored"
-	if unhealthy {
+	switch result {
+	case "rolled_back_unhealthy":
 		message = "candidate was rolled back, but " + previous + " is not healthy either"
 		errText = "pre-update state restored, but " + previous + " does not pass its health check"
+	case "rolled_back_unverified":
+		message = "candidate was rolled back, but the integrity of the restored database is unknown"
+		errText = previous + " is active again with the database from before the update, but the integrity of that database could not be checked"
 	}
 	if err := b.Status.Write(Status{
 		State: StateFailed, Stage: StageRollingBack,
@@ -914,14 +925,24 @@ func (b *BootConfirm) runRollback(ctx context.Context, marker PendingMarker, cur
 		return b.failRecovery(marker, "rollback did not complete within its boot attempt budget")
 	}
 
-	if err := CheckRestorable(b.Paths, marker.BackupDir); err != nil {
+	// The candidate ships the check this boot confirmation expects; the
+	// previous release may have it as well.
+	var checkers []string
+	for _, version := range []string{marker.CandidateVersion, marker.PreviousVersion} {
+		if dir, err := b.Layout.ReleaseDir(version); err == nil {
+			checkers = append(checkers, dir)
+		}
+	}
+	unverified, err := CheckRestorable(ctx, b.Paths, marker.BackupDir, checkers...)
+	if err != nil {
 		if errors.Is(err, ErrBackupUnusable) {
 			// Retrying cannot repair the backup. Nothing has been changed:
 			// the active release keeps its own data.
 			return b.failRecovery(marker, "rollback impossible: "+err.Error())
 		}
-		// For example a full card: nothing has been changed and a reboot
-		// would not help. The next boot tries again (bounded).
+		// For example a full card or a read error: nothing has been changed
+		// and nothing is known to be damaged. The next boot tries again
+		// (bounded).
 		if werr := b.Layout.WriteLastBootConfirm(BootConfirmResult{
 			Result: "rollback_waiting", FromVersion: marker.CandidateVersion, ToVersion: marker.PreviousVersion,
 			Reason: err.Error(),
@@ -969,7 +990,7 @@ func (b *BootConfirm) runRollback(ctx context.Context, marker PendingMarker, cur
 	if err := VerifyRestored(b.Paths, marker.BackupDir); err != nil {
 		return b.retryRollbackLater(ctx, marker, fmt.Errorf("verify restored backup: %w", err))
 	}
-	if marker, err = b.Layout.MarkRestored(marker); err != nil {
+	if marker, err = b.Layout.MarkRestored(marker, unverified); err != nil {
 		return b.retryRollbackLater(ctx, marker, fmt.Errorf("record restored backup: %w", err))
 	}
 
@@ -984,6 +1005,9 @@ func (b *BootConfirm) runRollback(ctx context.Context, marker PendingMarker, cur
 		Result: "rollback_restored", FromVersion: marker.CandidateVersion, ToVersion: marker.PreviousVersion,
 		Reason: "backup restored and verified; the previous release is checked after the reboot",
 	}
+	if unverified != "" {
+		result.Reason = "backup restored, but " + unverified + "; the previous release is checked after the reboot"
+	}
 	_ = b.Layout.WriteLastBootConfirm(result)
 	rebootCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackRebootTimeout)
 	defer cancel()
@@ -996,6 +1020,10 @@ func (b *BootConfirm) runRollback(ctx context.Context, marker PendingMarker, cur
 			b.startServicesBestEffort(ctx)
 		}
 		result.Result, result.Reason = "rolled_back", "candidate did not confirm within its boot attempt budget"
+		if marker.RestoredUnverified != "" {
+			result.Result = "rolled_back_unverified"
+			result.Reason += "; " + marker.RestoredUnverified
+		}
 		return b.closeRolledBack(marker, result)
 	}
 	_ = b.Layout.WriteLastBootConfirm(result) // best effort; the marker carries the recovery state
@@ -1013,7 +1041,7 @@ func (b *BootConfirm) closeRolledBack(marker PendingMarker, result BootConfirmRe
 	if err := b.Layout.DeletePendingMarker(); err != nil {
 		return err
 	}
-	b.writeRolledBackUpdateStatus(marker.CandidateVersion, marker.PreviousVersion, result.Result == "rolled_back_unhealthy")
+	b.writeRolledBackUpdateStatus(marker.CandidateVersion, marker.PreviousVersion, result.Result)
 	return nil
 }
 
@@ -1026,9 +1054,10 @@ func (b *BootConfirm) closeRolledBack(marker PendingMarker, result BootConfirmRe
 //
 // Its health decides the result: rolled_back (it works) or
 // rolled_back_unhealthy (the pre-update state is back, but it does not
-// answer either). Both close the cycle: retrying cannot do better than the
-// verified pre-update state, and an open cycle would block the update that
-// fixes the problem.
+// answer either). rolled_back_unverified means it works, but nobody could
+// tell whether the restored database is intact. All of them close the cycle:
+// retrying cannot do better than the pre-update state, and an open cycle
+// would block the update that fixes the problem.
 func (b *BootConfirm) finishRestoredRollback(ctx context.Context, marker PendingMarker) error {
 	previousReleaseDir, err := b.Layout.ReleaseDir(marker.PreviousVersion)
 	if err != nil {
@@ -1041,9 +1070,16 @@ func (b *BootConfirm) finishRestoredRollback(ctx context.Context, marker Pending
 		Result: "rolled_back", FromVersion: marker.CandidateVersion, ToVersion: marker.PreviousVersion,
 		Reason: "previous release healthy on the restored data", RebootStatus: "not_needed",
 	}
+	if marker.RestoredUnverified != "" {
+		result.Result = "rolled_back_unverified"
+		result.Reason = "previous release healthy, but " + marker.RestoredUnverified
+	}
 	if !b.healthy(ctx) {
 		result.Result = "rolled_back_unhealthy"
-		result.Reason = "pre-update state restored and verified, but the previous release is not healthy"
+		result.Reason = "pre-update state restored, but the previous release is not healthy"
+		if marker.RestoredUnverified != "" {
+			result.Reason += "; " + marker.RestoredUnverified
+		}
 	}
 	return b.closeRolledBack(marker, result)
 }

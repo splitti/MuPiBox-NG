@@ -13,6 +13,12 @@ import (
 
 func TestMain(m *testing.M) {
 	stopRetryDelay = time.Millisecond
+	backupReadRetryDelay = time.Millisecond
+	// Plain text stands in for a database; see useRealDatabaseCheck.
+	checkDatabase = func(_ context.Context, path string, _ ...string) error {
+		_, err := os.Stat(path)
+		return err
+	}
 	os.Exit(m.Run())
 }
 
@@ -311,9 +317,7 @@ func TestBootRollbackWithUnusableBackupChangesNothing(t *testing.T) {
 			f.makeRelease("0.2.0", nil, true)
 			f.activate("0.2.0")
 			backup := f.makeBackup("original-db")
-			if err := writeBackupManifest(backup); err != nil {
-				t.Fatal(err)
-			}
+			writeManifestFor(t, backup)
 			damage(backup)
 			if err := f.layout.CreatePendingMarker("0.2.0", "0.1.0", backup); err != nil {
 				t.Fatal(err)
@@ -601,20 +605,20 @@ func TestCheckRestorableManifestAndLegacyBackups(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, backupManifestName)); err != nil {
 		t.Fatalf("backup has no manifest: %v", err)
 	}
-	if err := CheckRestorable(paths, dir); err != nil {
+	if _, err := CheckRestorable(context.Background(), paths, dir); err != nil {
 		t.Fatalf("complete backup refused: %v", err)
 	}
 	os.WriteFile(filepath.Join(dir, "mupibox.db-wal"), []byte("w"), 0640)
-	if err := CheckRestorable(paths, dir); !errors.Is(err, ErrBackupUnusable) {
+	if _, err := CheckRestorable(context.Background(), paths, dir); !errors.Is(err, ErrBackupUnusable) {
 		t.Fatalf("size mismatch not detected: %v", err)
 	}
 	legacy := filepath.Join(root, "legacy")
 	os.MkdirAll(legacy, 0755)
-	if err := CheckRestorable(paths, legacy); !errors.Is(err, ErrBackupUnusable) {
+	if _, err := CheckRestorable(context.Background(), paths, legacy); !errors.Is(err, ErrBackupUnusable) {
 		t.Fatalf("legacy backup without database accepted: %v", err)
 	}
 	os.WriteFile(filepath.Join(legacy, "mupibox.db"), []byte("db"), 0640)
-	if err := CheckRestorable(paths, legacy); err != nil {
+	if _, err := CheckRestorable(context.Background(), paths, legacy); err != nil {
 		t.Fatalf("legacy backup refused: %v", err)
 	}
 	os.WriteFile(filepath.Join(dir, "mupibox.db-wal"), []byte("wal"), 0640) // matches the manifest again

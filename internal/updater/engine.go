@@ -379,6 +379,14 @@ func (e *Engine) Install(ctx context.Context, channel Channel, release *Release)
 		e.restartBestEffort(ctx)
 		return e.fail(release, channel, StageBackingUp, err)
 	}
+	if err := e.checkNewBackup(ctx, backupDir, releaseDir, previousVersion); err != nil {
+		// Nothing refers to this backup, and a retry takes a new one.
+		_ = os.RemoveAll(backupDir)
+		e.restartBestEffort(ctx)
+		return e.fail(release, channel, StageBackingUp, err)
+	}
+	// From here on a backup with a manifest is known to hold an intact
+	// database; its checksums keep that provable for a later rollback.
 	if err := e.Layout.CreatePendingMarker(release.Version, previousVersion, backupDir); err != nil {
 		e.restartBestEffort(ctx)
 		return e.fail(release, channel, StageBackingUp, err)
@@ -386,8 +394,8 @@ func (e *Engine) Install(ctx context.Context, channel Channel, release *Release)
 
 	e.writeStatus(StateRunning, StageInstalling, release.Version, channel, "activating release", "")
 	if _, err := e.Layout.Activate(release.Version); err != nil {
+		// No service has run since the backup, so the data needs no restore.
 		_ = e.Layout.DeletePendingMarker()
-		_ = Restore(e.Paths, backupDir)
 		e.restartBestEffort(ctx)
 		return e.fail(release, channel, StageInstalling, err)
 	}
@@ -452,6 +460,42 @@ func (e *Engine) Install(ctx context.Context, channel Channel, release *Release)
 	return nil
 }
 
+// newBackupCheckTimeout bounds the integrity check of a new backup; the
+// services are stopped meanwhile.
+const newBackupCheckTimeout = 2 * time.Minute
+
+// checkNewBackup refuses an update whose rollback would not work: the backup
+// must hold an intact database. Nothing has been activated yet, so stopping
+// here costs nothing, while a damaged database found during a rollback leaves
+// no way back.
+func (e *Engine) checkNewBackup(ctx context.Context, backupDir, releaseDir, previousVersion string) error {
+	if e.Paths.Database == "" {
+		return nil
+	}
+	absent, err := backupWithoutDatabase(backupDir)
+	if err != nil {
+		return err
+	}
+	var previousReleaseDir string
+	if previousVersion != "" {
+		if previousReleaseDir, err = e.Layout.ReleaseDir(previousVersion); err != nil {
+			return err
+		}
+	}
+	if absent {
+		if previousVersion == "" {
+			return nil // first installation
+		}
+		return fmt.Errorf("update not started: no database at %s to back up", e.Paths.Database)
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, newBackupCheckTimeout)
+	defer cancel()
+	if err := checkDatabase(checkCtx, filepath.Join(backupDir, backupDatabaseName), releaseDir, previousReleaseDir); err != nil {
+		return fmt.Errorf("update not started, the backup is not usable: %w", err)
+	}
+	return nil
+}
+
 // serviceRecoveryTimeout bounds a best-effort service start on a failure
 // path. It runs on a fresh context: the caller's may already be used up, and
 // the box must not stay without its backend because of that.
@@ -490,8 +534,9 @@ const recoveryRebootTimeout = 30 * time.Second
 // Recovery contract:
 //  1. An unusable backup ends the cycle in recovery_failed and leaves the
 //     candidate active with its own data: the previous release never runs
-//     on the candidate's database. A restore that does not fit on the card
-//     waits for the next boot without changing anything.
+//     on the candidate's database. A restore that does not fit on the card,
+//     or a backup that cannot be read, waits for the next boot without
+//     changing anything.
 //  2. pending.json moves to rollback_in_progress before anything changes.
 //     If that cannot be recorded, nothing is changed and boot confirmation
 //     decides after a reboot; a power cut can therefore never leave the
@@ -515,7 +560,13 @@ func (e *Engine) rollback(ctx context.Context, release *Release, channel Channel
 	if err != nil {
 		return e.rollbackNotStarted(ctx, release, channel, previousVersion, cause, fmt.Errorf("read recovery state: %w", err))
 	}
-	if checkErr := CheckRestorable(e.Paths, backupDir); checkErr != nil {
+	unverified, checkErr := CheckRestorable(rollbackCtx, e.Paths, backupDir)
+	if checkErr == nil && unverified != "" {
+		// This updater's own backup always has a manifest. If that is gone,
+		// boot confirmation deals with the backup and reports it.
+		checkErr = errors.New(unverified)
+	}
+	if checkErr != nil {
 		if errors.Is(checkErr, ErrBackupUnusable) {
 			return e.rollbackImpossible(ctx, release, channel, *marker, previousVersion, cause, checkErr)
 		}
@@ -576,7 +627,7 @@ func (e *Engine) rollbackLive(ctx context.Context, marker PendingMarker, previou
 	if err := VerifyRestored(e.Paths, backupDir); err != nil {
 		return nil, fmt.Errorf("verify restored state: %w", err)
 	}
-	if _, err := e.Layout.MarkRestored(marker); err != nil {
+	if _, err := e.Layout.MarkRestored(marker, ""); err != nil {
 		return nil, fmt.Errorf("record restored state: %w", err)
 	}
 	if e.Services != nil {
@@ -620,8 +671,8 @@ func (e *Engine) rollbackImpossible(ctx context.Context, release *Release, chann
 	return fmt.Errorf("update failed after activation; rollback to %s impossible (%v): %w", previousVersion, reason, cause)
 }
 
-// rollbackDeferred: the restore cannot run right now (a full card), and
-// nothing has changed. The rollback is recorded and runs on the next boot.
+// rollbackDeferred: the restore cannot run right now (a full card, a backup
+// that cannot be read), and nothing has changed. The rollback is recorded and runs on the next boot.
 func (e *Engine) rollbackDeferred(ctx context.Context, release *Release, channel Channel, marker PendingMarker, previousVersion string, cause, reason error) error {
 	if marker.Phase != PhaseRollbackInProgress {
 		if _, err := e.Layout.TransitionPhase(marker, PhaseRollbackInProgress); err != nil {
