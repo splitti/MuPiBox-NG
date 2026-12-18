@@ -1,6 +1,8 @@
 import hashlib
 import unittest
-from cla_gate import evaluate, matching_prs, protected_open_prs, reconcile
+from pathlib import Path
+from cla_gate import evaluate, handles_run, matching_prs, protected_open_prs, reconcile
+WORKFLOWS = Path(__file__).resolve().parent.parent / "workflows"
 class Tests(unittest.TestCase):
     def setUp(self):
         self.owner=1
@@ -31,6 +33,28 @@ class Tests(unittest.TestCase):
         self.assertEqual(matching_prs(run,[{**pr,"state":"closed"}]),[])
         self.assertEqual(matching_prs(run,[{**pr,"base":{"ref":"feature/demo"}}]),[])
         self.assertEqual(matching_prs({**run,"pull_requests":[]},[pr]),[7])
+    def test_trigger_workflows(self):
+        self.assertTrue(handles_run({"name":"Source CI","status":"completed"}))
+        self.assertTrue(handles_run({"name":"CLA trigger","status":"completed"}))
+        self.assertFalse(handles_run({"name":"CLA trigger","status":"in_progress"}))
+        self.assertFalse(handles_run({"name":"Other","status":"completed"}))
+        self.assertFalse(handles_run({}))
+    def test_gate_workflow_is_not_started_by_pull_request_events(self):
+        gate=(WORKFLOWS/"cla.yml").read_text()
+        on=gate.split("\npermissions:",1)[0]
+        # GitHub refuses pull_request_target here; pull_request would run with
+        # the PR's own workflow file. Both must reach the gate via workflow_run.
+        self.assertNotRegex(on,r"(?m)^\s+pull_request(_target)?:")
+        self.assertIn('workflows: ["Source CI", "CLA trigger"]',on)
+        self.assertIn("ref: refs/heads/main",gate)
+        self.assertIn("persist-credentials: false",gate)
+    def test_trigger_workflow_is_unprivileged(self):
+        trigger=(WORKFLOWS/"cla-trigger.yml").read_text()
+        self.assertRegex(trigger,r"(?m)^name: CLA trigger$")
+        self.assertRegex(trigger,r"(?m)^permissions: \{\}$")
+        self.assertRegex(trigger,r"(?m)^\s+types: \[opened, reopened, synchronize, edited, ready_for_review\]$")
+        for forbidden in ("pull_request_target","uses:","secrets.","github.token","actions/upload-artifact","actions/cache"):
+            self.assertNotIn(forbidden,trigger)
     def test_schedule_only_open_protected(self):
         def pr(n,state,base):return {"number":n,"state":state,"base":{"ref":base}}
         self.assertEqual(protected_open_prs([pr(1,"open","develop"),pr(2,"closed","main"),

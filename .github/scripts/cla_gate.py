@@ -42,6 +42,14 @@ def evaluate(pr, commits, comments, owner_id, policy, agreement):
         return False, "Missing exact versioned acceptance for all authors"
     return True, "Versioned acceptance recorded; maintainer review required"
 
+# Workflows whose completion triggers a recheck (workflow_run). Their runs are
+# untrusted hints only; matching_prs() resolves the PR by immutable identity.
+TRIGGER_WORKFLOWS = {"Source CI", "CLA trigger"}
+
+def handles_run(run):
+    """Only completed runs of the known trigger workflows start a recheck."""
+    return run.get("name") in TRIGGER_WORKFLOWS and run.get("status") == "completed"
+
 def matching_prs(run, pulls):
     """Treat the run as an untrusted hint; match immutable PR head identity."""
     sha=run.get("head_sha","")
@@ -96,7 +104,7 @@ def main():
         raise RuntimeError("API pagination limit; manual review required")
     if os.environ.get("GITHUB_EVENT_NAME")=="workflow_run":
         run=event.get("workflow_run") or {}
-        if run.get("name")!="Source CI" or run.get("status")!="completed":
+        if not handles_run(run):
             return
         numbers=matching_prs(run,pages("/pulls"))
     elif os.environ.get("GITHUB_EVENT_NAME")=="schedule":
