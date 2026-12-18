@@ -1,10 +1,12 @@
 name: CLA gate
+# GitHub restricts pull_request_target on public repositories by default, so
+# this privileged gate no longer uses it. Pull request events reach it through
+# workflow_run: the unprivileged "CLA trigger" workflow (opened, reopened,
+# synchronize, edited, ready_for_review) and "Source CI" complete first, then
+# this workflow verifies the PR from trusted main using API data only.
 on:
-  pull_request_target:
-    branches: [main, develop]
-    types: [opened, reopened, synchronize, ready_for_review, edited]
   workflow_run:
-    workflows: ["Source CI"]
+    workflows: ["Source CI", "CLA trigger"]
     types: [completed]
   issue_comment:
     types: [created, edited, deleted]
@@ -23,7 +25,7 @@ permissions:
   issues: read
   statuses: write
 concurrency:
-  group: cla-${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr || github.event.workflow_run.id || (github.event_name == 'schedule' && 'periodic') || github.run_id }}
+  group: cla-${{ github.event.issue.number || github.event.inputs.pr || github.event.workflow_run.id || (github.event_name == 'schedule' && 'periodic') || github.run_id }}
   cancel-in-progress: false
 jobs:
   verify:
