@@ -3467,6 +3467,8 @@
   "headphones_limit": "Volume massimo cuffie (1–100 %)",
   "headphones_volume_warning": "Attenzione: oltre il 50%, le cuffie possono essere troppo forti, soprattutto per i bambini. Aumentare gradualmente e verificare di persona. Il limite globale resta valido; le percentuali non sono valori in dB.",
   "headphones_missing": "L'uscita cuffie configurata non è disponibile. L'altoparlante rimane utilizzabile.",
+  "onboard_audio_off_title": "Uscita integrata da 3,5 mm",
+  "onboard_audio_off": "Disattivata. DietPi la disattiva non appena si seleziona un’altra scheda audio.",
   "headphones_save": "Salva uscita cuffie",
   "headphones_button": "Cambia uscita audio",
   "headphones_missing_device": "Non disponibile: ",

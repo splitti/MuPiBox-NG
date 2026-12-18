@@ -138,6 +138,41 @@ func dietPiSoundCards() (dietPiSoundCardStatus, error) {
 	return dietPiSoundCardStatus{Current: current, Options: options}, nil
 }
 
+// dietPiOverlayCards are the sound cards DietPi activates with a device-tree
+// overlay of the same name (Soundcard_Main in dietpi-set_hardware).
+var dietPiOverlayCards = regexp.MustCompile(`^(hifiberry-|justboom-|allo-|rpi-|iqaudio-|applepi|dionaudio-loco|i-sabre-q2m$|i2c-dac$)`)
+
+// soundCardOverlayMissing reports that a card is selected in dietpi.txt while
+// the boot config does not load it. DietPi saves the selection before it
+// writes the overlay, so an interrupted run leaves exactly this state, and
+// selecting the same card again must repeat the setup. An unreadable boot
+// config never counts as missing.
+func soundCardOverlayMissing(id, bootConfig string) bool {
+	id = strings.TrimSuffix(id, "-eq")
+	if bootConfig == "" || strings.HasPrefix(id, "rpi-bcm2835-") || !dietPiOverlayCards.MatchString(id) {
+		return false
+	}
+	for _, line := range strings.Split(bootConfig, "\n") {
+		overlay, ok := strings.CutPrefix(strings.TrimSpace(line), "dtoverlay=")
+		if !ok {
+			continue
+		}
+		if name, _, _ := strings.Cut(overlay, ","); strings.TrimSpace(name) == id {
+			return false
+		}
+	}
+	return true
+}
+
+func readBootConfig() string {
+	for _, path := range []string{"/boot/firmware/config.txt", "/boot/config.txt"} {
+		if raw, err := os.ReadFile(path); err == nil {
+			return string(raw)
+		}
+	}
+	return ""
+}
+
 func setDietPiSoundCard(ctx context.Context, id string) (bool, dietPiSoundCardStatus, error) {
 	id = strings.TrimSpace(id)
 	status, err := dietPiSoundCards()
@@ -154,7 +189,7 @@ func setDietPiSoundCard(ctx context.Context, id string) (bool, dietPiSoundCardSt
 	if !known {
 		return false, status, errors.New("unknown DietPi sound card")
 	}
-	if status.Current == id {
+	if status.Current == id && !soundCardOverlayMissing(id, readBootConfig()) {
 		return false, status, nil
 	}
 	const setter = "/boot/dietpi/func/dietpi-set_hardware"
