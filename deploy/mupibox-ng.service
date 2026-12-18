@@ -24,6 +24,9 @@ RestartForceExitStatus=SIGHUP
 # every 30 s instead of a full start, library scan included, every 3 s.
 # The default start limit (5 starts in 10 s) can never trip at these
 # delays, so the backend keeps retrying instead of staying down.
+# systemd counts automatic restarts until the next explicit start (update,
+# admin restart, reboot), also across healthy runs: after five of them
+# without one, a later single crash also waits 30 s.
 RestartSec=3
 RestartSteps=5
 RestartMaxDelaySec=30
