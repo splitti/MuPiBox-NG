@@ -45,11 +45,12 @@ function harness({promptText='ZURÜCKSETZEN',confirm=true,requestFails=false,pro
     addEventListener:(event,callback)=>callbacks[event]=callback,
     createElement:()=>new Element(),
   };
-  const window={prompt:()=>promptText,confirm:()=>confirm};
+  const confirms=[];
+  const window={prompt:()=>promptText,confirm:message=>{confirms.push(message);return confirm;}};
   const script=fs.readFileSync(path.join(__dirname,'../static/admin/listening-history.js'),'utf8');
   vm.runInNewContext(script,{window,document,request,t:(key,fallback)=>fallback},{filename:'listening-history.js'});
   callbacks.DOMContentLoaded();
-  return {elements,requests,get history(){return history;}};
+  return {elements,requests,confirms,get history(){return history;}};
 }
 
 test('Admin can inspect recorded titles without resetting any data',async()=>{
@@ -105,4 +106,24 @@ test('search filter narrows large listening history without deleting records',as
   assert.equal(choices.length,2);
   assert.match(choices[1].textContent,/Bibi/);
   assert.equal(state.history.length,2);
+});
+
+test('history and resets follow the selected profile',async()=>{
+  const flush=()=>new Promise(resolve=>setImmediate(resolve));
+  const state=harness({profiles:[{id:'kid-1',name:'Mia'},{id:'kid-2',name:'Ben'}]});
+  await state.elements['listening-history-reload'].click();
+  const picker=state.elements['listening-history-profile'];
+  assert.deepEqual(picker.children.map(option=>option.value),['','kid-1','kid-2']);
+  assert.equal(picker.value,'');
+  assert.equal(state.requests.at(-1).url,'/api/admin/listening-history?profile=');
+  picker.value='kid-2';
+  picker.listeners.change();
+  await flush();await flush();
+  assert.equal(state.requests.at(-1).url,'/api/admin/listening-history?profile=kid-2');
+  assert.equal(picker.value,'kid-2');
+  await state.elements['listening-history-reset-all'].click();
+  const reset=state.requests.filter(x=>x.url.endsWith('/reset'));
+  assert.equal(reset.length,1);
+  assert.equal(reset[0].body.profile,'kid-2');
+  assert.match(state.confirms.at(-1),/^Ben\n/);
 });
