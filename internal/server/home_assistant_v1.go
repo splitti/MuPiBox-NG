@@ -1,6 +1,7 @@
 package server
 
 import (
+	"math"
 	"net/http"
 	"strings"
 
@@ -36,6 +37,18 @@ type haV1Playback struct {
 	CoverURL *string  `json:"cover_url"`
 	Volume   *int     `json:"volume"`
 	Muted    *bool    `json:"muted"`
+}
+
+// Home Assistant shows the volume as a percentage of the configured maximum.
+// Both directions round to the nearest step: truncating them lost up to two
+// points per request, so writing a reported value back made the box quieter.
+func haVolumePercent(volume, maxVolume int) int {
+	maxVolume = max(1, maxVolume)
+	return min(100, max(0, (volume*100+maxVolume/2)/maxVolume))
+}
+
+func haVolumeFromPercent(percent float64, maxVolume int) int {
+	return int(math.Round(percent * float64(maxVolume) / 100))
 }
 
 func haV1PlayerState(status core.Status) haV1Playback {
@@ -92,13 +105,7 @@ func haV1PlayerState(status core.Status) haV1Playback {
 	}
 	var volume *int
 	if status.MaxVolume > 0 {
-		v := status.Volume * 100 / status.MaxVolume
-		if v < 0 {
-			v = 0
-		}
-		if v > 100 {
-			v = 100
-		}
+		v := haVolumePercent(status.Volume, status.MaxVolume)
 		volume = &v
 	}
 	return haV1Playback{State: state, Provider: provider, Title: title, Artist: artist, Album: album, MediaID: mediaID, Duration: duration, Position: position, CoverURL: cover, Volume: volume}

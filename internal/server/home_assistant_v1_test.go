@@ -54,3 +54,29 @@ func TestHomeAssistantV1UnpairedTLSFailsClosed(t *testing.T) {
 		}
 	}
 }
+
+// Home Assistant reads the volume and writes it back on every step. The round
+// trip must be stable for every configurable maximum, or the box gets quieter
+// each time, and 100 percent must never exceed the maximum set by the parents.
+func TestHAVolumePercentRoundTripIsStable(t *testing.T) {
+	for maxVolume := 1; maxVolume <= 100; maxVolume++ {
+		for volume := 0; volume <= maxVolume; volume++ {
+			shown := haVolumePercent(volume, maxVolume)
+			if got := haVolumeFromPercent(float64(shown), maxVolume); got != volume {
+				t.Fatalf("max %d: volume %d is shown as %d and written back as %d", maxVolume, volume, shown, got)
+			}
+		}
+		if got := haVolumeFromPercent(100, maxVolume); got != maxVolume {
+			t.Fatalf("max %d: 100 percent sets %d", maxVolume, got)
+		}
+		if got := haVolumeFromPercent(0, maxVolume); got != 0 {
+			t.Fatalf("max %d: 0 percent sets %d", maxVolume, got)
+		}
+	}
+	if got := haVolumePercent(haVolumeFromPercent(33, 45), 45); got != 33 {
+		t.Fatalf("33 percent of 45 is reported as %d", got)
+	}
+	if haVolumePercent(-5, 45) != 0 || haVolumePercent(60, 45) != 100 || haVolumePercent(10, 0) != 100 {
+		t.Fatal("values outside the range are not limited")
+	}
+}
