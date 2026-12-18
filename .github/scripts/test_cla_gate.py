@@ -65,6 +65,15 @@ class Tests(unittest.TestCase):
         # Dependency bot.
         bot={"id":49699333,"type":"Bot","login":"dependabot[bot]"}
         self.assertFalse(self.owner_ai(authors=[bot],opener=bot)[0])
+    def test_codex_identities_are_not_accepted(self):
+        # No Codex or ChatGPT trailer has been used in this repository, so
+        # AI_ASSISTANTS lists none. Commits by the tool's own account are not
+        # owner commits either: they keep needing the rights review.
+        body=self.BODY.replace("Claude Code (Claude Opus 5.5)","Codex, ChatGPT")
+        for t in ("Codex <noreply@openai.com>","ChatGPT <noreply@openai.com>","MuPiBox AI-assisted development <noreply@openai.com>"):
+            self.assertFalse(self.owner_ai(trailers=("Co-authored-by: "+t,),body=body)[0],t)
+        codex={"id":4,"login":"codex","type":"User"}
+        self.assertFalse(self.owner_ai(trailers=(),body=body,authors=[codex])[0])
     def test_invalid_hash(self):self.assertFalse(self.check([self.a],[self.a],{**self.policy,"agreement_sha256":"0"*64}))
     def test_bot(self):self.assertTrue(self.check([{"id":49699333,"type":"Bot","login":"dependabot[bot]"}]));self.assertFalse(self.check([{"id":4,"type":"Bot","login":"other"}]))
     def test_workflow_run_identity(self):
