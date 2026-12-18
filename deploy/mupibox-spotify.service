@@ -26,7 +26,12 @@ Environment=PIPEWIRE_RUNTIME_DIR=/run/mupibox-pipewire
 ExecStartPre=/bin/sh -c 'for i in $(seq 1 50); do [ -f /var/lib/mupibox-ng/spotify/config.yml ] && exit 0; sleep 0.1; done; echo "config.yml not found in time" >&2; exit 1'
 ExecStart=/usr/local/lib/mupibox-ng/go-librespot --config_dir /var/lib/mupibox-ng/spotify
 Restart=on-failure
+# Without internet access the daemon ends at once. Grow the delay from 3 s to
+# 30 s (about 9 s after one minute) so that a long outage or a blocked Spotify
+# does not start it 20 times a minute. An explicit start resets the delay.
 RestartSec=3
+RestartSteps=20
+RestartMaxDelaySec=30
 TimeoutStopSec=15
 UMask=0077
 NoNewPrivileges=true
