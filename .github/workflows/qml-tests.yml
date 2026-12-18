@@ -1,0 +1,43 @@
+name: QML tests
+# The Qt Quick unit tests (ui/qtquick/tests/tst_*.qml) with Qt 6. Separate from
+# Source CI and not a required check: it has to prove stable first. Debian 13
+# matches the Qt version of current boxes; the Ubuntu runner has an older Qt
+# than some components need.
+on:
+  pull_request:
+    paths:
+      - "ui/qtquick/**"
+      - ".github/workflows/qml-tests.yml"
+      - ".github/scripts/run-qml-tests.sh"
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: "How often to run every file (1-20)"
+        default: "3"
+permissions:
+  contents: read
+concurrency:
+  group: qml-tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  qml-tests:
+    name: QML tests (Qt 6)
+    runs-on: ubuntu-latest
+    container: debian:13-slim
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Qt 6
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            qt6-declarative-dev-tools qml6-module-qttest qml6-module-qtquick \
+            qml6-module-qtquick-window qml6-module-qtquick-controls \
+            qml6-module-qtquick-shapes qml6-module-qt5compat-graphicaleffects \
+            fonts-dejavu-core
+      - name: Run every QML test file
+        env:
+          ROUNDS: ${{ inputs.rounds || '1' }}
+        run: bash .github/scripts/run-qml-tests.sh "$ROUNDS"
