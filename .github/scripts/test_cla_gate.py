@@ -20,6 +20,60 @@ class Tests(unittest.TestCase):
     def test_acceptance(self):self.assertTrue(self.check([self.a],[self.a]))
     def test_all_authors(self):self.assertFalse(self.check([self.a,self.b],[self.a]));self.assertTrue(self.check([self.a,self.b],[self.a,self.b]))
     def test_coauthor(self):self.assertFalse(self.check([self.a],[self.a],coauthor=True))
+    AI="Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+    BODY="## Problem and scope\n\nx\n\n## AI assistance and code provenance\n\n- AI tools and affected areas: Claude Code (Claude Opus 5.5), server code.\n- Human review: pending.\n\n## Contributor agreement\n"
+    def owner_ai(self,trailers=(AI,),body=BODY,authors=None,opener=None,head_repo=10,signers=()):
+        owner={"id":1,"type":"User"}
+        authors=authors or [owner]
+        pr={"head":{"sha":self.sha,"repo":{"id":head_repo} if head_repo else None},"base":{"repo":{"id":10}},
+            "commits":len(authors),"user":opener or owner,"body":body}
+        commits=[{"author":u,"commit":{"message":"Change\n\n"+"\n".join(trailers)}} for u in authors]
+        phrase=f'I accept MuPiBox NG CLA 1.0 ({self.policy["agreement_sha256"]}) for revision {self.sha}.'
+        comments=[{"user":u,"body":phrase,"created_at":"t","updated_at":"t"} for u in signers]
+        return evaluate(pr,commits,comments,self.owner,self.policy,self.doc)
+    def test_owner_with_disclosed_ai_assistance(self):
+        ok,reason=self.owner_ai()
+        self.assertTrue(ok);self.assertIn("disclosed AI assistance (Claude)",reason)
+        self.assertTrue(self.owner_ai(trailers=("co-authored-by: Claude <noreply@anthropic.com>",))[0])
+    def test_owner_ai_trailer_needs_disclosure(self):
+        self.assertFalse(self.owner_ai(body=None)[0])
+        self.assertFalse(self.owner_ai(body="Made with Claude.")[0])
+        # The empty template section names no tool.
+        self.assertFalse(self.owner_ai(body="## AI assistance and code provenance\n\n- AI tools and affected areas (or none):\n")[0])
+        # The tool must be named in the AI section, not elsewhere.
+        self.assertFalse(self.owner_ai(body="## Problem and scope\nClaude\n## AI assistance and code provenance\nnone\n")[0])
+    def test_owner_human_coauthor_still_needs_rights_review(self):
+        human="Co-authored-by: Jane Doe <jane@example.org>"
+        self.assertFalse(self.owner_ai(trailers=(human,))[0])
+        self.assertFalse(self.owner_ai(trailers=(self.AI,human))[0])
+        self.assertFalse(self.owner_ai(trailers=("Co-authored-by:",))[0])
+    def test_look_alike_ai_trailers_are_not_tools(self):
+        for t in ("Claude <noreply@anthropic.com.example>","Claude <jane@anthropic.com>","Claude <noreply@anthropic.com> Jane",
+                  "Jane Claude <noreply@anthropic.com>","Clаude <noreply@anthropic.com>"):
+            self.assertFalse(self.owner_ai(trailers=("Co-Authored-By: "+t,))[0],t)
+    def test_ai_trailer_grants_nothing_outside_owner_pull_requests(self):
+        owner={"id":1,"type":"User"}
+        # External author, even with recorded acceptance and disclosure.
+        self.assertFalse(self.owner_ai(authors=[self.a],opener=self.a,signers=[self.a])[0])
+        # Owner PR with a commit by another account.
+        self.assertFalse(self.owner_ai(authors=[owner,self.a],signers=[self.a])[0])
+        # Opened by someone else with commits attributed to the owner's account.
+        self.assertFalse(self.owner_ai(opener=self.a,signers=[self.a])[0])
+        # Owner PR from another repository, or from a deleted fork.
+        self.assertFalse(self.owner_ai(head_repo=11)[0])
+        self.assertFalse(self.owner_ai(head_repo=None)[0])
+        # Dependency bot.
+        bot={"id":49699333,"type":"Bot","login":"dependabot[bot]"}
+        self.assertFalse(self.owner_ai(authors=[bot],opener=bot)[0])
+    def test_codex_identities_are_not_accepted(self):
+        # No Codex or ChatGPT trailer has been used in this repository, so
+        # AI_ASSISTANTS lists none. Commits by the tool's own account are not
+        # owner commits either: they keep needing the rights review.
+        body=self.BODY.replace("Claude Code (Claude Opus 5.5)","Codex, ChatGPT")
+        for t in ("Codex <noreply@openai.com>","ChatGPT <noreply@openai.com>","MuPiBox AI-assisted development <noreply@openai.com>"):
+            self.assertFalse(self.owner_ai(trailers=("Co-authored-by: "+t,),body=body)[0],t)
+        codex={"id":4,"login":"codex","type":"User"}
+        self.assertFalse(self.owner_ai(trailers=(),body=body,authors=[codex])[0])
     def test_invalid_hash(self):self.assertFalse(self.check([self.a],[self.a],{**self.policy,"agreement_sha256":"0"*64}))
     def test_bot(self):self.assertTrue(self.check([{"id":49699333,"type":"Bot","login":"dependabot[bot]"}]));self.assertFalse(self.check([{"id":4,"type":"Bot","login":"other"}]))
     def test_workflow_run_identity(self):
