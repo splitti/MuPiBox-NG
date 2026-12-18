@@ -160,10 +160,14 @@ func run() error {
 	checkSpotify := flag.Bool("check-spotify", false, "exit successfully only if Spotify is enabled and its terms are confirmed")
 	ttsPrintManifest := flag.Bool("tts-print-manifest", false, "print the built-in Piper voice manifest as TSV (id, language, voice_family, quality, tier, model_url, config_url, license, source_url, speaker_id, model_id) and exit")
 	ttsSyncVoicesDir := flag.String("tts-sync-voices", "", "reconcile a downloaded voices directory against the manifest into the database (requires -config) and exit")
+	checkDatabase := flag.String("check-database", "", "check the integrity of a database file nobody writes to (for example an update backup) without changing it, and exit")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version)
 		return nil
+	}
+	if *checkDatabase != "" {
+		os.Exit(checkDatabaseFile(*checkDatabase, os.Stdout, os.Stderr))
 	}
 	if *ttsPrintManifest {
 		return printTTSManifest()

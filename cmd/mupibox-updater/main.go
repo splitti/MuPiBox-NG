@@ -173,7 +173,11 @@ func (r retryingHealthChecker) Healthy(ctx context.Context) error {
 	deadline := time.Now().Add(r.timeout)
 	var lastErr error
 	for time.Now().Before(deadline) {
-		if lastErr = r.inner.Healthy(ctx); lastErr == nil {
+		// A hanging attempt must not outlive the retry budget.
+		attemptCtx, cancel := context.WithDeadline(ctx, deadline)
+		lastErr = r.inner.Healthy(attemptCtx)
+		cancel()
+		if lastErr == nil {
 			return nil
 		}
 		select {
