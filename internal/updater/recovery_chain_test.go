@@ -36,7 +36,7 @@ func TestUpdateRecoveryChainFinishesOnLaterBoot(t *testing.T) {
 	defer hung.Close()
 	defer close(release) // runs first: lets Close return even if a request is stuck
 	engine.Health = HTTPHealthChecker{URL: hung.URL, Timeout: 50 * time.Millisecond}
-	services.failStopAt = services.stops + 2 // the candidate install stop succeeds, the rollback stop fails
+	services.failStopFrom = services.stops + 2 // the candidate install stop succeeds, every rollback stop fails
 
 	start := time.Now()
 	err := engine.Install(context.Background(), ChannelAlpha, v2)
@@ -48,8 +48,8 @@ func TestUpdateRecoveryChainFinishesOnLaterBoot(t *testing.T) {
 		t.Fatalf("live rollback stopped before switching, current=%q", current)
 	}
 
-	// First boot: the rollback switches back but the run ends during the
-	// runtime sync, before the database is restored.
+	// First boot: the rollback switches back but the run reaches its
+	// deadline during the runtime sync, before the database is restored.
 	firstBoot := &fakeSystemManager{}
 	bc := &BootConfirm{
 		Layout: layout, Paths: engine.Paths, Services: &fakeServices{}, Health: fakeHealth{fail: true},
@@ -68,8 +68,14 @@ func TestUpdateRecoveryChainFinishesOnLaterBoot(t *testing.T) {
 	if db := readDB(t, engine); db != "candidate-db" {
 		t.Fatalf("precondition: the database is not restored yet, got %q", db)
 	}
-	if firstBoot.rebootCalls != 0 {
-		t.Fatalf("an interrupted rollback must not reboot into a half-restored system, got %d", firstBoot.rebootCalls)
+	// The services are stopped by now. Waiting for someone to power-cycle
+	// the box would leave it without its backend; the next boot repeats the
+	// rollback from the top (bounded by maxRollbackBootAttempts).
+	if firstBoot.rebootCalls != 1 {
+		t.Fatalf("an interrupted rollback must request the reboot for its next attempt, got %d", firstBoot.rebootCalls)
+	}
+	if result := readLastBootConfirm(t, layout); result.Result != "rollback_retry_scheduled" || result.RebootStatus != "ok" {
+		t.Fatalf("last boot-confirm result=%+v", result)
 	}
 
 	// Second boot: the rollback runs again from the top and completes.

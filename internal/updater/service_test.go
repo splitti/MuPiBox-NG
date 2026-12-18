@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -127,8 +128,8 @@ func TestSystemctlServicesQuiescesPort80BeforeBackingUpAndRestoresIt(t *testing.
 func TestSystemctlServicesDoesNotEnableInactiveSocket(t *testing.T) {
 	var calls [][]string
 	s := &SystemctlServices{
-		Units: []string{"mupibox-ng.service"},
-		SocketUnits: []string{"mupibox-web-port80.socket"},
+		Units:          []string{"mupibox-ng.service"},
+		SocketUnits:    []string{"mupibox-web-port80.socket"},
 		DependentUnits: []string{"mupibox-web-port80.service"},
 		run: func(_ context.Context, args ...string) error {
 			calls = append(calls, append([]string{}, args...))
@@ -158,7 +159,7 @@ func TestSystemctlServicesDoesNotEnableInactiveSocket(t *testing.T) {
 func TestSystemctlServicesRefusesToStopBackendIfListenerRemainsActive(t *testing.T) {
 	var calls [][]string
 	s := &SystemctlServices{
-		Units: []string{"mupibox-ng.service"},
+		Units:       []string{"mupibox-ng.service"},
 		SocketUnits: []string{"mupibox-web-port80.socket"},
 		run: func(_ context.Context, args ...string) error {
 			calls = append(calls, append([]string{}, args...))
@@ -255,5 +256,99 @@ func TestHTTPHealthCheckerEndsHungRequest(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("explicit timeout ignored: %s", elapsed)
+	}
+}
+
+// A failed stop job is checked unit by unit: units that are inactive or
+// failed (or not installed, which systemd reports as inactive) count as
+// stopped; anything else keeps the error, because the database must not be
+// restored under a running process.
+func TestSystemctlServicesStopFailureVerifiesUnitStates(t *testing.T) {
+	cases := []struct {
+		name    string
+		states  map[string]string
+		query   error
+		wantErr string
+	}{
+		{name: "all stopped", states: map[string]string{"mupibox-ng.service": "inactive", "mupibox-ui.service": "failed"}},
+		{name: "deactivating", states: map[string]string{"mupibox-ng.service": "deactivating", "mupibox-ui.service": "inactive"}, wantErr: "still running: mupibox-ng.service (deactivating)"},
+		{name: "state unknown", query: errors.New("bus unavailable"), wantErr: "unit state unknown"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := SystemctlServices{
+				Units:         []string{"mupibox-ng.service"},
+				OptionalUnits: []string{"mupibox-ui.service"},
+				run: func(_ context.Context, args ...string) error {
+					if args[0] == "stop" {
+						return errors.New("job failed")
+					}
+					return nil
+				},
+				query: func(_ context.Context, args ...string) (string, error) {
+					if tc.query != nil {
+						return "", tc.query
+					}
+					want := []string{"show", "--property=ActiveState", "--value"}
+					if !reflect.DeepEqual(args[:3], want) {
+						t.Fatalf("query args=%v", args)
+					}
+					return tc.states[args[3]], nil
+				},
+			}
+			err := s.Stop(context.Background())
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Fatalf("units are stopped, got %v", err)
+			case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+				t.Fatalf("err=%v, want %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+// StartIssues reports what Start left out without failing, and is reset
+// by the next Start.
+func TestSystemctlServicesStartIssues(t *testing.T) {
+	failOptional := true
+	socketActive := true
+	s := &SystemctlServices{
+		Units:         []string{"mupibox-ng.service"},
+		OptionalUnits: []string{"mupibox-ui.service"},
+		SocketUnits:   []string{"mupibox-web-port80.socket"},
+		run: func(_ context.Context, args ...string) error {
+			switch {
+			case args[0] == "is-active" && socketActive:
+				return nil
+			case args[0] == "is-active":
+				return errors.New("inactive")
+			case args[0] == "stop" && args[1] == "mupibox-web-port80.socket":
+				socketActive = false
+			case args[0] == "start" && args[1] == "mupibox-ui.service" && failOptional:
+				return errors.New("display unavailable")
+			case args[0] == "start" && args[1] == "mupibox-web-port80.socket" && failOptional:
+				return errors.New("address already in use")
+			case args[0] == "start" && args[1] == "mupibox-web-port80.socket":
+				socketActive = true
+			}
+			return nil
+		},
+	}
+	if err := s.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	issues := strings.Join(s.StartIssues(), "; ")
+	if !strings.Contains(issues, "optional services") || !strings.Contains(issues, "mupibox-web-port80.socket") {
+		t.Fatalf("issues=%q", issues)
+	}
+	failOptional = false
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.StartIssues(); len(got) != 0 {
+		t.Fatalf("a complete start must clear the issues, got %v", got)
 	}
 }

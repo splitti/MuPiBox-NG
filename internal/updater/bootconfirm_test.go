@@ -107,6 +107,34 @@ func (f *bootconfirmFixture) bootConfirm(services ServiceController, health Heal
 	}
 }
 
+// expectRestoredAndClose: a boot rollback keeps the cycle open across its
+// reboot, with the restore recorded; the next boot finds the previous
+// release healthy and closes the cycle without stopping, restoring or
+// rebooting again.
+func (f *bootconfirmFixture) expectRestoredAndClose(t *testing.T) {
+	t.Helper()
+	marker, err := f.layout.ReadPendingMarker()
+	if err != nil || marker == nil || marker.RestoredAt == "" || marker.Phase != PhaseRollbackInProgress {
+		t.Fatalf("expected a restored rollback kept open across its reboot, got %+v err %v", marker, err)
+	}
+	if r := readLastBootConfirm(t, f.layout); r.Result != "rollback_restored" {
+		t.Fatalf("expected rollback_restored before the reboot, got %+v", r)
+	}
+	services, system := &fakeServices{}, &fakeSystemManager{}
+	if err := f.bootConfirm(services, fakeHealth{}, system).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if marker, err := f.layout.ReadPendingMarker(); err != nil || marker != nil {
+		t.Fatalf("expected the next boot to close the rollback, got %+v err %v", marker, err)
+	}
+	if services.stopCalls != 0 || system.rebootCalls != 0 {
+		t.Fatalf("closing must not stop or reboot: stops=%d reboots=%d", services.stopCalls, system.rebootCalls)
+	}
+	if r := readLastBootConfirm(t, f.layout); r.Result != "rolled_back" {
+		t.Fatalf("expected rolled_back, got %+v", r)
+	}
+}
+
 // ---------------------------------------------------------------------
 // Marker I/O
 // ---------------------------------------------------------------------
@@ -245,8 +273,10 @@ func TestBootConfirmAwaitingCandidateNotDurableCleansUpWithoutRollback(t *testin
 		t.Fatal(err)
 	}
 
+	// The previous release runs healthy on the data: nothing to restore.
+	// (Unhealthy: TestBootConfirmAwaitingWithPreviousActiveRestoresWhenUnhealthy.)
 	services := &fakeServices{}
-	bc := f.bootConfirm(services, fakeHealth{fail: true}, &fakeSystemManager{})
+	bc := f.bootConfirm(services, fakeHealth{}, &fakeSystemManager{})
 	if err := bc.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -315,9 +345,7 @@ func TestBootConfirmAwaitingSecondFailedBootTriggersRollback(t *testing.T) {
 	if current != "0.1.0" {
 		t.Fatalf("expected rollback to 0.1.0 after the second failed boot, got %q", current)
 	}
-	if marker, err := f.layout.ReadPendingMarker(); err != nil || marker != nil {
-		t.Fatalf("expected the rollback to complete and the marker to be gone, got %+v err %v", marker, err)
-	}
+	f.expectRestoredAndClose(t)
 }
 
 // ---------------------------------------------------------------------
@@ -375,9 +403,7 @@ func TestBootConfirmRollbackRestoresPreviousVersionRuntimeAndDB(t *testing.T) {
 	if system.rebootCalls != 1 {
 		t.Fatalf("expected exactly one reboot after a completed rollback, got %d", system.rebootCalls)
 	}
-	if marker, err := f.layout.ReadPendingMarker(); err != nil || marker != nil {
-		t.Fatalf("expected marker gone after a verified rollback, got %+v err %v", marker, err)
-	}
+	f.expectRestoredAndClose(t)
 	confirmed, _ := f.layout.ReadConfirmedVersion()
 	if confirmed != "0.1.0" {
 		t.Fatalf("expected confirmed-version=0.1.0 after rollback, got %q", confirmed)
@@ -430,9 +456,7 @@ func TestBootConfirmRollbackResumesAfterInterruption(t *testing.T) {
 	if err != nil || string(dbContent) != "restored-db-content" {
 		t.Fatalf("expected the resumed rollback to still restore the DB, got %q err %v", dbContent, err)
 	}
-	if marker, err := f.layout.ReadPendingMarker(); err != nil || marker != nil {
-		t.Fatalf("expected the resumed rollback to complete and the marker to be gone, got %+v err %v", marker, err)
-	}
+	f.expectRestoredAndClose(t)
 }
 
 func TestBootConfirmRollbackCapTriggersRecoveryFailed(t *testing.T) {
@@ -919,9 +943,7 @@ func TestBootConfirmDefersRollbackWhenRunBudgetIsShort(t *testing.T) {
 	if db, _ := os.ReadFile(f.paths.Database); string(db) != "restored-db" {
 		t.Fatalf("database not restored: %q", db)
 	}
-	if marker, err := f.layout.ReadPendingMarker(); err != nil || marker != nil {
-		t.Fatalf("expected the rollback to close the cycle, got %+v err %v", marker, err)
-	}
+	f.expectRestoredAndClose(t)
 }
 
 // With enough time left the rollback still runs in the same boot.

@@ -84,6 +84,37 @@ is enabled. The public initial password and Dropbear settings are retained
 for compatibility. See [SECURITY.md](SECURITY.md). Do not use the installation
 scripts on a production device for development testing.
 
+### Update recovery state (`internal/updater`)
+
+An update keeps `/opt/mupibox-release/state/pending.json` until a real boot confirms the
+candidate or a rollback is verified. The rules the tests pin down:
+
+- A rollback first checks the pre-update backup (`backup-manifest.json`, file
+  sizes; backups without a manifest need a non-empty database copy) and the
+  free space. An unusable backup ends the cycle in `recovery_failed` and the
+  candidate stays active with its own data; a full card changes nothing and
+  waits for the next boot.
+- The phase moves to `rollback_in_progress` before any service is stopped.
+  The backup is never restored while a stop is unconfirmed: a failed stop job
+  is accepted only if every unit is `inactive` or `failed`.
+- After the restore, the database, its SQLite sidecars and the system config
+  are compared with the backup, and `restored_at` is recorded. Later attempts
+  never restore again; they health-check the previous release and close the
+  cycle as `rolled_back` or `rolled_back_unhealthy`.
+- A live rollback closes the cycle only when the previous release passes its
+  health check. A listener or optional service that did not come back is
+  reported in the status error, not treated as a failed rollback.
+- Boot rollbacks are bounded by three attempts. A failed attempt reboots; the
+  last one ends in `recovery_failed` and starts the services again.
+- `mupibox-boot-confirm.service` allows the 120 s run plus a 30 s reserve, so
+  a run that reaches its own deadline still records its result and requests
+  the reboot.
+
+Results are written to `/opt/mupibox-release/state/last-boot-confirm.json` and logged as
+`boot-confirm: result=...`. All of this is covered by simulated tests only;
+power loss, slow SD cards and real systemd stop behavior still need checking
+on a recoverable test device.
+
 
 ## Community app browser pairing
 

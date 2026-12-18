@@ -2,6 +2,7 @@ package updater
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -451,9 +452,19 @@ func (e *Engine) Install(ctx context.Context, channel Channel, release *Release)
 	return nil
 }
 
+// serviceRecoveryTimeout bounds a best-effort service start on a failure
+// path. It runs on a fresh context: the caller's may already be used up, and
+// the box must not stay without its backend because of that.
+const serviceRecoveryTimeout = time.Minute
+
 func (e *Engine) restartBestEffort(ctx context.Context) {
-	if e.Services != nil {
-		_ = e.Services.Start(ctx)
+	if e.Services == nil {
+		return
+	}
+	startCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serviceRecoveryTimeout)
+	defer cancel()
+	if err := e.Services.Start(startCtx); err != nil {
+		fmt.Fprintf(os.Stderr, "WARNING: restarting services failed: %v\n", err)
 	}
 }
 
@@ -476,63 +487,173 @@ const recoveryRebootTimeout = 30 * time.Second
 // which the old release/state genuinely need to come back, not just an
 // aborted attempt that never touched the active symlink.
 //
-// Success is reported only after every step was verified. Otherwise
-// pending.json is kept in rollback_in_progress and a reboot is requested:
-// mupibox-boot-confirm then repeats the idempotent rollback from the top.
+// Recovery contract:
+//  1. An unusable backup ends the cycle in recovery_failed and leaves the
+//     candidate active with its own data: the previous release never runs
+//     on the candidate's database. A restore that does not fit on the card
+//     waits for the next boot without changing anything.
+//  2. pending.json moves to rollback_in_progress before anything changes.
+//     If that cannot be recorded, nothing is changed and boot confirmation
+//     decides after a reboot; a power cut can therefore never leave the
+//     previous release active with the candidate's data behind a marker
+//     that says the update is still awaiting confirmation.
+//  3. rollbackLive stops (with bounded retries), activates the previous
+//     release, restores, verifies the restore against the backup, records
+//     RestoredAt, starts and health-checks the previous release.
+//  4. Only a verified rollback removes pending.json. Anything else keeps
+//     rollback_in_progress and requests a reboot: mupibox-boot-confirm
+//     resumes the idempotent rollback.
 func (e *Engine) rollback(ctx context.Context, release *Release, channel Channel, previousVersion, backupDir string, cause error) error {
 	e.writeStatus(StateRunning, StageRollingBack, release.Version, channel, "rolling back to "+previousVersion, cause.Error())
 	rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), liveRollbackTimeout)
 	defer cancel()
-	if err := e.rollbackLive(rollbackCtx, previousVersion, backupDir); err != nil {
+
+	marker, err := e.Layout.ReadPendingMarker()
+	if err == nil && marker == nil {
+		err = errors.New("pending marker missing")
+	}
+	if err != nil {
+		return e.rollbackNotStarted(ctx, release, channel, previousVersion, cause, fmt.Errorf("read recovery state: %w", err))
+	}
+	if checkErr := CheckRestorable(e.Paths, backupDir); checkErr != nil {
+		if errors.Is(checkErr, ErrBackupUnusable) {
+			return e.rollbackImpossible(ctx, release, channel, *marker, previousVersion, cause, checkErr)
+		}
+		return e.rollbackDeferred(ctx, release, channel, *marker, previousVersion, cause, checkErr)
+	}
+	if marker.Phase != PhaseRollbackInProgress {
+		m, err := e.Layout.TransitionPhase(*marker, PhaseRollbackInProgress)
+		if err != nil {
+			return e.rollbackNotStarted(ctx, release, channel, previousVersion, cause, fmt.Errorf("record rollback: %w", err))
+		}
+		marker = &m
+	}
+	issues, err := e.rollbackLive(rollbackCtx, *marker, previousVersion, backupDir)
+	if err != nil {
 		return e.handOverRollback(ctx, release, channel, previousVersion, cause, err)
 	}
-	// The verified rollback ran synchronously within the same Install()
-	// call that created pending.json -- there is nothing left for a later
-	// boot to confirm or resume. A marker that cannot be removed is still
-	// harmless: with current == PreviousVersion boot confirmation only
-	// cleans it up.
 	if err := e.Layout.DeletePendingMarker(); err != nil {
+		// RestoredAt is recorded, so boot confirmation only closes the cycle
+		// and does not restore the backup over newer data again.
 		fmt.Fprintf(os.Stderr, "WARNING: removing pending marker after rollback failed: %v\n", err)
 	}
-	e.writeStatus(StateFailed, StageFailed, release.Version, channel, "rolled back to "+previousVersion, cause.Error())
+	// The message stays "rolled back to <version>" (the admin page
+	// recognizes it); what the previous release runs without is part of the
+	// error text it shows, so a port conflict stays visible without making
+	// the rollback count as failed.
+	errText := cause.Error()
+	if len(issues) > 0 {
+		errText += "; after the rollback: " + strings.Join(issues, "; ")
+	}
+	e.writeStatus(StateFailed, StageFailed, release.Version, channel, "rolled back to "+previousVersion, errText)
 	return fmt.Errorf("update failed after activation, rolled back to %s: %w", previousVersion, cause)
 }
 
 // rollbackLive stops the candidate before the release and the database are
 // swapped back -- systemctl start leaves a running unit alone, so without
 // the stop the candidate keeps running on the restored database -- and
-// then starts the previous release.
-func (e *Engine) rollbackLive(ctx context.Context, previousVersion, backupDir string) error {
-	if e.Services != nil {
-		if err := e.Services.Stop(ctx); err != nil {
-			return fmt.Errorf("stop candidate services: %w", err)
-		}
+// then starts the previous release. It returns what the previous release
+// runs without (optional units, listeners), which does not fail it.
+func (e *Engine) rollbackLive(ctx context.Context, marker PendingMarker, previousVersion, backupDir string) ([]string, error) {
+	if err := stopForRestore(ctx, e.Services); err != nil {
+		return nil, fmt.Errorf("stop candidate services: %w", err)
 	}
 	if previousVersion != "" {
 		if _, err := e.Layout.Activate(previousVersion); err != nil {
-			return fmt.Errorf("activate %s: %w", previousVersion, err)
+			return nil, fmt.Errorf("activate %s: %w", previousVersion, err)
 		}
 		current, err := e.Layout.CurrentVersion()
 		if err != nil {
-			return fmt.Errorf("verify active release: %w", err)
+			return nil, fmt.Errorf("verify active release: %w", err)
 		}
 		if current != previousVersion {
-			return fmt.Errorf("active release is %q, expected %q", current, previousVersion)
+			return nil, fmt.Errorf("active release is %q, expected %q", current, previousVersion)
 		}
 	}
-	if err := Restore(e.Paths, backupDir); err != nil {
-		return fmt.Errorf("restore persistent state: %w", err)
+	if err := restoreBackup(e.Paths, backupDir); err != nil {
+		return nil, fmt.Errorf("restore persistent state: %w", err)
+	}
+	if err := VerifyRestored(e.Paths, backupDir); err != nil {
+		return nil, fmt.Errorf("verify restored state: %w", err)
+	}
+	if _, err := e.Layout.MarkRestored(marker); err != nil {
+		return nil, fmt.Errorf("record restored state: %w", err)
 	}
 	if e.Services != nil {
 		if err := e.Services.Start(ctx); err != nil {
-			return fmt.Errorf("start previous release: %w", err)
+			return nil, fmt.Errorf("start previous release: %w", err)
 		}
 	}
-	return nil
+	if e.Health != nil {
+		if err := e.Health.Healthy(ctx); err != nil {
+			return nil, fmt.Errorf("previous release unhealthy after restore: %w", err)
+		}
+	}
+	if reporter, ok := e.Services.(interface{ StartIssues() []string }); ok {
+		return reporter.StartIssues(), nil
+	}
+	return nil, nil
+}
+
+// rollbackNotStarted: the rollback intent could not be recorded, so nothing
+// is changed. The candidate stays active with its data; after the reboot
+// boot confirmation evaluates it and rolls back from a durable marker.
+func (e *Engine) rollbackNotStarted(ctx context.Context, release *Release, channel Channel, previousVersion string, cause, reason error) error {
+	e.writeStatus(StateFailed, StageFailed, release.Version, channel,
+		"rollback to "+previousVersion+" not started; boot confirmation decides after reboot",
+		fmt.Sprintf("%v; %v", cause, reason))
+	e.requestRecoveryReboot(ctx)
+	return fmt.Errorf("update failed after activation; rollback to %s not started (%v): %w", previousVersion, reason, cause)
+}
+
+// rollbackImpossible: the backup cannot bring back a consistent state. The
+// cycle ends in recovery_failed (no further automatic action) and the
+// candidate stays active with its own data.
+func (e *Engine) rollbackImpossible(ctx context.Context, release *Release, channel Channel, marker PendingMarker, previousVersion string, cause, reason error) error {
+	if _, err := e.Layout.TransitionPhase(marker, PhaseRecoveryFailed); err != nil {
+		fmt.Fprintf(os.Stderr, "WARNING: recording recovery_failed failed: %v\n", err)
+	}
+	e.writeStatus(StateFailed, StageFailed, release.Version, channel,
+		"rollback to "+previousVersion+" impossible; "+release.Version+" stays active with its data",
+		fmt.Sprintf("%v; %v", cause, reason))
+	e.restartBestEffort(ctx)
+	return fmt.Errorf("update failed after activation; rollback to %s impossible (%v): %w", previousVersion, reason, cause)
+}
+
+// rollbackDeferred: the restore cannot run right now (a full card), and
+// nothing has changed. The rollback is recorded and runs on the next boot.
+func (e *Engine) rollbackDeferred(ctx context.Context, release *Release, channel Channel, marker PendingMarker, previousVersion string, cause, reason error) error {
+	if marker.Phase != PhaseRollbackInProgress {
+		if _, err := e.Layout.TransitionPhase(marker, PhaseRollbackInProgress); err != nil {
+			fmt.Fprintf(os.Stderr, "WARNING: recording deferred rollback failed: %v\n", err)
+		}
+	}
+	e.writeStatus(StateFailed, StageFailed, release.Version, channel,
+		"rollback to "+previousVersion+" waits for the next boot",
+		fmt.Sprintf("%v; %v", cause, reason))
+	e.restartBestEffort(ctx)
+	return fmt.Errorf("update failed after activation; rollback to %s deferred (%v): %w", previousVersion, reason, cause)
+}
+
+// requestRecoveryReboot asks for the reboot that lets boot confirmation
+// take over. If the request fails, the services are started again, so the
+// box is not left without its backend until someone power-cycles it; the
+// durable marker still makes the next boot resume.
+func (e *Engine) requestRecoveryReboot(ctx context.Context) {
+	if e.System == nil {
+		e.restartBestEffort(ctx)
+		return
+	}
+	rebootCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recoveryRebootTimeout)
+	defer cancel()
+	if err := e.System.Reboot(rebootCtx); err != nil {
+		fmt.Fprintf(os.Stderr, "WARNING: triggering recovery reboot failed: %v\n", err)
+		e.restartBestEffort(ctx)
+	}
 }
 
 // handOverRollback keeps the recovery state for the next attempt: the
-// pending marker moves to rollback_in_progress (fresh attempt budget) and a
+// pending marker is in rollback_in_progress (fresh attempt budget) and a
 // reboot lets mupibox-boot-confirm finish the rollback before the box is
 // used again.
 func (e *Engine) handOverRollback(ctx context.Context, release *Release, channel Channel, previousVersion string, cause, rollbackErr error) error {
@@ -550,12 +671,6 @@ func (e *Engine) handOverRollback(ctx context.Context, release *Release, channel
 	e.writeStatus(StateFailed, StageFailed, release.Version, channel,
 		"rollback to "+previousVersion+" incomplete, finishing after reboot",
 		fmt.Sprintf("%v; live rollback: %v", cause, rollbackErr))
-	if e.System != nil {
-		rebootCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recoveryRebootTimeout)
-		defer cancel()
-		if err := e.System.Reboot(rebootCtx); err != nil {
-			fmt.Fprintf(os.Stderr, "WARNING: triggering recovery reboot failed: %v\n", err)
-		}
-	}
+	e.requestRecoveryReboot(ctx)
 	return fmt.Errorf("update failed after activation; live rollback to %s incomplete (%v), boot confirmation resumes it: %w", previousVersion, rollbackErr, cause)
 }

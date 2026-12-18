@@ -38,11 +38,12 @@ const (
 	defaultOptionalUnits = "mupibox-ui.service,mupibox-spotify.service,mupibox-sendspin.service"
 	// runTimeout bounds the whole boot-confirm run (health retry budget
 	// plus rollback work) -- generous for a Pi 3 cold boot, but still
-	// bounded so a stuck run does not block the boot indefinitely;
-	// TimeoutStartSec in the unit file is the outer, systemd-level bound
-	// and must stay equal. A never-healthy candidate uses the 60 s health
-	// budget plus one retry pause; the rest must cover the rollback's 45 s
-	// minimum, or the rollback waits for one more boot.
+	// bounded so a stuck run does not block the boot indefinitely. The
+	// unit's TimeoutStartSec is this plus updater.BootConfirmShutdownReserve,
+	// so a run that reaches its deadline can still record its result and
+	// request the reboot before systemd stops it. A never-healthy candidate
+	// uses the 60 s health budget plus one retry pause; the rest must cover
+	// the rollback's 45 s minimum, or the rollback waits for one more boot.
 	runTimeout = 120 * time.Second
 )
 

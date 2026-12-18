@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"mupibox/internal/updater"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,14 +30,15 @@ func TestSplitCommaListEmpty(t *testing.T) {
 }
 
 // The run's own deadline decides whether a rollback still fits into it; it
-// is only meaningful if systemd does not end the run earlier.
+// is only meaningful if systemd does not end the run earlier, and systemd
+// must leave the reserve for recording the result and the reboot request.
 func TestRunTimeoutMatchesUnitTimeout(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "deploy", "mupibox-boot-confirm.service"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf("TimeoutStartSec=%d\n", int(runTimeout/time.Second))
+	want := fmt.Sprintf("TimeoutStartSec=%d\n", int((runTimeout+updater.BootConfirmShutdownReserve)/time.Second))
 	if !strings.Contains(string(raw), want) {
-		t.Fatalf("unit file and runTimeout disagree: want %q in the unit", strings.TrimSpace(want))
+		t.Fatalf("unit file, runTimeout and reserve disagree: want %q in the unit", strings.TrimSpace(want))
 	}
 }

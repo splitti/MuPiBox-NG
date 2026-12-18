@@ -14,10 +14,12 @@ User=root
 # boot_attempts budget (see bootconfirm.go), not systemd's restart
 # semantics. A stuck run is bounded by TimeoutStartSec, not retried here.
 RemainAfterExit=yes
-# Equal to runTimeout in cmd/mupibox-boot-confirm: the 60 s health budget
+# runTimeout in cmd/mupibox-boot-confirm (120 s: the 60 s health budget
 # plus the rollback minimum of 45 s, so a failed candidate is rolled back
-# in the same run. Only boots with an open update cycle run this unit.
-TimeoutStartSec=120
+# in the same run) plus a 30 s reserve, so a run that reaches its own
+# deadline can still record its result and request the reboot before
+# systemd stops it. Only boots with an open update cycle run this unit.
+TimeoutStartSec=150
 # Installed and updated exclusively via Engine's InstallRecoveryBootstrap
 # at the stable recovery path, independent of the "current" release
 # symlink -- this binary must remain runnable even when current points

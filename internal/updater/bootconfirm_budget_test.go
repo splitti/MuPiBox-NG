@@ -10,8 +10,14 @@ import (
 	"time"
 )
 
-// bootConfirmUnitTimeout reads TimeoutStartSec from the shipped unit: the
-// systemd bound the whole boot-confirm run must fit into.
+// bootConfirmRunTimeout is the run budget the shipped unit leaves for the
+// boot-confirm run: TimeoutStartSec minus the shutdown reserve.
+func bootConfirmRunTimeout(t *testing.T) time.Duration {
+	t.Helper()
+	return bootConfirmUnitTimeout(t) - BootConfirmShutdownReserve
+}
+
+// bootConfirmUnitTimeout reads TimeoutStartSec from the shipped unit.
 func bootConfirmUnitTimeout(t *testing.T) time.Duration {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "deploy", recoveryUnitName))
@@ -38,10 +44,10 @@ func bootConfirmUnitTimeout(t *testing.T) time.Duration {
 func TestBootConfirmDefaultBudgetsLeaveRoomForSameRunRollback(t *testing.T) {
 	var defaults BootConfirm
 	defaults.defaults()
-	run := bootConfirmUnitTimeout(t)
+	run := bootConfirmRunTimeout(t)
 	health := defaults.HealthTimeout + defaults.HealthRetryDelay
 	if left := run - health; left < defaults.RollbackMinBudget {
-		t.Fatalf("TimeoutStartSec=%s leaves %s after a %s health evaluation, below the %s rollback minimum: "+
+		t.Fatalf("a %s run leaves %s after a %s health evaluation, below the %s rollback minimum: "+
 			"every never-healthy candidate needs an extra reboot before its rollback", run, left, health, defaults.RollbackMinBudget)
 	}
 }
@@ -69,7 +75,7 @@ func TestBootConfirmDefaultBudgetsRollBackNeverHealthyCandidateInSameRun(t *test
 	const scale = 50
 	var defaults BootConfirm
 	defaults.defaults()
-	run := bootConfirmUnitTimeout(t) / scale
+	run := bootConfirmRunTimeout(t) / scale
 
 	f := newBootconfirmFixture(t)
 	f.makeRelease("0.1.0", nil, true)

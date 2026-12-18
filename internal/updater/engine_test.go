@@ -47,6 +47,20 @@ func (f fakeHealth) Healthy(ctx context.Context) error {
 	return nil
 }
 
+// versionHealth fails only while one release is active: a candidate that
+// never becomes healthy, with a healthy previous release.
+type versionHealth struct {
+	layout    Layout
+	unhealthy string
+}
+
+func (h versionHealth) Healthy(ctx context.Context) error {
+	if current, _ := h.layout.CurrentVersion(); current == h.unhealthy {
+		return errors.New("simulated health check failure of " + current)
+	}
+	return nil
+}
+
 // fakeSystemManager lets tests cover release-runtime sync, the
 // confirmation reboot and its retry/fallback without systemd or root.
 type fakeSystemManager struct {
@@ -302,7 +316,7 @@ func TestEngineInstallRollsBackOnHealthCheckFailure(t *testing.T) {
 	}
 
 	// Now attempt v2 with a failing health check.
-	engine.Health = fakeHealth{fail: true}
+	engine.Health = versionHealth{layout: layout, unhealthy: "0.1.0-alpha.2"}
 	artifactV2, sumV2 := buildArtifact(t, root, "0.1.0-alpha.2", map[string]string{"bin/mupibox": "binary-v2"})
 	releaseV2 := &Release{Version: "0.1.0-alpha.2", ArtifactURL: "file://" + artifactV2, SHA256: sumV2, Architecture: "arm64"}
 	if err := engine.Install(context.Background(), ChannelAlpha, releaseV2); err == nil {

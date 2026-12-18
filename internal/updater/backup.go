@@ -63,7 +63,14 @@ func Backup(paths PersistentPaths, backupRoot string) (string, error) {
 		}
 	}
 	// Make the directory entries themselves durable: a rollback after a power
-	// cut must never find an empty or half-written backup (audit E1).
+	// cut must never find an empty or half-written backup (audit E1). The
+	// manifest comes last, so it only exists for a complete backup.
+	if err := fsyncTree(dir); err != nil {
+		return "", fmt.Errorf("sync backup: %w", err)
+	}
+	if err := writeBackupManifest(dir); err != nil {
+		return "", fmt.Errorf("write backup manifest: %w", err)
+	}
 	if err := fsyncTree(dir); err != nil {
 		return "", fmt.Errorf("sync backup: %w", err)
 	}

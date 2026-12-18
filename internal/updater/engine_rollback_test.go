@@ -25,6 +25,7 @@ type systemdLikeServices struct {
 	events        []string
 	stops, starts int
 	failStopAt    int // 1-based call number, 0 = never
+	failStopFrom  int // every stop from this 1-based call number on fails, 0 = never
 	failStartAt   int
 	onStart       func(current string)
 }
@@ -34,7 +35,7 @@ func (s *systemdLikeServices) Stop(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if s.stops == s.failStopAt {
+	if s.stops == s.failStopAt || (s.failStopFrom > 0 && s.stops >= s.failStopFrom) {
 		return errors.New("simulated stop timeout")
 	}
 	s.active, s.running = false, ""
@@ -111,7 +112,7 @@ func readDB(t *testing.T, engine *Engine) string {
 // is a no-op and the candidate keeps running on the restored database.
 func TestEngineLiveRollbackStopsCandidateBeforeRestoring(t *testing.T) {
 	engine, layout, services, system, v2 := newRollbackScenario(t)
-	engine.Health = fakeHealth{fail: true}
+	engine.Health = versionHealth{layout: layout, unhealthy: rollbackV2}
 	if err := engine.Install(context.Background(), ChannelAlpha, v2); err == nil {
 		t.Fatal("expected the failing candidate install to return an error")
 	}
@@ -195,16 +196,14 @@ func expectRollbackHandedOver(t *testing.T, engine *Engine, layout Layout, syste
 	}
 }
 
-// finishRollbackOnBoot runs the next boot's boot confirmation against the
-// state the engine left behind.
+// finishRollbackOnBoot runs boot confirmation on the following boots
+// against the state the engine left behind, with a healthy previous
+// release: the rollback completes (restore and reboot, unless the engine
+// had already restored) and the cycle closes.
 func finishRollbackOnBoot(t *testing.T, engine *Engine, layout Layout) {
 	t.Helper()
-	bc := &BootConfirm{
-		Layout: layout, Paths: engine.Paths, Services: &fakeServices{}, Health: fakeHealth{fail: true},
-		System: &fakeSystemManager{}, Status: engine.Status, RebootRetryDelay: time.Millisecond,
-	}
-	if err := bc.Run(context.Background()); err != nil {
-		t.Fatalf("boot confirmation could not finish the rollback: %v", err)
+	if boots := bootConfirmUntilClosed(t, engine, layout); boots > 2 {
+		t.Fatalf("rollback took %d boots", boots)
 	}
 	if current, _ := layout.CurrentVersion(); current != rollbackV1 {
 		t.Fatalf("after boot rollback current=%q want %q", current, rollbackV1)
@@ -212,17 +211,21 @@ func finishRollbackOnBoot(t *testing.T, engine *Engine, layout Layout) {
 	if db := readDB(t, engine); db != "original-db" {
 		t.Fatalf("after boot rollback database=%q", db)
 	}
-	if marker, err := layout.ReadPendingMarker(); err != nil || marker != nil {
-		t.Fatalf("boot rollback must close the cycle, marker=%+v err=%v", marker, err)
+	if result := readLastBootConfirm(t, layout); result.Result != "rolled_back" {
+		t.Fatalf("last boot-confirm result=%+v", result)
 	}
 }
 
 func TestEngineLiveRollbackStopFailureHandsOverToBootConfirm(t *testing.T) {
 	engine, layout, services, system, v2 := newRollbackScenario(t)
-	engine.Health = fakeHealth{fail: true}
-	services.failStopAt = services.stops + 2 // candidate install stop succeeds, rollback stop fails
+	engine.Health = versionHealth{layout: layout, unhealthy: rollbackV2}
+	services.failStopFrom = services.stops + 2 // candidate install stop succeeds, every rollback stop fails
+	before := services.stops
 	err := engine.Install(context.Background(), ChannelAlpha, v2)
 	expectRollbackHandedOver(t, engine, layout, system, err)
+	if tries := services.stops - before - 1; tries != stopAttempts {
+		t.Fatalf("rollback stop attempts=%d, want the bounded %d", tries, stopAttempts)
+	}
 	if current, _ := layout.CurrentVersion(); current != rollbackV2 {
 		t.Fatalf("nothing may be swapped under a candidate that could not be stopped, current=%q", current)
 	}
@@ -234,16 +237,46 @@ func TestEngineLiveRollbackStopFailureHandsOverToBootConfirm(t *testing.T) {
 
 func TestEngineLiveRollbackStartFailureKeepsRecoveryState(t *testing.T) {
 	engine, layout, services, system, v2 := newRollbackScenario(t)
-	engine.Health = fakeHealth{fail: true}
+	engine.Health = versionHealth{layout: layout, unhealthy: rollbackV2}
 	services.failStartAt = services.starts + 2 // candidate starts, previous release does not
 	err := engine.Install(context.Background(), ChannelAlpha, v2)
 	expectRollbackHandedOver(t, engine, layout, system, err)
 	finishRollbackOnBoot(t, engine, layout)
 }
 
+// The restore itself fails after the backup was found complete (here the
+// live database path cannot be replaced): the recovery state stays for boot
+// confirmation.
 func TestEngineLiveRollbackRestoreFailureKeepsRecoveryState(t *testing.T) {
 	engine, layout, services, system, v2 := newRollbackScenario(t)
-	engine.Health = fakeHealth{fail: true}
+	engine.Health = versionHealth{layout: layout, unhealthy: rollbackV2}
+	candidateWrites := services.onStart
+	services.onStart = func(current string) {
+		candidateWrites(current)
+		if current != rollbackV2 {
+			return
+		}
+		if err := os.Remove(engine.Paths.Database); err != nil {
+			t.Error(err)
+		}
+		if err := os.Mkdir(engine.Paths.Database, 0700); err != nil {
+			t.Error(err)
+		}
+	}
+	err := engine.Install(context.Background(), ChannelAlpha, v2)
+	expectRollbackHandedOver(t, engine, layout, system, err)
+	if marker, _ := layout.ReadPendingMarker(); marker == nil || marker.RestoredAt != "" {
+		t.Fatalf("a failed restore must not be recorded as restored: %+v", marker)
+	}
+}
+
+// A backup that does not match its manifest cannot bring back a consistent
+// state. Nothing is stopped or swapped: the candidate stays active with its
+// own data (never the previous release on the candidate's database), the
+// cycle ends in recovery_failed and no reboot loop starts.
+func TestEngineLiveRollbackWithDamagedBackupKeepsCandidate(t *testing.T) {
+	engine, layout, services, system, v2 := newRollbackScenario(t)
+	engine.Health = versionHealth{layout: layout, unhealthy: rollbackV2}
 	candidateWrites := services.onStart
 	services.onStart = func(current string) {
 		candidateWrites(current)
@@ -255,15 +288,33 @@ func TestEngineLiveRollbackRestoreFailureKeepsRecoveryState(t *testing.T) {
 			t.Errorf("marker missing while the candidate runs: %+v %v", marker, err)
 			return
 		}
-		// Make the database backup unreadable as a file.
-		backupDB := filepath.Join(marker.BackupDir, "mupibox.db")
-		if err := os.Remove(backupDB); err != nil {
-			t.Error(err)
-		}
-		if err := os.Mkdir(backupDB, 0700); err != nil {
+		if err := os.Truncate(filepath.Join(marker.BackupDir, "mupibox.db"), 3); err != nil {
 			t.Error(err)
 		}
 	}
+	stopsBefore := services.stops
 	err := engine.Install(context.Background(), ChannelAlpha, v2)
-	expectRollbackHandedOver(t, engine, layout, system, err)
+	if err == nil || !strings.Contains(err.Error(), "impossible") {
+		t.Fatalf("expected an impossible-rollback error, got %v", err)
+	}
+	if services.stops != stopsBefore+1 { // only the install's own stop
+		t.Fatalf("the candidate must not be stopped for an impossible rollback, stops=%d", services.stops-stopsBefore)
+	}
+	if current, _ := layout.CurrentVersion(); current != rollbackV2 {
+		t.Fatalf("current=%q, the candidate must stay active with its data", current)
+	}
+	if db := readDB(t, engine); db != "candidate-db" {
+		t.Fatalf("database=%q, must stay the candidate's", db)
+	}
+	marker, _ := layout.ReadPendingMarker()
+	if marker == nil || marker.Phase != PhaseRecoveryFailed {
+		t.Fatalf("expected recovery_failed, marker=%+v", marker)
+	}
+	if system.rebootCalls != 0 {
+		t.Fatalf("an impossible rollback must not reboot, got %d", system.rebootCalls)
+	}
+	status, _ := engine.Status.Read()
+	if status.State != StateFailed || !strings.Contains(status.Message, "impossible") {
+		t.Fatalf("status must say the rollback is impossible: %+v", status)
+	}
 }

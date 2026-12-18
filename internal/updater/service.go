@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -40,8 +41,15 @@ type SystemctlServices struct {
 	// longer sees them as active.
 	socketsToRestore []string
 
+	// startIssues lists what the last Start could not bring back without
+	// failing: optional units and listeners (see StartIssues).
+	startIssues []string
+
 	// run is test-only injection. Production uses runSystemctl.
 	run func(context.Context, ...string) error
+	// query is test-only injection for systemctl commands whose output is
+	// read. Production uses querySystemctl.
+	query func(context.Context, ...string) (string, error)
 }
 
 func (s SystemctlServices) command(ctx context.Context, args ...string) error {
@@ -82,10 +90,56 @@ func (s *SystemctlServices) Stop(ctx context.Context) error {
 		return nil
 	}
 	args := append([]string{"stop"}, units...)
-	return s.command(ctx, args...)
+	if err := s.command(ctx, args...); err != nil {
+		// A failed stop job does not say which unit is left. Units that are
+		// inactive or failed are stopped (an optional unit an older release
+		// does not ship counts as inactive); anything else, or a state that
+		// cannot be read, keeps the error: the database must not be backed
+		// up or restored under a running process.
+		running, queryErr := s.unitsNotStopped(ctx, units)
+		if queryErr != nil {
+			return fmt.Errorf("%w (unit state unknown: %v)", err, queryErr)
+		}
+		if len(running) > 0 {
+			return fmt.Errorf("%w (still running: %s)", err, strings.Join(running, ", "))
+		}
+	}
+	return nil
+}
+
+func (s SystemctlServices) unitsNotStopped(ctx context.Context, units []string) ([]string, error) {
+	var running []string
+	for _, unit := range units {
+		state, err := s.activeState(ctx, unit)
+		if err != nil {
+			return nil, err
+		}
+		if state != "inactive" && state != "failed" {
+			running = append(running, unit+" ("+state+")")
+		}
+	}
+	return running, nil
+}
+
+func (s SystemctlServices) activeState(ctx context.Context, unit string) (string, error) {
+	switch {
+	case s.query != nil:
+		return s.query(ctx, "show", "--property=ActiveState", "--value", unit)
+	case s.run != nil:
+		return "", fmt.Errorf("no state query configured")
+	}
+	return querySystemctl(ctx, "show", "--property=ActiveState", "--value", unit)
+}
+
+// StartIssues returns what the last Start left out without failing: optional
+// units that did not start and listeners that were not restored. Empty after
+// a complete start.
+func (s *SystemctlServices) StartIssues() []string {
+	return append([]string(nil), s.startIssues...)
 }
 
 func (s *SystemctlServices) Start(ctx context.Context) error {
+	s.startIssues = nil
 	if len(s.Units) > 0 {
 		args := append([]string{"start"}, s.Units...)
 		if err := s.command(ctx, args...); err != nil {
@@ -96,6 +150,7 @@ func (s *SystemctlServices) Start(ctx context.Context) error {
 		args := append([]string{"start"}, s.OptionalUnits...)
 		if err := s.command(ctx, args...); err != nil {
 			fmt.Fprintf(os.Stderr, "WARNING: optional service start failed: %v\n", err)
+			s.startIssues = append(s.startIssues, "optional services did not start")
 		}
 	}
 	// Restore the original listener state only after the backend is up.
@@ -106,10 +161,19 @@ func (s *SystemctlServices) Start(ctx context.Context) error {
 		if err := s.command(ctx, "start", unit); err != nil {
 			fmt.Fprintf(os.Stderr, "WARNING: update listener %s could not be restored: %v\n", unit, err)
 			notRestored = append(notRestored, unit)
+			s.startIssues = append(s.startIssues, "listener "+unit+" not restored")
 		}
 	}
 	s.socketsToRestore = notRestored
 	return nil
+}
+
+func querySystemctl(ctx context.Context, args ...string) (string, error) {
+	out, err := exec.CommandContext(ctx, "systemctl", args...).Output()
+	if err != nil {
+		return "", fmt.Errorf("systemctl %v: %w", args, err)
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 func runSystemctl(ctx context.Context, args ...string) error {

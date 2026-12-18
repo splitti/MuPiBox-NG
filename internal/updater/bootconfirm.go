@@ -32,6 +32,13 @@
 //     older recovery bootstrap, because the running boot-confirm process
 //     IS that bootstrap and does not need an older copy of itself.
 //
+//   - A rollback records its intent (phase rollback_in_progress) before it
+//     changes anything, and RestoredAt once the backup is back and
+//     verified. Every step before RestoredAt is repeated from the top on
+//     the next attempt; after it, a run only health-checks the previous
+//     release and closes the cycle, so newer data is never overwritten by
+//     a second restore. Attempts are bounded (maxRollbackBootAttempts).
+//
 // Every mutation of these files goes through durableWriteFile/
 // durableRemoveFile (temp file + fsync + rename + directory fsync, or
 // remove + directory fsync) -- there is deliberately no second, weaker
@@ -41,6 +48,7 @@ package updater
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -168,6 +176,12 @@ type PendingMarker struct {
 	BootAttempts     int    `json:"boot_attempts"`
 	ActivatedAt      string `json:"activated_at"`
 	PhaseChangedAt   string `json:"phase_changed_at"`
+	// RestoredAt is set once a rollback has restored the backup and checked
+	// it against the backup, before any service runs on the restored data.
+	// A later attempt then finishes the rollback without restoring again,
+	// which would discard what the previous release has written since.
+	// Optional: markers of earlier releases do not have it.
+	RestoredAt string `json:"restored_at,omitempty"`
 }
 
 func (l Layout) pendingMarkerPath() string { return filepath.Join(l.StateDir(), "pending.json") }
@@ -197,8 +211,12 @@ func (l Layout) writePendingMarker(m PendingMarker) error {
 	if err != nil {
 		return err
 	}
-	return durableWriteFile(l.pendingMarkerPath(), data, 0640)
+	return writeMarkerFile(l.pendingMarkerPath(), data, 0640)
 }
+
+// writeMarkerFile is the marker's durable write; a test seam for write
+// failures (the tests run as root, so permissions cannot simulate them).
+var writeMarkerFile = durableWriteFile
 
 // CreatePendingMarker durably records the start of an open update cycle.
 // Must be called with previousVersion already read from
@@ -235,6 +253,46 @@ func (l Layout) TransitionPhase(m PendingMarker, phase Phase) (PendingMarker, er
 		return m, err
 	}
 	return m, nil
+}
+
+// MarkRestored durably records that the backup has been restored and
+// verified (see PendingMarker.RestoredAt).
+func (l Layout) MarkRestored(m PendingMarker) (PendingMarker, error) {
+	m.RestoredAt = time.Now().UTC().Format(time.RFC3339Nano)
+	if err := l.writePendingMarker(m); err != nil {
+		return m, err
+	}
+	return m, nil
+}
+
+// stopAttempts and stopRetryDelay bound how often a rollback tries to stop
+// the services before it gives up on restoring in this attempt.
+const stopAttempts = 3
+
+var stopRetryDelay = 2 * time.Second
+
+// stopForRestore stops the services before persistent data is replaced. A
+// failed stop is retried a fixed number of times; the restore never runs
+// while a user of the database might still be running.
+func stopForRestore(ctx context.Context, services ServiceController) error {
+	if services == nil {
+		return nil
+	}
+	var err error
+	for attempt := 1; attempt <= stopAttempts; attempt++ {
+		if err = services.Stop(ctx); err == nil {
+			return nil
+		}
+		if attempt == stopAttempts {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%w (%v)", err, ctx.Err())
+		case <-time.After(stopRetryDelay):
+		}
+	}
+	return fmt.Errorf("services still not stopped after %d attempts: %w", stopAttempts, err)
 }
 
 // DeletePendingMarker closes out an update cycle -- called only after a
@@ -277,7 +335,10 @@ func (l Layout) ReadConfirmedVersion() (string, error) {
 // ---------------------------------------------------------------------
 
 type BootConfirmResult struct {
-	Result           string `json:"result"` // confirmed|rolled_back|inconsistent|recovery_failed
+	// confirmed | retry_scheduled | rollback_scheduled | rollback_restored |
+	// rollback_retry_scheduled | rollback_waiting | rolled_back |
+	// rolled_back_unhealthy | inconsistent | marker_unreadable | recovery_failed
+	Result           string `json:"result"`
 	CandidateVersion string `json:"candidate_version,omitempty"`
 	FromVersion      string `json:"from_version,omitempty"`
 	ToVersion        string `json:"to_version,omitempty"`
@@ -583,6 +644,14 @@ func (b *BootConfirm) defaults() {
 // the next boot, independent of the run context the health loop used up.
 const rollbackRebootTimeout = 15 * time.Second
 
+// BootConfirmShutdownReserve is the time between the end of a boot-confirm
+// run (its context deadline) and systemd's TimeoutStartSec. A run cut off at
+// its deadline still records its result, requests the reboot
+// (rollbackRebootTimeout) and, if that fails, starts the services
+// (serviceStartTimeout) before systemd would kill it. The unit's
+// TimeoutStartSec must equal the run timeout plus this reserve.
+const BootConfirmShutdownReserve = 30 * time.Second
+
 // Run is cmd/mupibox-boot-confirm's single entry point. Returns nil when
 // there was nothing to do (no pending marker -- the systemd unit's
 // ConditionPathExists already filters this out in production before the
@@ -594,6 +663,12 @@ func (b *BootConfirm) Run(ctx context.Context) error {
 	b.defaults()
 	marker, err := b.Layout.ReadPendingMarker()
 	if err != nil {
+		// No guessing on an unreadable marker: it stays in place for
+		// diagnosis (and keeps new updates blocked), nothing is changed and
+		// no reboot is requested, so it cannot cause a reboot loop.
+		if werr := b.Layout.WriteLastBootConfirm(BootConfirmResult{Result: "marker_unreadable", Reason: err.Error()}); werr != nil {
+			log.Printf("WARNING: recording unreadable marker failed: %v", werr)
+		}
 		return err
 	}
 	if marker == nil {
@@ -623,10 +698,22 @@ func (b *BootConfirm) runAwaiting(ctx context.Context, marker PendingMarker, cur
 	case marker.CandidateVersion:
 		// normal case, fall through to the health evaluation below.
 	case marker.PreviousVersion:
-		// Activate(candidate) never became durable -- nothing to confirm
-		// or roll back, current is already the safe, previously-active
-		// version. Safe to just clean up.
-		return b.Layout.DeletePendingMarker()
+		// The candidate is not active. Either its activation never became
+		// durable (the candidate may still have run and written its data
+		// before the power cut), or an earlier release's live rollback was
+		// interrupted after re-activating the previous release but before
+		// the backup was back. The previous release is running by now: if
+		// it is healthy, the data is compatible and kept; if it is not (for
+		// example it refuses a newer database schema), the backup is
+		// restored instead of closing the cycle on an unusable box.
+		if b.healthy(ctx) {
+			return b.Layout.DeletePendingMarker()
+		}
+		marker, err := b.Layout.TransitionPhase(marker, PhaseRollbackInProgress)
+		if err != nil {
+			return err
+		}
+		return b.rollbackNowOrNextBoot(ctx, marker, current, "previous release unhealthy with the current data")
 	default:
 		return b.writeInconsistent(marker, current)
 	}
@@ -685,16 +772,19 @@ func (b *BootConfirm) runAwaiting(ctx context.Context, marker PendingMarker, cur
 	if err != nil {
 		return err
 	}
-	// The health loop can use most of this run (the unit's TimeoutStartSec
-	// equals runTimeout). A rollback that systemd cuts off after stopping
-	// the services leaves the box without backend and with nothing left to
-	// reboot it. Start the rollback here only with enough time left;
-	// otherwise reboot now: rollback_in_progress is durable and the next
-	// boot runs it from the top with its full budget.
+	return b.rollbackNowOrNextBoot(ctx, marker, current, fmt.Sprintf("candidate unhealthy after %d boots", maxAwaitingBootAttempts))
+}
+
+// rollbackNowOrNextBoot starts the rollback in this run only with enough
+// time left. The health loop can use most of this run (TimeoutStartSec is
+// runTimeout plus a reserve). A rollback that systemd cuts off after
+// stopping the services leaves the box without backend; rollback_in_progress
+// is durable, so the next boot runs it from the top with its full budget.
+func (b *BootConfirm) rollbackNowOrNextBoot(ctx context.Context, marker PendingMarker, current, why string) error {
 	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < b.RollbackMinBudget {
 		if err := b.Layout.WriteLastBootConfirm(BootConfirmResult{
 			Result: "rollback_scheduled", CandidateVersion: marker.CandidateVersion, ToVersion: marker.PreviousVersion,
-			Reason: fmt.Sprintf("candidate unhealthy after %d boots; rolling back on the next boot (%s left in this run)", maxAwaitingBootAttempts, time.Until(deadline).Round(time.Second)),
+			Reason: fmt.Sprintf("%s; rolling back on the next boot (%s left in this run)", why, time.Until(deadline).Round(time.Second)),
 		}); err != nil {
 			return err
 		}
@@ -725,16 +815,23 @@ func (b *BootConfirm) writeConfirmedUpdateStatus(version string) {
 	}
 }
 
-func (b *BootConfirm) writeRolledBackUpdateStatus(candidate, previous string) {
+func (b *BootConfirm) writeRolledBackUpdateStatus(candidate, previous string, unhealthy bool) {
 	if b.Status == nil {
 		return
+	}
+	// The admin page recognizes the message; an unhealthy previous release
+	// gets its own message, so it is not shown as a clean rollback.
+	message, errText := "candidate failed boot confirmation and was rolled back", "candidate failed boot confirmation; previous release restored"
+	if unhealthy {
+		message = "candidate was rolled back, but " + previous + " is not healthy either"
+		errText = "pre-update state restored, but " + previous + " does not pass its health check"
 	}
 	if err := b.Status.Write(Status{
 		State: StateFailed, Stage: StageRollingBack,
 		CurrentVersion: previous, TargetVersion: candidate,
 		Channel: VersionChannel(candidate),
-		Message: "candidate failed boot confirmation and was rolled back",
-		Error:   "candidate failed boot confirmation; previous release restored",
+		Message: message,
+		Error:   errText,
 	}); err != nil {
 		log.Printf("WARNING: writing rollback update status failed: %v", err)
 	}
@@ -790,82 +887,123 @@ func (b *BootConfirm) writeInconsistent(marker PendingMarker, current string) er
 }
 
 // runRollback performs (or resumes) the rollback to marker.PreviousVersion.
-// Every step is individually idempotent, so on any interruption the whole
-// sequence is simply re-run from the top the next time this is called --
-// no fine-grained "which step completed" state is kept, deliberately (see
-// package doc / INST-001 design).
+// Every step is idempotent, so an interrupted attempt is repeated from the
+// top on the next boot. The one recorded checkpoint is RestoredAt: once the
+// backup is back and verified, a later attempt only closes the cycle and
+// never restores again over data the previous release has written since.
+//
+// Nothing is changed before the backup is known to be restorable, and the
+// backup is never restored while a service may still be running. A failed
+// attempt after the services were stopped requests a reboot (bounded by
+// maxRollbackBootAttempts), so the box is not left without its backend.
 func (b *BootConfirm) runRollback(ctx context.Context, marker PendingMarker, current string) error {
 	if current != marker.CandidateVersion && current != marker.PreviousVersion {
 		return b.writeInconsistent(marker, current)
 	}
 
+	if marker.RestoredAt != "" && current == marker.PreviousVersion {
+		// Closing a restored rollback changes nothing and never reboots, so
+		// it does not count against the attempt budget.
+		return b.finishRestoredRollback(ctx, marker)
+	}
 	marker, err := b.Layout.IncrementBootAttempts(marker)
 	if err != nil {
 		return err
 	}
 	if marker.BootAttempts > maxRollbackBootAttempts {
-		if _, err := b.Layout.TransitionPhase(marker, PhaseRecoveryFailed); err != nil {
-			return err
-		}
-		return b.Layout.WriteLastBootConfirm(BootConfirmResult{
-			Result: "recovery_failed", FromVersion: marker.CandidateVersion, ToVersion: marker.PreviousVersion,
-			Reason: "rollback did not complete within its boot attempt budget",
-		})
+		return b.failRecovery(marker, "rollback did not complete within its boot attempt budget")
 	}
 
-	if b.Services != nil {
-		if err := b.Services.Stop(ctx); err != nil {
-			log.Printf("WARNING: stopping release-runtime services during rollback: %v", err)
+	if err := CheckRestorable(b.Paths, marker.BackupDir); err != nil {
+		if errors.Is(err, ErrBackupUnusable) {
+			// Retrying cannot repair the backup. Nothing has been changed:
+			// the active release keeps its own data.
+			return b.failRecovery(marker, "rollback impossible: "+err.Error())
 		}
+		// For example a full card: nothing has been changed and a reboot
+		// would not help. The next boot tries again (bounded).
+		if werr := b.Layout.WriteLastBootConfirm(BootConfirmResult{
+			Result: "rollback_waiting", FromVersion: marker.CandidateVersion, ToVersion: marker.PreviousVersion,
+			Reason: err.Error(),
+		}); werr != nil {
+			log.Printf("WARNING: recording waiting rollback failed: %v", werr)
+		}
+		return fmt.Errorf("rollback: %w", err)
 	}
 
+	if err := stopForRestore(ctx, b.Services); err != nil {
+		return b.retryRollbackLater(ctx, marker, fmt.Errorf("stop services: %w", err))
+	}
 	if _, err := b.Layout.Activate(marker.PreviousVersion); err != nil {
-		return fmt.Errorf("rollback: activate previous version: %w", err)
+		return b.retryRollbackLater(ctx, marker, fmt.Errorf("activate previous version: %w", err))
 	}
 
 	previousReleaseDir, err := b.Layout.ReleaseDir(marker.PreviousVersion)
 	if err != nil {
-		return fmt.Errorf("rollback: %w", err)
+		return b.retryRollbackLater(ctx, marker, err)
 	}
 	var candidateReleaseDir string
 	if marker.CandidateVersion != "" {
 		candidateReleaseDir, err = b.Layout.ReleaseDir(marker.CandidateVersion)
 		if err != nil {
-			return fmt.Errorf("rollback: %w", err)
+			return b.retryRollbackLater(ctx, marker, err)
 		}
 	}
 	targetSet, err := RuntimeFileSetFor(previousReleaseDir)
 	if err != nil {
-		return fmt.Errorf("rollback: compute previous runtime set: %w", err)
+		return b.retryRollbackLater(ctx, marker, fmt.Errorf("compute previous runtime set: %w", err))
 	}
 	priorSet, err := RuntimeFileSetFor(candidateReleaseDir)
 	if err != nil {
-		return fmt.Errorf("rollback: compute candidate runtime set: %w", err)
+		return b.retryRollbackLater(ctx, marker, fmt.Errorf("compute candidate runtime set: %w", err))
 	}
 	if b.System != nil {
 		if err := SyncReleaseRuntime(ctx, b.System, b.Layout.systemdUnitDir(), targetSet, priorSet); err != nil {
-			return fmt.Errorf("rollback: restore release runtime: %w", err)
+			return b.retryRollbackLater(ctx, marker, fmt.Errorf("restore release runtime: %w", err))
 		}
 	}
 
-	if err := Restore(b.Paths, marker.BackupDir); err != nil {
-		return fmt.Errorf("rollback: restore backup: %w", err)
+	if err := restoreBackup(b.Paths, marker.BackupDir); err != nil {
+		return b.retryRollbackLater(ctx, marker, fmt.Errorf("restore backup: %w", err))
+	}
+	if err := VerifyRestored(b.Paths, marker.BackupDir); err != nil {
+		return b.retryRollbackLater(ctx, marker, fmt.Errorf("verify restored backup: %w", err))
+	}
+	if marker, err = b.Layout.MarkRestored(marker); err != nil {
+		return b.retryRollbackLater(ctx, marker, fmt.Errorf("record restored backup: %w", err))
 	}
 
 	if err := b.verifyRolledBack(marker.PreviousVersion, previousReleaseDir); err != nil {
-		if _, ferr := b.Layout.TransitionPhase(marker, PhaseRecoveryFailed); ferr != nil {
-			return ferr
-		}
-		return b.Layout.WriteLastBootConfirm(BootConfirmResult{
-			Result: "recovery_failed", FromVersion: marker.CandidateVersion, ToVersion: marker.PreviousVersion,
-			Reason: "post-rollback verification failed: " + err.Error(),
-		})
+		return b.failRecovery(marker, "post-rollback verification failed: "+err.Error())
 	}
 
+	// The cycle stays open across the reboot: the next boot's run checks
+	// that the previous release actually works on the restored data before
+	// it closes the cycle (finishRestoredRollback).
 	result := BootConfirmResult{
-		Result: "rolled_back", FromVersion: marker.CandidateVersion, ToVersion: marker.PreviousVersion,
-		Reason: "candidate did not confirm within its boot attempt budget",
+		Result: "rollback_restored", FromVersion: marker.CandidateVersion, ToVersion: marker.PreviousVersion,
+		Reason: "backup restored and verified; the previous release is checked after the reboot",
 	}
+	_ = b.Layout.WriteLastBootConfirm(result)
+	rebootCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackRebootTimeout)
+	defer cancel()
+	result.RebootStatus = b.rebootOrFallback(rebootCtx)
+	if result.RebootStatus != "ok" {
+		// No reboot: the services run live on the verified files (see
+		// giveUpOnReboot). Close now, so the box does not keep new updates
+		// blocked until someone restarts it.
+		if b.System == nil {
+			b.startServicesBestEffort(ctx)
+		}
+		result.Result, result.Reason = "rolled_back", "candidate did not confirm within its boot attempt budget"
+		return b.closeRolledBack(marker, result)
+	}
+	_ = b.Layout.WriteLastBootConfirm(result) // best effort; the marker carries the recovery state
+	return nil
+}
+
+// closeRolledBack records a completed rollback and closes the cycle.
+func (b *BootConfirm) closeRolledBack(marker PendingMarker, result BootConfirmResult) error {
 	if err := b.Layout.WriteLastBootConfirm(result); err != nil {
 		return err
 	}
@@ -875,11 +1013,93 @@ func (b *BootConfirm) runRollback(ctx context.Context, marker PendingMarker, cur
 	if err := b.Layout.DeletePendingMarker(); err != nil {
 		return err
 	}
-	b.writeRolledBackUpdateStatus(marker.CandidateVersion, marker.PreviousVersion)
-
-	result.RebootStatus = b.rebootOrFallback(ctx)
-	_ = b.Layout.WriteLastBootConfirm(result) // best effort; core recovery is already durable at this point
+	b.writeRolledBackUpdateStatus(marker.CandidateVersion, marker.PreviousVersion, result.Result == "rolled_back_unhealthy")
 	return nil
+}
+
+// finishRestoredRollback closes a rollback whose restore already completed
+// and was verified (RestoredAt): the boot after a boot rollback, a live
+// rollback whose previous release did not come up, or a run cut off right
+// after the restore. The previous release runs on the restored data by now,
+// so nothing is stopped, restored again or rebooted; restoring again would
+// discard what it has written since.
+//
+// Its health decides the result: rolled_back (it works) or
+// rolled_back_unhealthy (the pre-update state is back, but it does not
+// answer either). Both close the cycle: retrying cannot do better than the
+// verified pre-update state, and an open cycle would block the update that
+// fixes the problem.
+func (b *BootConfirm) finishRestoredRollback(ctx context.Context, marker PendingMarker) error {
+	previousReleaseDir, err := b.Layout.ReleaseDir(marker.PreviousVersion)
+	if err != nil {
+		return b.failRecovery(marker, "post-rollback verification failed: "+err.Error())
+	}
+	if err := b.verifyRolledBack(marker.PreviousVersion, previousReleaseDir); err != nil {
+		return b.failRecovery(marker, "post-rollback verification failed: "+err.Error())
+	}
+	result := BootConfirmResult{
+		Result: "rolled_back", FromVersion: marker.CandidateVersion, ToVersion: marker.PreviousVersion,
+		Reason: "previous release healthy on the restored data", RebootStatus: "not_needed",
+	}
+	if !b.healthy(ctx) {
+		result.Result = "rolled_back_unhealthy"
+		result.Reason = "pre-update state restored and verified, but the previous release is not healthy"
+	}
+	return b.closeRolledBack(marker, result)
+}
+
+// failRecovery moves the cycle to the terminal recovery_failed phase: no
+// further automatic action, new updates stay blocked, and the reason is
+// kept in last-boot-confirm.json for diagnosis.
+func (b *BootConfirm) failRecovery(marker PendingMarker, reason string) error {
+	if _, err := b.Layout.TransitionPhase(marker, PhaseRecoveryFailed); err != nil {
+		return err
+	}
+	return b.Layout.WriteLastBootConfirm(BootConfirmResult{
+		Result: "recovery_failed", FromVersion: marker.CandidateVersion, ToVersion: marker.PreviousVersion,
+		Reason: reason,
+	})
+}
+
+// retryRollbackLater handles a failed attempt after the services may have
+// been stopped. With attempts left it reboots, and the next boot repeats
+// the rollback from the top. The last attempt ends in recovery_failed and
+// starts the services again, so the box keeps a running backend where the
+// data allows it (a release refuses a database schema newer than its own).
+func (b *BootConfirm) retryRollbackLater(ctx context.Context, marker PendingMarker, cause error) error {
+	if marker.BootAttempts >= maxRollbackBootAttempts {
+		if err := b.failRecovery(marker, "rollback did not complete within its boot attempt budget: "+cause.Error()); err != nil {
+			log.Printf("WARNING: recording recovery_failed failed: %v", err)
+		}
+		b.startServicesBestEffort(ctx)
+		return fmt.Errorf("rollback: %w", cause)
+	}
+	result := BootConfirmResult{
+		Result: "rollback_retry_scheduled", FromVersion: marker.CandidateVersion, ToVersion: marker.PreviousVersion,
+		Reason: fmt.Sprintf("rollback attempt %d/%d failed: %v", marker.BootAttempts, maxRollbackBootAttempts, cause),
+	}
+	_ = b.Layout.WriteLastBootConfirm(result)
+	rebootCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackRebootTimeout)
+	defer cancel()
+	result.RebootStatus = b.rebootOrFallback(rebootCtx)
+	_ = b.Layout.WriteLastBootConfirm(result)
+	return fmt.Errorf("rollback attempt %d/%d failed, retrying after reboot: %w", marker.BootAttempts, maxRollbackBootAttempts, cause)
+}
+
+// serviceStartTimeout bounds a best-effort service start on a recovery
+// path. The run context may be used up by then, and systemd keeps running
+// a start job even if this client gives up waiting.
+const serviceStartTimeout = 10 * time.Second
+
+func (b *BootConfirm) startServicesBestEffort(ctx context.Context) {
+	if b.Services == nil {
+		return
+	}
+	startCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serviceStartTimeout)
+	defer cancel()
+	if err := b.Services.Start(startCtx); err != nil {
+		log.Printf("WARNING: starting services after a failed rollback attempt: %v", err)
+	}
 }
 
 // verifyRolledBack is the last gate before pending.json is deleted: a
@@ -937,18 +1157,17 @@ func (b *BootConfirm) rebootOrFallback(ctx context.Context) string {
 	return b.giveUpOnReboot(lastErr)
 }
 
-// giveUpOnReboot is reached only once every retry has failed. current/
-// runtime/DB are already verified consistent at this point (see
-// verifyRolledBack), so it is safe -- unlike the original failing
-// candidate -- to just bring the previous version up live instead of
-// leaving the box with every service stopped.
+// giveUpOnReboot is reached only once every retry has failed. The services
+// are brought up live instead of leaving the box with every service
+// stopped. After a completed restore, current/runtime/DB are verified
+// consistent (see verifyRolledBack). After a failed attempt
+// (retryRollbackLater) the data may still be the candidate's: a release
+// refuses a database schema newer than its own before writing anything
+// (store.ErrSchemaTooNew), and the durable marker makes the next boot
+// resume the rollback.
 func (b *BootConfirm) giveUpOnReboot(lastErr error) string {
-	log.Printf("WARNING: reboot command failed after retries (%v); starting previous version's services live instead", lastErr)
-	if b.Services != nil {
-		if err := b.Services.Start(context.Background()); err != nil {
-			log.Printf("WARNING: starting previous version's services after failed reboot: %v", err)
-		}
-	}
+	log.Printf("WARNING: reboot command failed after retries (%v); starting the services live instead", lastErr)
+	b.startServicesBestEffort(context.Background())
 	return "failed_after_retries_services_restarted_live: " + lastErr.Error()
 }
 
