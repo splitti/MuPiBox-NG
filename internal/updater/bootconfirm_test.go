@@ -907,7 +907,7 @@ func TestBootConfirmDefersRollbackWhenRunBudgetIsShort(t *testing.T) {
 		t.Fatalf("last-boot-confirm.json=%s err=%v", raw, err)
 	}
 
-	// Next boot: a fresh 90 s run.
+	// Next boot: a fresh run.
 	next, cancelNext := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancelNext()
 	if err := bc.Run(next); err != nil {
