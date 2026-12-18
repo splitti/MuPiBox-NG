@@ -22,6 +22,11 @@ RestartForceExitStatus=SIGHUP
 RestartSec=3
 TimeoutStopSec=20
 StateDirectory=mupibox-ng
+# /run/mupibox-ng/ui-ready tells boot services ordered after the UI that it
+# is up (scripts/wait-ui-ready.sh). Preserved across backend restarts;
+# /run is empty again after every boot, so the marker is never stale.
+RuntimeDirectory=mupibox-ng
+RuntimeDirectoryPreserve=yes
 UMask=0077
 NoNewPrivileges=true
 # wpa_cli creates its reply socket below /tmp. wpa_supplicant runs outside
