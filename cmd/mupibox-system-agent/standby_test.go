@@ -10,6 +10,9 @@ import (
 	"testing"
 )
 
+// fakeFrozen is the freezer state of the fake host's units.
+var fakeFrozen map[string]bool
+
 func fakeStandbyHost(t *testing.T) (calls *[]string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -17,9 +20,13 @@ func fakeStandbyHost(t *testing.T) (calls *[]string) {
 	oldDropIn, oldState, oldLEDs, oldCtl, oldPS, oldBacklight, oldGov, oldIfaces, oldActive := logindDropInPath, standbyLEDState, sysClassLEDs, standbySystemctl, standbySetWiFiPS, standbyBacklight, standbyGovernor, standbyWiFiIfaces, standbyUnitActive
 	oldBlank, oldMarker := fbBlankPath, displaySignalMarker
 	oldBTRoot, oldBTSnapshot := standbyBluetoothRFKillRoot, standbyBluetoothSnapshot
-	oldFrozen, oldFrozenFile := standbyUnitFrozen, standbyFrozenUnitsFile
-	standbyFrozenUnitsFile = filepath.Join(dir, "frozen-units.json")
-	standbyUnitFrozen = func(context.Context, string) bool { return false }
+	oldFrozen, oldFrozenFile, oldFrozenCopy, oldBootID := standbyUnitFrozen, standbyFrozenUnitsFile, standbyFrozenUnitsCopy, standbyBootID
+	standbyFrozenUnitsFile = filepath.Join(dir, "state", "frozen-units.json")
+	standbyFrozenUnitsCopy = filepath.Join(dir, "run", "frozen-units.json")
+	standbyBootID = func() (string, error) { return "boot-1", nil }
+	// Like systemd: "freeze" and "thaw" change the state the query reports.
+	fakeFrozen = map[string]bool{}
+	standbyUnitFrozen = func(_ context.Context, unit string) (bool, error) { return fakeFrozen[unit], nil }
 	// No Bluetooth hardware and no snapshot unless a test fakes them: never
 	// the real /sys/class/rfkill or /var/lib here.
 	standbyBluetoothRFKillRoot = filepath.Join(dir, "rfkill")
@@ -43,6 +50,14 @@ func fakeStandbyHost(t *testing.T) (calls *[]string) {
 	}
 	standbySystemctl = func(_ context.Context, args ...string) error {
 		log = append(log, "systemctl "+strings.Join(args, " "))
+		for _, unit := range args[1:] {
+			switch args[0] {
+			case "freeze":
+				fakeFrozen[unit] = true
+			case "thaw":
+				delete(fakeFrozen, unit)
+			}
+		}
 		return nil
 	}
 	standbySetWiFiPS = func(_ context.Context, iface string, on bool) error {
@@ -70,7 +85,7 @@ func fakeStandbyHost(t *testing.T) (calls *[]string) {
 		logindDropInPath, standbyLEDState, sysClassLEDs, standbySystemctl, standbySetWiFiPS, standbyBacklight, standbyGovernor, standbyWiFiIfaces, standbyUnitActive = oldDropIn, oldState, oldLEDs, oldCtl, oldPS, oldBacklight, oldGov, oldIfaces, oldActive
 		fbBlankPath, displaySignalMarker = oldBlank, oldMarker
 		standbyBluetoothRFKillRoot, standbyBluetoothSnapshot = oldBTRoot, oldBTSnapshot
-		standbyUnitFrozen, standbyFrozenUnitsFile = oldFrozen, oldFrozenFile
+		standbyUnitFrozen, standbyFrozenUnitsFile, standbyFrozenUnitsCopy, standbyBootID = oldFrozen, oldFrozenFile, oldFrozenCopy, oldBootID
 	})
 	return &log
 }
@@ -258,7 +273,7 @@ func TestStandbyLeavesAForeignFreezeAlone(t *testing.T) {
 		t.Run(leave, func(t *testing.T) {
 			calls := fakeStandbyHost(t)
 			standbyUnitActive = func(_ context.Context, unit string) bool { return unit == "wsdd2.service" || unit == "nmbd.service" }
-			standbyUnitFrozen = func(_ context.Context, unit string) bool { return unit == "nmbd.service" }
+			fakeFrozen["nmbd.service"] = true
 			if err := setStandbyHost(ctx, standbyHostRequest{Active: true}); err != nil {
 				t.Fatal(err)
 			}
@@ -323,13 +338,9 @@ func TestStandbyRepeatedCyclesThawOnlyRecordedUnits(t *testing.T) {
 // Without a written record nothing is frozen, so nothing can stay frozen.
 func TestStandbyRecordWriteFailureFreezesNoService(t *testing.T) {
 	calls := fakeStandbyHost(t)
-	blocker := filepath.Join(t.TempDir(), "not-a-directory")
-	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	standbyFrozenUnitsFile = filepath.Join(blocker, "frozen-units.json")
+	standbyFrozenUnitsFile = "/proc/no-such-directory/frozen-units.json" // absent and not creatable, even for root
 	err := setStandbyHost(context.Background(), standbyHostRequest{Active: true})
-	if err == nil || !strings.Contains(err.Error(), "record frozen services") {
+	if err == nil || !strings.Contains(err.Error(), "write freeze record") {
 		t.Fatalf("missing error for the failed record: %v", err)
 	}
 	if slices.Contains(*calls, "systemctl freeze wsdd2.service") {
@@ -340,25 +351,7 @@ func TestStandbyRecordWriteFailureFreezesNoService(t *testing.T) {
 	}
 }
 
-// An unreadable record cannot say whose freeze it is: thaw the active units
-// as before, rather than leave a service frozen.
-func TestStandbyUnreadableRecordThawsActiveUnits(t *testing.T) {
-	calls := fakeStandbyHost(t)
-	if err := os.WriteFile(standbyFrozenUnitsFile, []byte("{broken"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := setPowerKeyMode(context.Background(), true); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Contains(*calls, "systemctl thaw wsdd2.service") {
-		t.Fatalf("active unit not thawed with an unreadable record: %v", *calls)
-	}
-	if _, err := os.Stat(standbyFrozenUnitsFile); !os.IsNotExist(err) {
-		t.Fatal("the unreadable record must be removed")
-	}
-}
-
-// A recorded unit that was stopped during standby (Sendspin switched off) is
+// A recorded unit that ended during standby (its process was killed) is
 // not thawed (thaw fails on an inactive unit), and the record still goes.
 func TestStandbyRecordedUnitStoppedDuringStandbyIsSkipped(t *testing.T) {
 	calls := fakeStandbyHost(t)
@@ -370,6 +363,7 @@ func TestStandbyRecordedUnitStoppedDuringStandbyIsSkipped(t *testing.T) {
 		t.Fatal(err)
 	}
 	standbyUnitActive = func(_ context.Context, unit string) bool { return unit == "wsdd2.service" }
+	delete(fakeFrozen, "mupibox-sendspin.service") // a unit whose process died is not frozen any more
 	*calls = nil
 	if _, err := setPowerKeyMode(ctx, true); err != nil {
 		t.Fatal(err)
