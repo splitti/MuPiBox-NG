@@ -34,10 +34,17 @@ const (
 	internetCheckTimeout     = 3 * time.Second
 )
 
-// internetCheckTargets are tried in order until one accepts a TCP
-// connection; while online that is a single handshake per check. Both need
-// DNS, which every internet provider needs as well.
-var internetCheckTargets = []string{"apresolve.spotify.com:443", "one.one.one.one:443"}
+// internetCheckTargets returns the hosts tried in order until one accepts a
+// TCP connection; while online that is a single handshake per check. All need
+// DNS, which every internet provider needs as well. Spotify is contacted only
+// while it is enabled and its terms are confirmed. Otherwise the box's own
+// release host is the fallback for networks that block the first target.
+func internetCheckTargets(spotifyAllowed bool) []string {
+	if spotifyAllowed {
+		return []string{"apresolve.spotify.com:443", "one.one.one.one:443"}
+	}
+	return []string{"one.one.one.one:443", "releases.mupibox.de:443"}
+}
 
 // networkState is the free local precondition of a check: whether any
 // interface is up with an address, and a fingerprint of those addresses
@@ -62,7 +69,10 @@ func (a *API) RequestInternetCheck() {
 func (a *API) StartInternetMonitor(ctx context.Context) {
 	probe := a.InternetProbe
 	if probe == nil {
-		probe = probeInternet
+		probe = func(ctx context.Context) bool {
+			// Read the permission for every check: it can change at runtime.
+			return probeInternet(ctx, internetCheckTargets(a.spotifyUseAllowed()), dialInternetTarget)
+		}
 	}
 	readNetwork := networkState
 	trigger := make(chan struct{}, 1)
@@ -145,11 +155,15 @@ func (a *API) internetAvailable(online bool) bool {
 	}
 }
 
-func probeInternet(ctx context.Context) bool {
-	for _, target := range internetCheckTargets {
+func dialInternetTarget(ctx context.Context, target string) (net.Conn, error) {
+	var dialer net.Dialer
+	return dialer.DialContext(ctx, "tcp", target)
+}
+
+func probeInternet(ctx context.Context, targets []string, dial func(context.Context, string) (net.Conn, error)) bool {
+	for _, target := range targets {
 		dialCtx, cancel := context.WithTimeout(ctx, internetCheckTimeout)
-		var dialer net.Dialer
-		conn, err := dialer.DialContext(dialCtx, "tcp", target)
+		conn, err := dial(dialCtx, target)
 		cancel()
 		if err == nil {
 			_ = conn.Close()
