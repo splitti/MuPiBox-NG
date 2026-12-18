@@ -67,6 +67,9 @@ func mergeCapabilityCatalog(c *Catalog, ext Catalog) {
 					if e.PublishedAt == "" {
 						e.PublishedAt = c.Apps[i].PublishedAt
 					}
+					if e.StoreCategory == "" {
+						e.StoreCategory = c.Apps[i].StoreCategory
+					}
 					c.Apps[i] = e
 					break
 				}

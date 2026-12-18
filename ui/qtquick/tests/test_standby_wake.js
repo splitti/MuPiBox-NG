@@ -7,21 +7,32 @@ const end = src.indexOf('    // markNetworkUnavailable', from);
 assert(from >= 0 && end > from);
 const refreshSource = src.slice(from, end).trim();
 function apply(oldStandby, oldGeneration, nextStandby, nextGeneration) {
+  // refreshUIState polls through root.requestPeriodicPoll (one request in
+  // flight per endpoint, #48); stub only what the wake decision touches.
   const root = {
     standbyBlack: oldStandby, uiActivityGeneration: oldGeneration,
     backendPlaying: false, wakeCount: 0,
+    periodicPollsInFlight: {}, sendspinPollIssued: 0, sendspinControlGeneration: 0,
+    touchProfiles: {mode: 'off', active: '', profiles: []}, profileSwitcherVisible: false,
+    screensaverActive: false, parentalLocked: false, touchSleepEnabled: false,
+    requestPeriodicPoll(path, done) {
+      assert.equal(path, '/api/ui-state');
+      done({standby: nextStandby, activity_generation: nextGeneration, restart_generation: 0});
+    },
     wakeDisplay() { this.wakeCount++ },
+    updateIdlePlayback() {},
+    applySendspinSnapshot() {},
+    samePollPayload() { return true },
+    resetProfileNavigation() {},
     handleScreenshotGeneration() {},
     applyHAPairingDisplay() {},
-    maybeOpenMusicAssistantPlayer() {},
+    claimRFIDApp() {},
+    claimCommunityTimer() {},
     presentRFIDPlayer() {}
   };
-  const requestJson = (_, path, _payload, done) => {
-    assert.equal(path, '/api/ui-state');
-    done({standby: nextStandby, activity_generation: nextGeneration, restart_generation: 0});
-  };
-  const fn = new Function('root', 'requestJson', 'Qt', 'uiRestartGeneration', 'remoteMessageID',
-    'return (' + refreshSource + ')')(root, requestJson, {quit() { throw Error('unexpected quit') }}, 0, 0);
+  const closedPopup = {opened: false, busy: false, close() {}};
+  const fn = new Function('root', 'Qt', 'uiRestartGeneration', 'remoteMessageID', 'profileSwitcher', 'sleepTimerDialog',
+    'return (' + refreshSource + ')')(root, {quit() { throw Error('unexpected quit') }}, 0, 0, closedPopup, closedPopup);
   fn();
   return root;
 }

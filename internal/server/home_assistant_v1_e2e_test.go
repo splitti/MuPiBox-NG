@@ -108,6 +108,10 @@ func TestHAV1LivePairControlAndRevocation(t *testing.T) {
 	if status, _ := call("POST", "/api/ha/v1/control", `{"command":"set_volume","value":42}`, token); status != 200 {
 		t.Fatalf("control HTTP %d", status)
 	}
+	_, state = call("GET", "/api/ha/v1/state", "", token)
+	if playback, _ := state["playback"].(map[string]any); playback["volume"] != float64(42) {
+		t.Fatalf("volume 42 is reported as %v", state["playback"])
+	}
 	if status, _ := call("POST", "/api/ha/v1/control", `{"command":"restart"}`, token); status != 422 {
 		t.Fatalf("unsupported privileged command HTTP %d", status)
 	}

@@ -572,6 +572,21 @@ test('store category tiles, search and status filters compose',async()=>{
  assert.match(ctx.elements['plugin-apps-update-all'].textContent,/\(1\)/);
 });
 
+test('the store group declared by an installed app is used when the catalog has none',async()=>{
+ const tiles=ctx=>ctx.elements['plugin-apps-category-tiles'].children.map(e=>e.textContent);
+ const local={id:'community.tictactoe',name:'Tic Tac Toe',version:'0.1.0',runtime:'web',enabled:true,permissions:[]};
+ const plain=setup([{...local}]);
+ plain.handlers.DOMContentLoaded();await flush();
+ assert.ok(tiles(plain).some(text=>text.includes('Alltag & Information (0)')));
+ const declared=setup([{...local,storeCategory:'information'}]);
+ declared.handlers.DOMContentLoaded();await flush();
+ assert.ok(tiles(declared).some(text=>text.includes('Alltag & Information (1)')));
+ const curated=setup([{...local,storeCategory:'information'}]);
+ curated.published.find(app=>app.id===local.id).storeCategory='music';
+ curated.handlers.DOMContentLoaded();await flush();
+ assert.ok(tiles(curated).some(text=>text.includes('Musik & Audio (1)')),'the curated catalog wins');
+});
+
 test('bulk update is sequential, excludes uninstalled apps, retains disabled state and reports failures',async()=>{
  const local=[
   {id:'community.tictactoe',name:'Tic Tac Toe',version:'0.0.9',runtime:'web',enabled:false,permissions:[]},

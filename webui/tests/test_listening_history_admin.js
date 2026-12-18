@@ -4,17 +4,19 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 
-function harness({promptText='ZURÜCKSETZEN',confirm=true,requestFails=false}={}) {
+function harness({promptText='ZURÜCKSETZEN',confirm=true,requestFails=false,profiles=[]}={}) {
   class Element {
     constructor(id=''){this.id=id;this.children=[];this.value='';this.textContent='';this.disabled=false;this.dataset={};this.listeners={};}
     addEventListener(name,listener){this.listeners[name]=listener;}
     replaceChildren(...children){this.children=[...children];}
     appendChild(child){this.children.push(child);}
+    append(...children){this.children.push(...children);}
+    get selectedOptions(){return this.children.filter(child=>child.value===this.value);}
     click(){return this.listeners.click?.();}
   }
   const ids=['listening-history-maintenance','listening-history-item','listening-history-status',
     'listening-history-reload','listening-history-reset-item','listening-history-reset-all',
-    'listening-history-count','listening-history-filter'];
+    'listening-history-count','listening-history-filter','listening-history-profile'];
   const elements=Object.fromEntries(ids.map(id=>[id,new Element(id)]));
   const callbacks={};
   const requests=[];
@@ -25,11 +27,13 @@ function harness({promptText='ZURÜCKSETZEN',confirm=true,requestFails=false}={}
   const request=async(url,opt={})=>{
     requests.push({url,body:opt.body?JSON.parse(opt.body):null});
     if(requestFails && url.endsWith('/reset'))throw Error('server rejected reset');
-    if(url==='/api/admin/listening-history')return {contexts:history};
+    // The history is per profile; '' is the box-wide mode.
+    if(url.startsWith('/api/admin/listening-history?profile='))return {contexts:history,profiles,profile:new URL(url,'http://box').searchParams.get('profile')};
     if(url==='/api/admin/listening-history/reset'){
       if(opt.body===undefined)throw Error('missing POST');
       const input=JSON.parse(opt.body);
       assert.equal(input.confirm,'RESET_LISTENING_HISTORY');
+      assert.equal(input.profile,elements['listening-history-profile'].value);
       if(input.scope==='all')history=[];
       else history=history.filter(x=>!(x.provider===input.provider&&x.context_id===input.context_id));
       return {reset:true,tracks_removed:4};
@@ -41,11 +45,12 @@ function harness({promptText='ZURÜCKSETZEN',confirm=true,requestFails=false}={}
     addEventListener:(event,callback)=>callbacks[event]=callback,
     createElement:()=>new Element(),
   };
-  const window={prompt:()=>promptText,confirm:()=>confirm};
+  const confirms=[];
+  const window={prompt:()=>promptText,confirm:message=>{confirms.push(message);return confirm;}};
   const script=fs.readFileSync(path.join(__dirname,'../static/admin/listening-history.js'),'utf8');
   vm.runInNewContext(script,{window,document,request,t:(key,fallback)=>fallback},{filename:'listening-history.js'});
   callbacks.DOMContentLoaded();
-  return {elements,requests,get history(){return history;}};
+  return {elements,requests,confirms,get history(){return history;}};
 }
 
 test('Admin can inspect recorded titles without resetting any data',async()=>{
@@ -101,4 +106,24 @@ test('search filter narrows large listening history without deleting records',as
   assert.equal(choices.length,2);
   assert.match(choices[1].textContent,/Bibi/);
   assert.equal(state.history.length,2);
+});
+
+test('history and resets follow the selected profile',async()=>{
+  const flush=()=>new Promise(resolve=>setImmediate(resolve));
+  const state=harness({profiles:[{id:'kid-1',name:'Mia'},{id:'kid-2',name:'Ben'}]});
+  await state.elements['listening-history-reload'].click();
+  const picker=state.elements['listening-history-profile'];
+  assert.deepEqual(picker.children.map(option=>option.value),['','kid-1','kid-2']);
+  assert.equal(picker.value,'');
+  assert.equal(state.requests.at(-1).url,'/api/admin/listening-history?profile=');
+  picker.value='kid-2';
+  picker.listeners.change();
+  await flush();await flush();
+  assert.equal(state.requests.at(-1).url,'/api/admin/listening-history?profile=kid-2');
+  assert.equal(picker.value,'kid-2');
+  await state.elements['listening-history-reset-all'].click();
+  const reset=state.requests.filter(x=>x.url.endsWith('/reset'));
+  assert.equal(reset.length,1);
+  assert.equal(reset[0].body.profile,'kid-2');
+  assert.match(state.confirms.at(-1),/^Ben\n/);
 });

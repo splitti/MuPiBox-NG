@@ -67,7 +67,9 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 
 (async () => {
   await flush();
-  const [wifi, battery, fan] = root.children;
+  // The WireGuard badge comes first and stays hidden without a VPN.
+  const [vpn, wifi, battery, fan] = root.children;
+  assert.equal(vpn.hidden, true);
   assert.equal(root.hidden, false);
   assert.equal(wifi.hidden, false);
   assert.equal(wifi.querySelector('.mupi-indicator-value').textContent, '78 %');

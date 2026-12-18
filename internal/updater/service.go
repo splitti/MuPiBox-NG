@@ -24,6 +24,12 @@ type SystemctlServices struct {
 	// or broken display must not roll back an otherwise healthy backend.
 	OptionalUnits []string
 
+	// BootTimers are timers that stop with the services and that otherwise
+	// only the next boot starts again. Start starts the enabled ones, for a
+	// rollback that has to go on without its reboot. A disabled or masked
+	// timer stays off, as it would after a boot.
+	BootTimers []string
+
 	// SocketUnits must be quiesced BEFORE stopping the backend. Otherwise
 	// systemd socket activation can restart a proxy requiring mupibox-ng and
 	// cancel the backend's pending stop job (MuPiBox issue #196).
@@ -90,6 +96,14 @@ func (s *SystemctlServices) Start(ctx context.Context) error {
 		args := append([]string{"start"}, s.OptionalUnits...)
 		if err := s.command(ctx, args...); err != nil {
 			fmt.Fprintf(os.Stderr, "WARNING: optional service start failed: %v\n", err)
+		}
+	}
+	for _, unit := range s.BootTimers {
+		if s.command(ctx, "is-enabled", "--quiet", unit) != nil {
+			continue
+		}
+		if err := s.command(ctx, "start", unit); err != nil {
+			fmt.Fprintf(os.Stderr, "WARNING: timer %s could not be started: %v\n", unit, err)
 		}
 	}
 	// Restore the original listener state only after the backend is up.

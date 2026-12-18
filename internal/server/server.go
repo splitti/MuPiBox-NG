@@ -306,6 +306,8 @@ type API struct {
 	terminalActive              bool
 	haPoweroffTimerMu           sync.Mutex
 	haPoweroffTimerFiring       bool
+	haBootID                    func() (string, error)                      // nil reads the kernel boot ID; tests simulate reboots
+	haBootClock                 func(wall time.Time) (time.Duration, error) // nil reads CLOCK_BOOTTIME; tests derive it from the simulated wall time
 	Player                      *core.Controller
 	audioOutput                 audioOutputCache
 	AudioAnalysis               *audioanalysis.Analyzer
@@ -576,6 +578,8 @@ type API struct {
 	parentalRuntimeMu       sync.Mutex
 	parentalRuntimeLoaded   bool
 	parentalRuntime         store.ParentalRuntimeState
+	parentalRuntimeSaved    []byte // JSON last loaded or written; nil forces the next flush
+	parentalRuntimeFailing  bool   // the last flush failed; logged once until a write succeeds
 	ttsPreRenderMu          sync.Mutex
 	ttsPreRenderCtx         context.Context
 	ttsPreRenderCancel      context.CancelFunc
@@ -586,6 +590,11 @@ type API struct {
 	// answers the setup routes (see adminSetupRoute). The backend binary
 	// enables it; tests of unrelated Admin routes keep the open default.
 	RequireAdminPassword bool
+
+	// UIReadyMarker is created once the touchscreen UI reports ready, so
+	// boot services ordered after the UI (scripts/wait-ui-ready.sh) need
+	// not poll the journal. Empty disables it, as in tests.
+	UIReadyMarker string
 }
 
 func jsonResponse(w http.ResponseWriter, status int, v any) {
@@ -645,7 +654,17 @@ func (a *API) UIReadySignal() <-chan struct{} {
 
 func (a *API) markUIReady() {
 	a.UIReadySignal()
-	a.uiReadyOnce.Do(func() { close(a.uiReadyCh) })
+	a.uiReadyOnce.Do(func() {
+		close(a.uiReadyCh)
+		if a.UIReadyMarker == "" {
+			return
+		}
+		// The runtime directory is tmpfs: the marker means "ready in this
+		// boot", like MUPIBOX_UI_READY in this boot's journal.
+		if err := os.WriteFile(a.UIReadyMarker, nil, 0o644); err != nil {
+			log.Printf("UI ready marker not written: %v", err)
+		}
+	})
 }
 
 func (a *API) backgroundContext() context.Context {
