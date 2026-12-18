@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +35,20 @@ var (
 	standbyUnitActive = func(ctx context.Context, unit string) bool {
 		return exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", unit).Run() == nil
 	}
+	// standbyUnitFrozen reports a freeze that is already in place (frozen,
+	// freezing, or frozen with its parent slice).
+	standbyUnitFrozen = func(ctx context.Context, unit string) bool {
+		out, err := exec.CommandContext(ctx, "systemctl", "show", "--property=FreezerState", "--value", unit).Output()
+		state := strings.TrimSpace(string(out))
+		return err == nil && state != "" && state != "running"
+	}
+	// standbyFrozenUnitsFile lists the units standby froze, so leaving
+	// standby thaws only those and a freeze set by anyone else stays. It is
+	// in the agent's state directory: an agent stop (update) or a backend
+	// restart during standby must not lose it. After a reboot, which ends
+	// every freeze, the next thaw finds the units running (a no-op) and
+	// removes the file.
+	standbyFrozenUnitsFile = "/var/lib/mupibox-standby-bluetooth/frozen-units.json"
 )
 
 // standbyFreezeUnits are background services nobody needs while the box
@@ -46,23 +61,103 @@ var standbyFreezeUnits = []string{
 	"nmbd.service",
 }
 
-// setStandbyServices freezes or thaws the active units of standbyFreezeUnits.
-// Frozen units still report "active", so thawing uses the same filter.
+// setStandbyServices freezes the active units of standbyFreezeUnits, or
+// thaws the ones it froze. Frozen units still report "active". A unit that is
+// already frozen without being on the record was frozen by someone else and
+// is left alone; nothing is frozen unless the record was written first.
 func setStandbyServices(ctx context.Context, freeze bool) error {
-	var active []string
-	for _, unit := range standbyFreezeUnits {
-		if standbyUnitActive(ctx, unit) {
-			active = append(active, unit)
+	recorded, readErr := readStandbyFrozenUnits()
+	if !freeze {
+		var thaw []string
+		for _, unit := range standbyFreezeUnits {
+			// An unreadable record cannot tell whose freeze it is: thaw all,
+			// as before the record existed, rather than leave units frozen.
+			if (readErr != nil || recorded[unit]) && standbyUnitActive(ctx, unit) {
+				thaw = append(thaw, unit)
+			}
 		}
-	}
-	if len(active) == 0 {
+		if len(thaw) > 0 {
+			if err := standbySystemctl(ctx, append([]string{"thaw"}, thaw...)...); err != nil {
+				return err // keep the record for the next wake or backend start
+			}
+		}
+		if err := os.Remove(standbyFrozenUnitsFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 		return nil
 	}
-	verb := "thaw"
-	if freeze {
-		verb = "freeze"
+	var units []string
+	for _, unit := range standbyFreezeUnits {
+		if !standbyUnitActive(ctx, unit) {
+			continue
+		}
+		if !recorded[unit] && standbyUnitFrozen(ctx, unit) {
+			continue // frozen by someone else
+		}
+		units = append(units, unit)
 	}
-	return standbySystemctl(ctx, append([]string{verb}, active...)...)
+	if len(units) == 0 {
+		return nil
+	}
+	for _, unit := range units {
+		recorded[unit] = true
+	}
+	if err := writeStandbyFrozenUnits(recorded); err != nil {
+		return fmt.Errorf("record frozen services: %w", err)
+	}
+	return standbySystemctl(ctx, append([]string{"freeze"}, units...)...)
+}
+
+func readStandbyFrozenUnits() (map[string]bool, error) {
+	units := map[string]bool{}
+	raw, err := os.ReadFile(standbyFrozenUnitsFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return units, nil
+	}
+	if err != nil {
+		return units, err
+	}
+	var list []string
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return map[string]bool{}, err
+	}
+	for _, unit := range list {
+		units[unit] = true
+	}
+	return units, nil
+}
+
+func writeStandbyFrozenUnits(units map[string]bool) error {
+	list := make([]string, 0, len(units))
+	for unit := range units {
+		list = append(list, unit)
+	}
+	sort.Strings(list)
+	raw, err := json.Marshal(list)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(standbyFrozenUnitsFile)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(dir, ".frozen-units-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	if _, err := temp.Write(raw); err != nil {
+		temp.Close()
+		return err
+	}
+	if err := temp.Sync(); err != nil {
+		temp.Close()
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(temp.Name(), standbyFrozenUnitsFile)
 }
 
 const logindStandbyDropIn = `# Managed by MuPiBox-NG: in standby mode the MuPiBox backend handles the
@@ -97,10 +192,10 @@ func setPowerKeyMode(ctx context.Context, standby bool) (bool, error) {
 	// The backend applies the mode on every start. If it restarted while the
 	// box was in standby, no wake follows, so undo what standby changed: the
 	// UI, the board LEDs, the frozen background services and the Bluetooth
-	// radio. Each step only restores what standby itself changed (frozen
-	// units, the Bluetooth snapshot); a service or radio that was off before
-	// standby stays off. The other callers run while the box is awake, where
-	// these steps are no-ops.
+	// radio. Each step only restores what standby itself recorded (the
+	// frozen-units file, the Bluetooth snapshot); a service or radio that was
+	// off or frozen before standby stays so. Without a record, as on an awake
+	// box, these steps do nothing.
 	_ = freezeUI(ctx, false)
 	_ = switchPiLEDs(true)
 	if err := setStandbyServices(ctx, false); err != nil {
