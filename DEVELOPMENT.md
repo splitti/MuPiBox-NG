@@ -223,6 +223,21 @@ The password-protected Admin can export an inactive profile and restore into a n
 
 `python3 scripts/preview-hdmi-mirror.py --primary HDMI-A-1 --secondary HDMI-A-2 --mode 1920x1080` generates a candidate Qt EGLFS KMS JSON configuration on stdout. It reads DRM sysfs only, does not install a configuration or restart the UI, and refuses disconnected, ambiguous, different-card or additional connected outputs. This is not yet a supported installation setting. Both displays need the same advertised mode. Compatible buffer formats and correct Qt screen/touch mapping still require real hardware verification. A separate karaoke/text view and DSI-to-HDMI mirroring are outside this first preflight. See the [Qt EGLFS cloning documentation](https://doc.qt.io/qt-6/embedded-linux.html#cloning-mirroring). Before enabling on a test Pi, verify the default single-display path and recovery with a keyboard/SSH connection, both displays, touch mapping, unplug/replug, standby, updates and removal of the experimental configuration. No automatic activation in the release.
 
+### Sendspin stall watchdog
+
+`mupibox-sendspin-watchdog.timer` runs only while `mupibox-sendspin.service`
+runs: the service starts it (`Wants=`) and takes it down again (`BindsTo=`).
+What an administrator can do with it:
+
+| Timer state | Behavior |
+| --- | --- |
+| enabled (default) or disabled | Runs while Sendspin runs. `systemctl disable` only removes the `timers.target` link, which earlier releases need after a rollback; updates neither restore nor remove it. |
+| masked | Never runs, also after updates and rollbacks. Use this to keep the watchdog off. Sendspin itself still works. |
+
+A rollback at boot stops Sendspin and its timer and then reboots. If every
+reboot request fails, boot confirmation starts the restored release without a
+boot and starts the timer again if it is enabled, as a boot would do.
+
 ### Sendspin compatibility gate (issue #36)
 
 Keep the pinned Go and C++ receiver versions until the following matrix has been verified on real receivers with the current and supported older Music Assistant servers. Record the exact server/receiver versions and board model for each run. Required cases: discovery and pairing, availability/state transitions, play/pause/seek/stop, disconnect/reconnect, local/Spotify/MA source handoff, volume, audio clock drift and glitches, CPU/RSS during extended playback, and rollback to the pinned receiver. Automated backend, watchdog, C++ lab and UI polling regression tests cover selected logic only; they do not establish wire protocol or hardware compatibility. Do not infer a passed matrix from these tests.
