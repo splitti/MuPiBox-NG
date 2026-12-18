@@ -1,11 +1,18 @@
 [Unit]
 Description=Monitor Sendspin clock sync for stalled connections
+# Runs only while the Sendspin player runs: mupibox-sendspin.service starts
+# this timer (Wants=), and its stop, restart, crash or immediate exit with
+# Sendspin disabled stops it (BindsTo=). Without Sendspin no watchdog
+# process starts every 15 s. The timer has no [Install] section on purpose;
+# scripts/sync-runtime-systemd.sh removes the timers.target link of earlier
+# releases.
+BindsTo=mupibox-sendspin.service
+After=mupibox-sendspin.service
 
 [Timer]
-OnBootSec=90s
+# First check 90 s after Sendspin started, then every 15 s. The watchdog
+# itself ignores a player younger than 45 s.
+OnActiveSec=90s
 OnUnitActiveSec=15s
 AccuracySec=5s
 Unit=mupibox-sendspin-watchdog.service
-
-[Install]
-WantedBy=timers.target

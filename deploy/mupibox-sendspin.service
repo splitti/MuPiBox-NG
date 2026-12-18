@@ -3,6 +3,9 @@ Description=MuPiBox Sendspin Player
 Documentation=https://github.com/Sendspin/sendspin-go
 After=dbus.service network-online.target sound.target avahi-daemon.service mupibox-ng.service mupibox-audio-bus.service
 Wants=network-online.target avahi-daemon.service mupibox-audio-bus.service
+# The stall watchdog runs only while the player runs (the timer is bound to
+# this unit and stops with it).
+Wants=mupibox-sendspin-watchdog.timer
 ConditionPathExists=/opt/mupibox-release/current/bin/sendspin-player
 
 [Service]
