@@ -311,3 +311,25 @@ func TestUIAndPlayerDoNotWaitForTheNetwork(t *testing.T) {
 		}
 	}
 }
+
+// A persistent backend start failure used to restart every 3 s forever
+// (the default 5-per-10 s start limit never trips at that pace), each time
+// with a full library scan. The ramp keeps the fast first retry, caps the
+// rate, and must not add a start limit that leaves the backend down.
+func TestBackendRestartPolicyBacksOffWithoutGivingUp(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "deploy", "mupibox-ng.service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := string(raw)
+	for _, want := range []string{"\nRestart=on-failure", "\nRestartSec=3\n", "\nRestartSteps=", "\nRestartMaxDelaySec="} {
+		if !strings.Contains(unit, want) {
+			t.Fatalf("mupibox-ng.service is missing %q", strings.TrimSpace(want))
+		}
+	}
+	for _, forbidden := range []string{"\nStartLimitBurst=", "\nStartLimitIntervalSec="} {
+		if strings.Contains(unit, forbidden) {
+			t.Fatalf("mupibox-ng.service must not set %q: an exhausted start limit leaves the backend down without a watchdog", strings.TrimSpace(forbidden))
+		}
+	}
+}
