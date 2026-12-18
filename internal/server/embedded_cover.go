@@ -25,7 +25,18 @@ const (
 	embeddedCoverPrefetchGap  = 100 * time.Millisecond
 	embeddedCoverBusyPollTime = 2 * time.Second
 	embeddedCoverCandidates   = 3 // tracks tried per folder before the default cover
+	// embeddedCoverFailedMax caps the remembered failures (a few hundred
+	// KiB). Beyond it the oldest failure is forgotten early, which only
+	// means that file may be read once more before its retry window ends.
+	embeddedCoverFailedMax = 1024
 )
+
+// embeddedCoverFailure is one remembered failure, oldest first in
+// embeddedCoverState.failedRing.
+type embeddedCoverFailure struct {
+	version string
+	at      time.Time
+}
 
 type embeddedCoverCall struct {
 	done        chan struct{}
@@ -42,6 +53,13 @@ type embeddedCoverState struct {
 	mu      sync.Mutex
 	calls   map[string]*embeddedCoverCall
 	failed  map[string]time.Time
+	// failedRing holds the failures in the order they happened. All share
+	// one retry window, so this is also the order in which they expire, and
+	// cleanup only ever looks at the oldest end. Allocated on the first
+	// failure.
+	failedRing  []embeddedCoverFailure
+	failedHead  int
+	failedCount int
 }
 
 func (a *API) embeddedCoverRuntime() *embeddedCoverState {
@@ -109,19 +127,37 @@ func (a *API) extractEmbeddedCover(s *embeddedCoverState, call *embeddedCoverCal
 	s.mu.Lock()
 	delete(s.calls, version)
 	if err != nil {
-		now := time.Now()
-		// An entry only suppresses retries within embeddedCoverRetryAfter;
-		// drop the outdated ones so the map does not grow with every
-		// broken file the library ever offered.
-		for key, failedAt := range s.failed {
-			if now.Sub(failedAt) >= embeddedCoverRetryAfter {
-				delete(s.failed, key)
-			}
-		}
-		s.failed[version] = now
+		s.rememberFailureLocked(version, time.Now())
 	}
 	s.mu.Unlock()
 	close(call.done)
+}
+
+// rememberFailureLocked suppresses retries of version for
+// embeddedCoverRetryAfter. Expired failures are dropped from the oldest end
+// first, and at most embeddedCoverFailedMax are kept, so memory stays fixed
+// however many broken files the library offers. Amortized O(1); s.mu held.
+func (s *embeddedCoverState) rememberFailureLocked(version string, now time.Time) {
+	if s.failedRing == nil {
+		s.failedRing = make([]embeddedCoverFailure, embeddedCoverFailedMax)
+	}
+	for s.failedCount > 0 {
+		oldest := s.failedRing[s.failedHead]
+		if s.failedCount < len(s.failedRing) && now.Sub(oldest.at) < embeddedCoverRetryAfter {
+			break
+		}
+		// A file that failed again after its window has a newer entry;
+		// only the entry that set the map value removes it.
+		if at, ok := s.failed[oldest.version]; ok && at.Equal(oldest.at) {
+			delete(s.failed, oldest.version)
+		}
+		s.failedRing[s.failedHead] = embeddedCoverFailure{}
+		s.failedHead = (s.failedHead + 1) % len(s.failedRing)
+		s.failedCount--
+	}
+	s.failedRing[(s.failedHead+s.failedCount)%len(s.failedRing)] = embeddedCoverFailure{version: version, at: now}
+	s.failedCount++
+	s.failed[version] = now
 }
 
 // serveEmbeddedFolderCover tries the folder's first few tracks that carry
