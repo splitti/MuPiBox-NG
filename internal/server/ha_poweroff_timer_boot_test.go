@@ -16,6 +16,12 @@ func bootedAs(id string) func() (string, error) {
 
 func noBootID() (string, error) { return "", errors.New("boot ID unavailable") }
 
+// bootClockFrom simulates CLOCK_BOOTTIME of a boot whose wall clock read
+// start one hour after the boot began and has not been set since.
+func bootClockFrom(start time.Time) func(time.Time) (time.Duration, error) {
+	return func(wall time.Time) (time.Duration, error) { return time.Hour + wall.Sub(start), nil }
+}
+
 func waitHAPoweroffTimerCleared(t *testing.T, db *store.Store) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -71,36 +77,46 @@ func expectNoShutdownStarted(t *testing.T, a *API) {
 }
 
 func TestDecideHAPoweroffTimer(t *testing.T) {
-	now := time.Date(2026, 12, 17, 20, 0, 0, 0, time.UTC)
+	now := 10 * time.Hour // CLOCK_BOOTTIME of the current step
 	for _, tc := range []struct {
 		name        string
 		timerBoot   string
 		currentBoot string
-		end         time.Time
+		end         time.Duration
+		clockOK     bool
 		want        haPoweroffTimerDecision
 	}{
-		{"future deadline", "boot-a", "boot-a", now.Add(10 * time.Minute), haPoweroffTimerWait},
-		{"due now", "boot-a", "boot-a", now, haPoweroffTimerFire},
-		{"regular tick lateness", "boot-a", "boot-a", now.Add(-2 * time.Second), haPoweroffTimerFire},
-		{"missed during backend restart", "boot-a", "boot-a", now.Add(-90 * time.Second), haPoweroffTimerFire},
-		{"catch-up boundary", "boot-a", "boot-a", now.Add(-haPoweroffTimerCatchUp), haPoweroffTimerFire},
-		{"backend down too long", "boot-a", "boot-a", now.Add(-haPoweroffTimerCatchUp - time.Second), haPoweroffTimerDiscard},
-		{"box restarted, deadline still ahead", "boot-a", "boot-b", now.Add(20 * time.Minute), haPoweroffTimerDiscard},
-		{"box restarted, deadline passed", "boot-a", "boot-b", now.Add(-10 * time.Hour), haPoweroffTimerDiscard},
-		{"box restarted within catch-up window", "boot-a", "boot-b", now.Add(-time.Minute), haPoweroffTimerDiscard},
-		{"stored by older version, still ahead", "", "boot-b", now.Add(20 * time.Minute), haPoweroffTimerDiscard},
-		{"stored by older version, due", "", "boot-b", now, haPoweroffTimerDiscard},
-		{"stored by older version, boot ID unreadable", "", "", now.Add(20 * time.Minute), haPoweroffTimerDiscard},
-		{"boot ID unreadable, still ahead", "boot-a", "", now.Add(20 * time.Minute), haPoweroffTimerWait},
-		{"boot ID unreadable, due", "boot-a", "", now, haPoweroffTimerDiscard},
+		{"future deadline", "boot-a", "boot-a", now + 10*time.Minute, true, haPoweroffTimerWait},
+		{"due now", "boot-a", "boot-a", now, true, haPoweroffTimerFire},
+		{"regular tick lateness", "boot-a", "boot-a", now - 2*time.Second, true, haPoweroffTimerFire},
+		{"missed during backend restart", "boot-a", "boot-a", now - 90*time.Second, true, haPoweroffTimerFire},
+		{"catch-up boundary", "boot-a", "boot-a", now - haPoweroffTimerCatchUp, true, haPoweroffTimerFire},
+		{"backend down too long", "boot-a", "boot-a", now - haPoweroffTimerCatchUp - time.Second, true, haPoweroffTimerDiscard},
+		{"box restarted, deadline still ahead", "boot-a", "boot-b", now + 20*time.Minute, true, haPoweroffTimerDiscard},
+		{"box restarted, deadline passed", "boot-a", "boot-b", now - 10*time.Hour + time.Second, true, haPoweroffTimerDiscard},
+		{"box restarted within catch-up window", "boot-a", "boot-b", now - time.Minute, true, haPoweroffTimerDiscard},
+		{"box restarted, boot clock unreadable", "boot-a", "boot-b", now - time.Minute, false, haPoweroffTimerDiscard},
+		{"stored by older version, still ahead", "", "boot-b", now + 20*time.Minute, true, haPoweroffTimerDiscard},
+		{"stored by older version, due", "", "boot-b", now, true, haPoweroffTimerDiscard},
+		{"stored by older version, boot ID unreadable", "", "", now + 20*time.Minute, true, haPoweroffTimerDiscard},
+		{"no boot-clock deadline", "boot-a", "boot-a", 0, true, haPoweroffTimerDiscard},
+		{"boot ID unreadable, still ahead", "boot-a", "", now + 20*time.Minute, true, haPoweroffTimerWait},
+		{"boot ID unreadable, due", "boot-a", "", now, true, haPoweroffTimerDiscard},
+		{"boot clock unreadable, same boot", "boot-a", "boot-a", now - time.Minute, false, haPoweroffTimerWait},
+		{"boot clock unreadable, boot ID unreadable", "boot-a", "", now - time.Minute, false, haPoweroffTimerWait},
 	} {
-		got, reason := decideHAPoweroffTimer(tc.timerBoot, tc.currentBoot, tc.end, now)
+		got, reason := decideHAPoweroffTimer(tc.timerBoot, tc.currentBoot, tc.end, now, tc.clockOK)
 		if got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 		if (got == haPoweroffTimerDiscard) != (reason != "") {
 			t.Errorf("%s: reason %q does not match decision %v", tc.name, reason, got)
 		}
+	}
+	// Seconds after boot an entry without boot-clock deadline would look
+	// "just due" on the boot clock; it must still be dropped.
+	if got, _ := decideHAPoweroffTimer("boot-a", "boot-a", 0, 2*time.Second, true); got != haPoweroffTimerDiscard {
+		t.Errorf("no boot-clock deadline right after boot: got %v, want discard", got)
 	}
 }
 
@@ -115,7 +131,7 @@ func TestHAPoweroffTimerFromEarlierBootIsDroppedByMonitor(t *testing.T) {
 	defer db.Close()
 	agent, received := fakeSystemAgent(t, map[string]any{"ok": true})
 	stale := time.Now().UTC().Add(-10 * time.Hour).Format(time.RFC3339)
-	if err := db.SavePoweroffTimer(store.PoweroffTimerState{EndsAt: stale, Revision: "evening", BootID: "boot-before"}); err != nil {
+	if err := db.SavePoweroffTimer(store.PoweroffTimerState{EndsAt: stale, Revision: "evening", BootID: "boot-before", BootClockEndNs: int64(3 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	a := &API{Store: db, Connectivity: agent, haBootID: bootedAs("boot-now")}
@@ -162,16 +178,17 @@ func TestHAPoweroffTimerSurvivesBackendRestartInSameBoot(t *testing.T) {
 	defer db.Close()
 	agent, received := fakeSystemAgent(t, map[string]any{"ok": true})
 	now := time.Now().UTC().Truncate(time.Second)
-	armed := &API{Store: db, Connectivity: agent, haBootID: bootedAs("boot-a")}
+	clock := bootClockFrom(now)
+	armed := &API{Store: db, Connectivity: agent, haBootID: bootedAs("boot-a"), haBootClock: clock}
 	if _, err := armed.haSetPoweroffTimer(10, now); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := db.LoadPoweroffTimer()
-	if before.BootID != "boot-a" {
-		t.Fatalf("timer not bound to its boot: %+v", before)
+	if before.BootID != "boot-a" || before.BootClockEndNs != int64(time.Hour+10*time.Minute) {
+		t.Fatalf("timer not bound to its boot and boot clock: %+v", before)
 	}
 
-	restarted := &API{Store: db, Connectivity: agent, haBootID: bootedAs("boot-a")} // new backend process, same boot
+	restarted := &API{Store: db, Connectivity: agent, haBootID: bootedAs("boot-a"), haBootClock: clock} // new backend process, same boot
 	status, err := restarted.haPoweroffTimerStatusAt(now.Add(time.Minute))
 	if err != nil || !status.Active || status.RemainingS != 540 {
 		t.Fatalf("status after backend restart: %+v %v", status, err)
@@ -202,10 +219,10 @@ func TestHAPoweroffTimerShortMissDuringBackendRestartIsHonored(t *testing.T) {
 	agent, received := fakeSystemAgent(t, map[string]any{"ok": true})
 	now := time.Now().UTC().Truncate(time.Second)
 	end := now.Add(-90 * time.Second)
-	if err := db.SavePoweroffTimer(store.PoweroffTimerState{EndsAt: end.Format(time.RFC3339), Revision: "r", BootID: "boot-a"}); err != nil {
+	if err := db.SavePoweroffTimer(store.PoweroffTimerState{EndsAt: end.Format(time.RFC3339), Revision: "r", BootID: "boot-a", BootClockEndNs: int64(time.Hour - 90*time.Second)}); err != nil {
 		t.Fatal(err)
 	}
-	a := &API{Store: db, Connectivity: agent, haBootID: bootedAs("boot-a")}
+	a := &API{Store: db, Connectivity: agent, haBootID: bootedAs("boot-a"), haBootClock: bootClockFrom(now)}
 	if got := a.checkHAPoweroffTimer(now); got != haPoweroffTimerFire {
 		t.Fatalf("got %v, want fire", got)
 	}
@@ -224,12 +241,13 @@ func TestHAPoweroffTimerEndsWhenTheBoxRestarts(t *testing.T) {
 	defer db.Close()
 	agent, received := fakeSystemAgent(t, map[string]any{"ok": true})
 	now := time.Now().UTC().Truncate(time.Second)
-	before := &API{Store: db, Connectivity: agent, haBootID: bootedAs("boot-a")}
+	before := &API{Store: db, Connectivity: agent, haBootID: bootedAs("boot-a"), haBootClock: bootClockFrom(now)}
 	if _, err := before.haSetPoweroffTimer(60, now); err != nil {
 		t.Fatal(err)
 	}
 
-	after := &API{Store: db, Connectivity: agent, haBootID: bootedAs("boot-b")} // the box restarted
+	// The box restarted: new boot ID, and the boot clock starts again.
+	after := &API{Store: db, Connectivity: agent, haBootID: bootedAs("boot-b"), haBootClock: bootClockFrom(now.Add(time.Hour))}
 	expectHAPoweroffTimerInactive(t, after, now.Add(2*time.Minute))
 	if got := after.checkHAPoweroffTimer(now.Add(2 * time.Minute)); got != haPoweroffTimerDiscard {
 		t.Fatalf("got %v, want discard", got)
@@ -257,7 +275,7 @@ func TestHAPoweroffTimerOfflineColdStartWithoutRTCDoesNotPowerOff(t *testing.T) 
 	defer db.Close()
 	agent, received := fakeSystemAgent(t, map[string]any{"ok": true})
 	setAt := time.Date(2026, 12, 16, 18, 0, 0, 0, time.UTC)
-	evening := &API{Store: db, Connectivity: agent, haBootID: bootedAs("boot-evening")}
+	evening := &API{Store: db, Connectivity: agent, haBootID: bootedAs("boot-evening"), haBootClock: bootClockFrom(setAt)}
 	if _, err := evening.haSetPoweroffTimer(30, setAt); err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +283,7 @@ func TestHAPoweroffTimerOfflineColdStartWithoutRTCDoesNotPowerOff(t *testing.T) 
 	// Switched off by hand at 18:10, switched on the next morning offline:
 	// the clock is restored to 18:10 and stays there without NTP.
 	restored := setAt.Add(10 * time.Minute)
-	morning := &API{Store: db, Connectivity: agent, haBootID: bootedAs("boot-morning")}
+	morning := &API{Store: db, Connectivity: agent, haBootID: bootedAs("boot-morning"), haBootClock: bootClockFrom(restored.Add(time.Hour))}
 	expectHAPoweroffTimerInactive(t, morning, restored.Add(20*time.Second))
 	if got := morning.checkHAPoweroffTimer(restored.Add(20 * time.Second)); got != haPoweroffTimerDiscard {
 		t.Fatalf("first monitor step: got %v, want discard", got)

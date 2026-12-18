@@ -56,11 +56,17 @@ func TestPoweroffTimerLoadsEntriesWithoutBootID(t *testing.T) {
 	if err := db.db.QueryRow(`SELECT value FROM settings WHERE key=?`, poweroffTimerSettingKey).Scan(&raw); err != nil || raw != legacy {
 		t.Fatalf("stored %q, %v; want %q", raw, err, legacy)
 	}
-	bound := PoweroffTimerState{EndsAt: "2026-12-17T20:00:00Z", Revision: "r", BootID: "1b4c6f0e-3d1a-4a52-9c1e-7f2d0b9e5a11"}
+	bound := PoweroffTimerState{EndsAt: "2026-12-17T20:00:00Z", Revision: "r", BootID: "1b4c6f0e-3d1a-4a52-9c1e-7f2d0b9e5a11", BootClockEndNs: int64(3*time.Hour + 30*time.Minute)}
 	if err := db.SavePoweroffTimer(bound); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := db.LoadPoweroffTimer(); err != nil || got != bound {
 		t.Fatalf("bound timer = %+v, %v; want %+v", got, err, bound)
+	}
+	// The stored JSON keeps the fields earlier versions read and only adds
+	// boot_id and boot_clock_end_ns, which they ignore.
+	want := `{"ends_at":"2026-12-17T20:00:00Z","revision":"r","boot_id":"1b4c6f0e-3d1a-4a52-9c1e-7f2d0b9e5a11","boot_clock_end_ns":12600000000000}`
+	if err := db.db.QueryRow(`SELECT value FROM settings WHERE key=?`, poweroffTimerSettingKey).Scan(&raw); err != nil || raw != want {
+		t.Fatalf("stored %q, %v; want %q", raw, err, want)
 	}
 }

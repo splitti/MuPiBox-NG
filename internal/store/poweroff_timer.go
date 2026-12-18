@@ -17,6 +17,13 @@ type PoweroffTimerState struct {
 	// it. Entries written before this field existed have none and are never
 	// executed. Older versions ignore the field when reading.
 	BootID string `json:"boot_id,omitempty"`
+	// BootClockEndNs is the deadline on the boot's monotonic clock
+	// (CLOCK_BOOTTIME, nanoseconds since this boot). The countdown runs on
+	// it, so setting the wall clock (the first NTP sync on a Pi without
+	// RTC) neither shortens nor extends the timer. EndsAt stays the
+	// wall-clock deadline HA displays. Only meaningful together with
+	// BootID: the clock starts again at every boot.
+	BootClockEndNs int64 `json:"boot_clock_end_ns,omitempty"`
 }
 
 const poweroffTimerSettingKey = "home_assistant.poweroff_timer"
