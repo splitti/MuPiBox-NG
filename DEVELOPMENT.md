@@ -51,10 +51,35 @@ node --check webui/static/admin/admin.js
 ```
 
 The compile-only test command checks all packages; it does not execute the
-test suite. Some additional tests require runtime packaging scripts, Linux
-services, real hardware or external provider access. Those are not
-validated by the initial source CI. Use synthetic data, not production
-devices or accounts, in development and tests.
+test suite. CI runs two workflows:
+
+- **Source CI / Source checks** (every push and pull request) adds the focused Go
+  regressions, the updater, rollback and boot recovery packages, the
+  packaging and migration tests in `cmd/mupibox`, i18n, and every Node,
+  Python and shell/Python syntax check through
+  `.github/scripts/run-test-files.sh node|python|syntax`. The script runs one
+  process per file, picks up new test files on its own and fails if any file
+  fails.
+- **Full tests / Full test suite** (pull requests, `develop`, `main`) runs
+  `go test ./...`, `go test -race ./...` and the Node test files on Node 22;
+  the fast job uses Node 24.
+
+Run the same locally:
+
+```sh
+TMPDIR=/tmp go test -count=1 ./...          # short TMPDIR: Unix socket tests
+TMPDIR=/tmp go test -race -count=1 ./...
+bash .github/scripts/run-test-files.sh node
+bash .github/scripts/run-test-files.sh python
+bash .github/scripts/run-test-files.sh syntax
+python3 -B scripts/check-i18n.py
+```
+
+The QML test files (`ui/qtquick/tests/tst_*.qml`) need a Qt 6 test runner
+and are not part of CI. Some additional tests require runtime packaging
+scripts, Linux services, real hardware or external provider access. Those
+are not validated by source CI. Use synthetic data, not production devices
+or accounts, in development and tests.
 
 ## Spotify activation
 
