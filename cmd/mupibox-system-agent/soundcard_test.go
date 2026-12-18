@@ -55,6 +55,7 @@ func TestSoundCardOverlayMissingRepeatsAnInterruptedSetup(t *testing.T) {
 		{"commented out", "hifiberry-dac", "#dtoverlay=hifiberry-dac\n", true},
 		{"another card with the same prefix", "hifiberry-dac", "dtoverlay=hifiberry-dacplus-std\n", true},
 		{"equalizer variant", "hifiberry-dac-eq", "dtoverlay=hifiberry-dac\n", false},
+		{"conversion variant", "hifiberry-dac-plug", "dtoverlay=hifiberry-dac\n", false},
 		{"Raspberry Pi DAC", "rpi-dac", "dtparam=audio=off\n", true},
 		{"onboard audio has no overlay", "rpi-bcm2835-3.5mm", "dtparam=audio=on\n", false},
 		{"USB", "usb-dac", "dtparam=audio=off\n", false},

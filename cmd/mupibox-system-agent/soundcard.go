@@ -148,7 +148,8 @@ var dietPiOverlayCards = regexp.MustCompile(`^(hifiberry-|justboom-|allo-|rpi-|i
 // selecting the same card again must repeat the setup. An unreadable boot
 // config never counts as missing.
 func soundCardOverlayMissing(id, bootConfig string) bool {
-	id = strings.TrimSuffix(id, "-eq")
+	// DietPi drops these suffixes before it writes the overlay.
+	id = strings.TrimSuffix(strings.TrimSuffix(id, "-eq"), "-plug")
 	if bootConfig == "" || strings.HasPrefix(id, "rpi-bcm2835-") || !dietPiOverlayCards.MatchString(id) {
 		return false
 	}
