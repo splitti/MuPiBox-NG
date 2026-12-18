@@ -139,7 +139,7 @@ test("failed status lookup does not convert unknown books to unheard", () => {
     assert.equal(root.listeningCount(items, "unheard"), 0);
 });
 
-test("when all 173 statuses fail to load, a dedicated filter retains the covers", () => {
+test("when all 173 statuses fail to load, the covers stay reachable through \"all\"", () => {
     const {root, items, calls} = fixture();
     root.refreshListeningStatuses(true);
     calls.shift().failed(503);
