@@ -577,6 +577,7 @@ type API struct {
 	parentalRuntimeLoaded   bool
 	parentalRuntime         store.ParentalRuntimeState
 	parentalRuntimeSaved    []byte // JSON last loaded or written; nil forces the next flush
+	parentalRuntimeFailing  bool   // the last flush failed; logged once until a write succeeds
 	ttsPreRenderMu          sync.Mutex
 	ttsPreRenderCtx         context.Context
 	ttsPreRenderCancel      context.CancelFunc

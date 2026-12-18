@@ -1,7 +1,13 @@
 package server
 
 import (
+	"bytes"
+	"fmt"
+	"log"
+	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -121,5 +127,175 @@ func TestParentalRuntimePersistedMutationIsNotWrittenAgain(t *testing.T) {
 	a.flushParentalRuntime()
 	if after := parentalChangeCount(t, db); after != before {
 		t.Fatalf("flush rewrote a state that was just persisted (%d writes)", after-before)
+	}
+}
+
+// A write that keeps failing (read-only or full card) is retried on every
+// flush but logged once, and the recovery is logged once.
+func TestParentalRuntimeFlushLogsPersistentFailureOnce(t *testing.T) {
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	broken, err := store.Open(filepath.Join(t.TempDir(), "broken.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &API{Store: broken}
+	day := parentalDayKey(time.Now())
+	a.mutateParentalRuntime(false, func(r *store.ParentalRuntimeState) { r.ListeningSeconds[day] += 60 })
+	broken.Close()
+	for i := 0; i < 5; i++ {
+		a.flushParentalRuntime()
+	}
+	if n := strings.Count(logs.String(), "cannot persist runtime state"); n != 1 {
+		t.Fatalf("persistent write failure logged %d times, want 1:\n%s", n, logs.String())
+	}
+	a.Store = openParentalFlushStore(t, "healthy.db")
+	a.flushParentalRuntime()
+	a.flushParentalRuntime()
+	if n := strings.Count(logs.String(), "persisted again"); n != 1 {
+		t.Fatalf("recovery logged %d times, want 1:\n%s", n, logs.String())
+	}
+	if loaded, err := a.Store.LoadParentalRuntime(); err != nil || loaded.ListeningSeconds[day] != 60 {
+		t.Fatalf("state after recovery: seconds=%d err=%v", loaded.ListeningSeconds[day], err)
+	}
+}
+
+// A persisted command that succeeds after failed flushes ends the failure
+// period too, so a later failure is logged again.
+func TestParentalRuntimeFailureLoggedAgainAfterCommandRecovered(t *testing.T) {
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	dir := t.TempDir()
+	broken, err := store.Open(filepath.Join(dir, "broken.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &API{Store: broken}
+	day := parentalDayKey(time.Now())
+	a.mutateParentalRuntime(false, func(r *store.ParentalRuntimeState) { r.ListeningSeconds[day]++ })
+	broken.Close()
+	a.flushParentalRuntime() // failure 1, logged
+	a.Store = openParentalFlushStore(t, "healthy.db")
+	a.mutateParentalRuntime(true, func(r *store.ParentalRuntimeState) { r.QuietNow = true }) // recovers
+	second, err := store.Open(filepath.Join(dir, "second.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second.Close()
+	a.Store = second
+	a.mutateParentalRuntime(false, func(r *store.ParentalRuntimeState) { r.ListeningSeconds[day]++ })
+	a.flushParentalRuntime() // failure 2, must be logged again
+	if n := strings.Count(logs.String(), "cannot persist runtime state"); n != 2 {
+		t.Fatalf("failures logged %d times, want 2:\n%s", n, logs.String())
+	}
+	if n := strings.Count(logs.String(), "persisted again"); n != 1 {
+		t.Fatalf("recovery logged %d times, want 1:\n%s", n, logs.String())
+	}
+}
+
+// Usage ticks, persisted commands and the periodic flush run concurrently
+// under the runtime mutex; no increment may be lost (run with -race).
+func TestParentalRuntimeFlushConcurrentChangesAreNotLost(t *testing.T) {
+	db := openParentalFlushStore(t, "mupibox.db")
+	a := &API{Store: db}
+	day := parentalDayKey(time.Now())
+	const workers, perWorker = 8, 50
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	flushed := make(chan struct{})
+	go func() {
+		defer close(flushed)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				a.flushParentalRuntime()
+			}
+		}
+	}()
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := 0; i < perWorker; i++ {
+				persist := w%2 == 0 && i%10 == 0 // a few explicit commands among the ticks
+				a.mutateParentalRuntime(persist, func(r *store.ParentalRuntimeState) { r.ListeningSeconds[day]++ })
+			}
+		}(w)
+	}
+	wg.Wait()
+	close(stop)
+	<-flushed
+	a.flushParentalRuntime()
+	loaded, err := db.LoadParentalRuntime()
+	if err != nil || loaded.ListeningSeconds[day] != workers*perWorker {
+		t.Fatalf("persisted seconds=%d err=%v, want %d", loaded.ListeningSeconds[day], err, workers*perWorker)
+	}
+	before := parentalChangeCount(t, db)
+	a.flushParentalRuntime()
+	if after := parentalChangeCount(t, db); after != before {
+		t.Fatalf("flush after the final save wrote %d rows", after-before)
+	}
+}
+
+// A profile switch saves the runtime state itself. Usage counted before the
+// switch but not yet flushed is kept, and the flush afterwards writes at
+// most once (the switch does not update the flush's comparison key).
+func TestParentalRuntimeProfileSwitchKeepsUnflushedUsage(t *testing.T) {
+	db := openParentalFlushStore(t, "mupibox.db")
+	a := &API{Store: db}
+	for _, in := range []parentProfileInput{{Action: "upsert", ID: "one", Name: "Child one"}, {Action: "upsert", ID: "two", Name: "Child two"}} {
+		if _, err := a.changeParentProfile(in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	day := parentalDayKey(time.Now())
+	a.mutateParentalRuntime(false, func(r *store.ParentalRuntimeState) { r.ListeningSeconds[day] += 120 })
+	if _, err := a.changeParentProfile(parentProfileInput{Action: "select", ID: "two"}); err != nil {
+		t.Fatal(err)
+	}
+	before := parentalChangeCount(t, db)
+	a.flushParentalRuntime()
+	a.flushParentalRuntime()
+	if writes := parentalChangeCount(t, db) - before; writes > 1 {
+		t.Fatalf("flushes after a profile switch wrote %d rows, want at most 1", writes)
+	}
+	loaded, err := db.LoadParentalRuntime()
+	if err != nil || loaded.ActiveProfile != "two" || loaded.ListeningSeconds[day] != 120 {
+		t.Fatalf("after switch: active=%q seconds=%d err=%v", loaded.ActiveProfile, loaded.ListeningSeconds[day], err)
+	}
+}
+
+// Order of magnitude for the unchanged-state check every 30 s with a full
+// state (6 profiles, 40 tiles, a week of day keys). amd64 only, not a Pi.
+func BenchmarkParentalRuntimeFlushUnchanged(b *testing.B) {
+	db, err := store.Open(filepath.Join(b.TempDir(), "mupibox.db"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer db.Close()
+	a := &API{Store: db}
+	now := time.Now()
+	a.mutateParentalRuntime(true, func(r *store.ParentalRuntimeState) {
+		for d := 0; d < 7; d++ {
+			day := parentalDayKey(now.AddDate(0, 0, -d))
+			r.ListeningSeconds[day] = int64(1000 + d)
+			r.GameSeconds[day] = int64(200 + d)
+			r.DailyExtensionMinutes[day] = d
+		}
+		for i := 0; i < 40; i++ {
+			r.Tiles[fmt.Sprintf("tile-%02d", i)] = store.TileBudget{}
+		}
+		for i := 0; i < 6; i++ {
+			r.Profiles[fmt.Sprintf("profile-%d", i)] = store.ParentalProfile{}
+		}
+	})
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		a.flushParentalRuntime()
 	}
 }

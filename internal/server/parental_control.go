@@ -417,7 +417,7 @@ func (a *API) mutateParentalRuntime(persist bool, fn func(*store.ParentalRuntime
 	value = store.NormalizeParentalRuntime(value)
 	a.parentalRuntime = value
 	if persist && a.Store != nil {
-		if err := a.Store.SaveParentalRuntime(value); err == nil {
+		if a.parentalRuntimeWritten(a.Store.SaveParentalRuntime(value)) {
 			a.parentalRuntimeSaved = parentalRuntimeJSON(value)
 		}
 	}
@@ -439,11 +439,27 @@ func (a *API) flushParentalRuntime() {
 	if current != nil && bytes.Equal(current, a.parentalRuntimeSaved) {
 		return
 	}
-	if err := a.Store.SaveParentalRuntime(a.parentalRuntime); err != nil {
-		log.Printf("parental control: cannot persist runtime state: %v", err)
-		return
+	if a.parentalRuntimeWritten(a.Store.SaveParentalRuntime(a.parentalRuntime)) {
+		a.parentalRuntimeSaved = current
 	}
-	a.parentalRuntimeSaved = current
+}
+
+// parentalRuntimeWritten records the result of a runtime write (caller holds
+// parentalRuntimeMu). A failure is logged once until a write succeeds, and
+// the recovery once, so a read-only or full card does not log every 30 s.
+func (a *API) parentalRuntimeWritten(err error) bool {
+	if err != nil {
+		if !a.parentalRuntimeFailing {
+			log.Printf("parental control: cannot persist runtime state, retrying every flush: %v", err)
+		}
+		a.parentalRuntimeFailing = true
+		return false
+	}
+	if a.parentalRuntimeFailing {
+		log.Printf("parental control: runtime state persisted again")
+	}
+	a.parentalRuntimeFailing = false
+	return true
 }
 
 func (a *API) parentalSettings() store.ParentalControlSettings {
