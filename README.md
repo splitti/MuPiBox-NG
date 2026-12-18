@@ -2,7 +2,7 @@
 
 Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine Stable-Freigabe. Fehlende oder veraltete Bewertungen werden ausdrücklich markiert.
 
-**Offene Issues: 10 · Offene PRs: 19**
+**Offene Issues: 10 · Offene PRs: 21**
 
 ## Offene Vorgänge
 
@@ -42,6 +42,8 @@ Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine St
 
 | PR | Thema | Status | Wartet auf | Nächster Schritt | Zuordnung |
 | --- | --- | --- | --- | --- | --- |
+| [#88](https://github.com/splitti/MuPiBox-NG/pull/88) | Run the CLA gate without pull&#95;request&#95;target | PR – Entwurf | Maintainer | Umstellung der CLA-Auslösung im Maintainer-Review prüfen. Automatisierte Codeprüfungen erfolgreich, CLA-Status offen. | Eigenständiger PR / Zuordnung prüfen |
+| [#87](https://github.com/splitti/MuPiBox-NG/pull/87) | Accept disclosed AI assistance in the project owner's pull requests | PR – Entwurf | Maintainer | Maintainer-Prüfung der CLA-Regel für offengelegte KI-Unterstützung bei Beiträgen des Projektinhabers. Änderung noch im Entwurf. | Eigenständiger PR / Zuordnung prüfen |
 | [#86](https://github.com/splitti/MuPiBox-NG/pull/86) | Run the Sendspin watchdog timer only while Sendspin runs | PR – Entwurf | Maintainer | Separate CLA-Rechteprüfung durch Maintainer. Watchdog-Lebenszyklus bei Start, Stopp, Neustart und Upgrade am Gerät prüfen. | Eigenständiger PR / Zuordnung prüfen |
 | [#85](https://github.com/splitti/MuPiBox-NG/pull/85) | Bound the lyrics memory cache and the embedded-cover failure map | PR – Entwurf | Maintainer | Separate CLA-Rechteprüfung durch Maintainer. Cache-Grenzen, Ablauf und Verhalten bei wiederholten Fehlern im Review prüfen. | Eigenständiger PR / Zuordnung prüfen |
 | [#84](https://github.com/splitti/MuPiBox-NG/pull/84) | Undo standby service freeze and Bluetooth block after a backend restart | PR – Entwurf | Maintainer | Separate CLA-Rechteprüfung durch Maintainer. Rückkehr aus Standby nach einem Backend-Neustart am Gerät prüfen. | Eigenständiger PR / Zuordnung prüfen |
