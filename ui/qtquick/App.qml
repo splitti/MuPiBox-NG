@@ -6017,6 +6017,10 @@ Item {
                           ? root.apiBase + "/api/background/custom?r=" + root.appBackgroundRevision
                           : ""))
             fillMode: Image.PreserveAspectCrop
+            // Decode at the size shown, like the cover images: an uploaded
+            // background may be 7680x4320, about 127 MiB as decoded RGBA.
+            sourceSize.width: width
+            sourceSize.height: height
             asynchronous: true
             cache: root.appBackgroundSource === "library" || root.appBackgroundSource === "theme"
             opacity: root.appBackgroundSource === "theme" ? root.visualValue("background", "opacity", 1) : 1
