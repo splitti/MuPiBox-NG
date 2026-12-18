@@ -81,28 +81,31 @@ func TestEmbeddedCoverFailureMapIsBounded(t *testing.T) {
 	}
 }
 
-// A file that fails again after its retry window has two ring entries; the
-// older one expiring must not forget the newer failure.
-func TestEmbeddedCoverFailureRepeatedAfterWindowIsKept(t *testing.T) {
+// The ring can hold two entries for one file (it is remembered again while
+// its older entry is still queued, for example after the map entry was
+// moved out of its window). Expiring the older entry must not forget the
+// newer failure.
+func TestEmbeddedCoverFailureOlderDuplicateDoesNotRemoveNewer(t *testing.T) {
 	s := (&API{}).embeddedCoverRuntime()
 	t0 := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.rememberFailureLocked("a", t0)
-	s.rememberFailureLocked("b", t0.Add(time.Minute))
-	// "a" fails again just after its window; "b" is still inside its own.
-	again := t0.Add(embeddedCoverRetryAfter + 30*time.Second)
-	s.failed["a"] = t0 // the stale entry is still in the map until the ring drops it
-	s.rememberFailureLocked("a", again)
-	if at, ok := s.failed["a"]; !ok || !at.Equal(again) {
-		t.Fatalf("new failure of a lost: %v %v", at, ok)
+	newer := t0.Add(time.Minute)
+	s.rememberFailureLocked("a", newer)
+	if s.failedCount != 2 {
+		t.Fatalf("precondition: two queued entries for a, got %d", s.failedCount)
 	}
-	if _, ok := s.failed["b"]; !ok {
-		t.Fatal("b is still inside its window")
+	s.rememberFailureLocked("b", t0.Add(embeddedCoverRetryAfter+30*time.Second)) // expires a@t0 only
+	if at, ok := s.failed["a"]; !ok || !at.Equal(newer) {
+		t.Fatalf("expiring the older entry of a removed its newer failure: %v %v", at, ok)
 	}
-	s.rememberFailureLocked("c", t0.Add(embeddedCoverRetryAfter+2*time.Minute)) // drops b's entry
-	if at, ok := s.failed["a"]; !ok || !at.Equal(again) {
-		t.Fatalf("expiring the old entry of a removed its new failure: %v %v", at, ok)
+	s.rememberFailureLocked("c", newer.Add(embeddedCoverRetryAfter)) // now a@newer expires too
+	if _, ok := s.failed["a"]; ok {
+		t.Fatal("a must be gone once its newer entry expired")
+	}
+	if len(s.failed) != 2 || s.failedCount != 2 {
+		t.Fatalf("map=%d ring=%d, want b and c", len(s.failed), s.failedCount)
 	}
 }
 
