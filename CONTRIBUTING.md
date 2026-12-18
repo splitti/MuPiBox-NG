@@ -29,6 +29,13 @@ alone is not acceptance. Do not include private contact details in a PR.
 Unidentified authors, co-authors and corporate rights require separate
 maintainer review. No automatic external merge is authorized.
 
+AI assistance is disclosed in the pull request description as described in
+AGENTS.md. AI tools do not accept the agreement; the human contributor
+remains responsible for AI-assisted material (CLA section 4). An AI tool
+trailer passes the gate only in the project owner's own pull requests, as
+described in AGENTS.md. Any other co-author trailer still requires the
+separate review above.
+
 Before merging external work, the maintainer runs the documented evidence
 archive tool from a clean trusted default-branch checkout, verifies
 author identities and provenance, and preserves the evidence privately.

@@ -11,6 +11,42 @@ CONTEXT = "CLA / acceptance"
 SHA = re.compile(r"[0-9a-f]{40}")
 BOT_ID = 49699333
 PROTECTED_BRANCHES = {"main", "develop"}
+COAUTHOR = re.compile(r"(?im)^\s*co-authored-by\s*:")
+# Co-author trailers that name an AI tool rather than a person. A match grants
+# nothing by itself. It is accepted only in a pull request that the
+# authenticated project owner opened from this repository, where every commit
+# is authored by the owner's account and the PR description discloses the
+# tool. Any other co-author still requires a separate rights review. Adding an
+# identity here requires maintainer review.
+AI_ASSISTANTS = {
+    "Claude": re.compile(r"Claude(?: [A-Za-z0-9.\-]+){0,4} <noreply@anthropic\.com>"),
+}
+AI_DISCLOSURE = re.compile(r"(?ims)^##[ \t]+AI assistance and code provenance[ \t]*$(.*?)(?=^##[ \t]|\Z)")
+
+def coauthor_trailers(message):
+    """Every line the co-author check flags, reduced to the text after the colon."""
+    return [message[m.end():].split("\n", 1)[0].strip() for m in COAUTHOR.finditer(message)]
+
+def ai_tools(trailers):
+    """The AI tools the trailers name, or None if any trailer names something else."""
+    tools = set()
+    for trailer in trailers:
+        tool = next((name for name, pattern in AI_ASSISTANTS.items() if pattern.fullmatch(trailer)), None)
+        if tool is None:
+            return None
+        tools.add(tool)
+    return tools
+
+def ai_disclosed(body, tools):
+    """The PR description names every tool in its AI assistance section."""
+    section = AI_DISCLOSURE.search(body or "")
+    return bool(section) and all(re.search(r"(?i)\b" + re.escape(t) + r"\b", section.group(1)) for t in tools)
+
+def owner_pull_request(pr, ids, owner_id):
+    """Opened by the owner's account from this repository, all commits authored by it."""
+    head_repo = (pr.get("head", {}).get("repo") or {}).get("id")
+    base_repo = (pr.get("base", {}).get("repo") or {}).get("id")
+    return ids == {owner_id} and isinstance(base_repo, int) and head_repo == base_repo
 
 def evaluate(pr, commits, comments, owner_id, policy, agreement):
     if not SHA.fullmatch(pr["head"]["sha"]):
@@ -20,9 +56,15 @@ def evaluate(pr, commits, comments, owner_id, policy, agreement):
     users = [pr.get("user")] + [c.get("author") for c in commits]
     if any(not u or not isinstance(u.get("id"), int) for u in users):
         return False, "Unidentified author; manual rights review required"
-    if any(re.search(r"(?im)^\s*co-authored-by\s*:", c["commit"]["message"]) for c in commits):
-        return False, "Co-authored contribution; separate rights review required"
     ids = {u["id"] for u in users}
+    trailers = [t for c in commits for t in coauthor_trailers(c["commit"]["message"])]
+    if trailers:
+        tools = ai_tools(trailers)
+        if tools is None or not owner_pull_request(pr, ids, owner_id):
+            return False, "Co-authored contribution; separate rights review required"
+        if not ai_disclosed(pr.get("body"), tools):
+            return False, "AI co-author trailer requires AI disclosure in the pull request"
+        return True, "Project owner with disclosed AI assistance (" + ", ".join(sorted(tools)) + ")"
     if ids == {owner_id}:
         return True, "Project owner only"
     if ids == {BOT_ID} and all(u.get("type") == "Bot" and u.get("login") == "dependabot[bot]" for u in users):
