@@ -25,5 +25,7 @@ Unit=mupibox-sendspin-watchdog.service
 # systemd.sh neither creates nor removes the link. Started this way, the
 # timer only pulls in mupibox-sendspin.service, which MuPiBox keeps enabled
 # anyway, and stops again as soon as the wrapper exits with Sendspin disabled.
+# "systemctl disable" therefore only removes this link: the timer still runs
+# while Sendspin runs. To keep the watchdog off for good, use "systemctl mask".
 [Install]
 WantedBy=timers.target
