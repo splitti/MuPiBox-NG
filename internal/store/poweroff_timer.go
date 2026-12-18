@@ -12,6 +12,11 @@ import (
 type PoweroffTimerState struct {
 	EndsAt   string `json:"ends_at,omitempty"`
 	Revision string `json:"revision,omitempty"`
+	// BootID is the kernel boot ID of the boot the timer was set in.
+	// Restarting the box ends the timer; a restart of only the backend keeps
+	// it. Entries written before this field existed have none and are never
+	// executed. Older versions ignore the field when reading.
+	BootID string `json:"boot_id,omitempty"`
 }
 
 const poweroffTimerSettingKey = "home_assistant.poweroff_timer"
@@ -30,10 +35,12 @@ func (s *Store) LoadPoweroffTimer() (PoweroffTimerState, error) {
 		return PoweroffTimerState{}, fmt.Errorf("decode poweroff timer: %w", err)
 	}
 	value.EndsAt = strings.TrimSpace(value.EndsAt)
+	value.BootID = strings.TrimSpace(value.BootID)
 	return value, nil
 }
 
 func (s *Store) SavePoweroffTimer(value PoweroffTimerState) error {
 	value.EndsAt = strings.TrimSpace(value.EndsAt)
+	value.BootID = strings.TrimSpace(value.BootID)
 	return s.saveStructSetting(poweroffTimerSettingKey, value)
 }
