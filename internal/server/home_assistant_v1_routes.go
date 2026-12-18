@@ -369,7 +369,7 @@ func (a *API) smartHomeState(w http.ResponseWriter, r *http.Request) {
 			st.Duration, st.Position = &d, &p
 		}
 		if volume, known := a.sendspinVolumeSnapshot(); known {
-			v := min(100, max(0, volume*100/max(1, a.maMaxVolume())))
+			v := haVolumePercent(volume, a.maMaxVolume())
 			st.Volume = &v
 		}
 	} else if now.Source == "spotify" && a.spotifyActive() {
@@ -518,7 +518,7 @@ func (a *API) smartHomeControl(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cmd.Action = "volume"
-		cmd.Value = *request.Value * float64(a.Player.Status().MaxVolume) / 100
+		cmd.Value = float64(haVolumeFromPercent(*request.Value, a.Player.Status().MaxVolume))
 	case "seek":
 		if request.Position == nil || *request.Position < 0 {
 			haV1Error(w, 400, "invalid_value", "Position must be nonnegative seconds")
@@ -546,7 +546,7 @@ func (a *API) smartHomeControl(w http.ResponseWriter, r *http.Request) {
 		case "play", "pause", "stop", "next", "previous":
 			err = a.controlLocalMusicAssistant(r.Context(), request.Command)
 		case "set_volume":
-			_, err = a.setSendspinBoxVolume(r.Context(), int(*request.Value*float64(a.maMaxVolume())/100), false)
+			_, err = a.setSendspinBoxVolume(r.Context(), haVolumeFromPercent(*request.Value, a.maMaxVolume()), false)
 		default:
 			haV1Error(w, 422, "unsupported_command", "Command is not available for Music Assistant")
 			return
