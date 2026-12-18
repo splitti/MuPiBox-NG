@@ -306,6 +306,8 @@ type API struct {
 	terminalActive              bool
 	haPoweroffTimerMu           sync.Mutex
 	haPoweroffTimerFiring       bool
+	haBootID                    func() (string, error)                      // nil reads the kernel boot ID; tests simulate reboots
+	haBootClock                 func(wall time.Time) (time.Duration, error) // nil reads CLOCK_BOOTTIME; tests derive it from the simulated wall time
 	Player                      *core.Controller
 	audioOutput                 audioOutputCache
 	AudioAnalysis               *audioanalysis.Analyzer
