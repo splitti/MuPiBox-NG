@@ -73,6 +73,12 @@ func newStartVolumeAPI(t *testing.T, m *startVolumeMA, playerID string) *API {
 				return
 			}
 			_, _ = w.Write([]byte("null"))
+		case "music/item_by_uri", "providers":
+			// Looking up why a title was refused changes nothing.
+			if !m.fail {
+				t.Errorf("looked up a title that plays: %q", request.Command)
+			}
+			_, _ = w.Write([]byte("null"))
 		default:
 			t.Errorf("unexpected command %q", request.Command)
 		}
