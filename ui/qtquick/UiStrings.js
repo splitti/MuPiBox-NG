@@ -4,6 +4,11 @@
 var strings = {
   "sleep.title": {"de":"Schlaf-Timer","en":"Sleep timer","fr":"Minuteur de sommeil","es":"Temporizador de sueño","it":"Timer di spegnimento","nl":"Slaaptimer","sv":"Insomningstimer"},
   "sleep.start": {"de":"Starten","en":"Start","fr":"Démarrer","es":"Iniciar","it":"Avvia","nl":"Starten","sv":"Starta"},
+  "sleep.action_stop": {"de":"Musik stoppen","en":"Stop music","fr":"Arrêter la musique","es":"Parar la música","it":"Ferma la musica","nl":"Muziek stoppen","sv":"Stoppa musiken"},
+  "sleep.action_standby": {"de":"Standby","en":"Standby","fr":"Veille","es":"Reposo","it":"Standby","nl":"Stand-by","sv":"Viloläge"},
+  "sleep.action_poweroff": {"de":"Ausschalten","en":"Shut down","fr":"Éteindre","es":"Apagar","it":"Spegni","nl":"Uitschakelen","sv":"Stäng av"},
+  "sleep.cancel_poweroff": {"de":"Ausschalten abbrechen","en":"Cancel shutdown","fr":"Annuler l’arrêt","es":"Cancelar el apagado","it":"Annulla lo spegnimento","nl":"Uitschakelen annuleren","sv":"Avbryt avstängning"},
+  "sleep.too_late": {"de":"Die Box schaltet bereits aus.","en":"The box is already shutting down.","fr":"La box s’éteint déjà.","es":"La caja ya se está apagando.","it":"Il dispositivo si sta già spegnendo.","nl":"De box wordt al uitgeschakeld.","sv":"Boxen stängs redan av."},
   "sleep.cancel": {"de":"Timer beenden","en":"Cancel timer","fr":"Annuler le minuteur","es":"Cancelar temporizador","it":"Annulla timer","nl":"Timer annuleren","sv":"Avbryt timer"},
   "power.title": {"de": "Elternmenü", "en": "Parent menu", "fr": "Menu parental", "es": "Menú parental", "it": "Menu genitori", "nl": "Oudermenu", "sv": "Föräldrameny"},
   "power.reboot": {"de": "Neu starten", "en": "Restart", "fr": "Redémarrer", "es": "Reiniciar", "it": "Riavvia", "nl": "Opnieuw opstarten", "sv": "Starta om"},

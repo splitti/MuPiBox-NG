@@ -216,6 +216,41 @@ launch can interrupt the current app/playback, as with RFID app launch.
 Physical touchscreen and alarm-audio acceptance is still required.
 
 Touch web sessions may renew an expired token within a bounded 24-hour grace period, only from the same-origin trusted runner. A server rejection before dispatch permits a single retry; revoked or unknown sessions and other errors never replay a write. Native sessions retain their original lifetime.
+## Sleep timer actions and timed power-off
+
+The sleep timer always stops playback and locks it until the configured
+release. On top of that it can send the box into standby or switch it off. The
+action is chosen on the touch display (with the timer PIN, if one is set) or in
+an authenticated Admin session (`sleep_action` of
+`POST /api/parental-control/action`). Parent apps, MQTT and chat bots start the
+timer without an action; it then only stops playback, as before.
+
+There is one sleep timer, run by the parental control monitor, and one Home
+Assistant power-off timer. `internal/server/timer_poweroff.go` holds their
+common rules:
+
+- The earlier deadline wins and ends the other timer's power-off. The box gets
+  one shutdown sound and the system agent one request.
+- A new sleep timer replaces the running one together with its action.
+- Cancelling on the display, in Admin or from Home Assistant ends every timed
+  power-off, also while the shutdown sound plays. A cancel from Home Assistant
+  keeps the sleep timer's stop and lock. After the system agent has accepted
+  the power-off, a cancel answers 409.
+- A power-off that fails is dropped, never repeated.
+- The power button, a critical battery and the idle shutdown are not timers and
+  wait for none of this.
+
+The display and Home Assistant both show the next timed power-off. A countdown
+runs on the boot clock, so setting the wall clock does not shorten or extend
+it. A backend restart keeps the action for up to five minutes past the
+deadline. After a restart of the box only the stop and the lock remain.
+
+Standby is offered only if something can end it: the power button in standby
+mode, or the rotary encoder's push button with the action "standby". Both are
+checked in `standbyWakeSources` as they run, not only as they are configured.
+RFID cards do not wake the box today and therefore do not count. A new way to
+wake the box belongs into that function.
+
 ## Portable named-profile archive (schema 1)
 
 The password-protected Admin can export an inactive profile and restore into a new inactive profile, atomically in the existing SQLite schema. The JSON file is limited to 16 MiB and contains private listening and profile data: store it securely. It excludes credentials, PIN hashes, cached artwork, media files, shared provider positions and unscoped records. A previously PIN-protected profile requires a new PIN; account-wide Audible mode defaults to private on restore. Spotify checkpoints for the source's currently connected account are anonymized and may map to the target account only with explicit consent. Local media IDs are derived from relative paths, NAS IDs also include the source ID; matching destination media and restrictions must be configured first. Podcast feed references are hashed and mapped only against the existing target navigation, never fetched from imported URLs. Unsupported or unmapped source references are counted and shown before export; missing target references block restore rather than silently dropping data. URL-based tile restrictions block export pending a safe mapping. Full-box backups, application data and media content are unchanged.

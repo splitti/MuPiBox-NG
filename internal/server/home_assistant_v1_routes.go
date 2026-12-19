@@ -481,7 +481,7 @@ func (a *API) smartHomeState(w http.ResponseWriter, r *http.Request) {
 
 	payload := map[string]any{"playback": st, "device": device, "metrics": collectSystemMetrics(), "maintenance": a.haMaintenance.snapshot(), "finish_album_active": a.smartAlbumStopActive()}
 	if a.Store != nil {
-		timer, err := a.haPoweroffTimerStatusAt(time.Now())
+		timer, err := a.nextTimerPoweroffAt(time.Now())
 		if err != nil {
 			haV1Error(w, http.StatusServiceUnavailable, "temporarily_unavailable", "Poweroff timer unavailable")
 			return
