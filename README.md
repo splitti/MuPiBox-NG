@@ -2,7 +2,7 @@
 
 Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine Stable-Freigabe. Fehlende oder veraltete Bewertungen werden ausdrücklich markiert.
 
-**Offene Issues: 11 · Offene PRs: 23**
+**Offene Issues: 11 · Offene PRs: 25**
 
 ## Offene Vorgänge
 
@@ -44,6 +44,8 @@ Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine St
 
 | PR | Thema | Status | Wartet auf | Nächster Schritt | Zuordnung |
 | --- | --- | --- | --- | --- | --- |
+| [#100](https://github.com/splitti/MuPiBox-NG/pull/100) | Keep NAS shares when a stored local copy has an unsupported target | PR – Entwurf | Maintainer | NAS-Freigaben bei veraltetem lokalem Kopierziel erhalten. Source CI grün. CLA, Review und Geräteprüfung offen. Außerhalb des Testkandidaten #93. | Eigenständiger PR / Zuordnung prüfen |
+| [#99](https://github.com/splitti/MuPiBox-NG/pull/99) | Run the WLAN roaming guard and realtime audio regression tests | PR – Entwurf | Maintainer | WLAN-Roaming und Echtzeit-Audio erhalten Regressionstests in Source CI. Codeprüfungen grün. CLA und Review offen. | Eigenständiger PR / Zuordnung prüfen |
 | [#98](https://github.com/splitti/MuPiBox-NG/pull/98) | Keep the Home Assistant volume stable when it is written back | PR – Entwurf | Maintainer | Home-Assistant-Lautstärke in beide Richtungen runden. Source CI grün. CLA und Test mit reduziertem Lautstärkelimit am Gerät offen. | Eigenständiger PR / Zuordnung prüfen |
 | [#97](https://github.com/splitti/MuPiBox-NG/pull/97) | Read app store groups from the tolerant catalog metadata | PR – Entwurf | Maintainer | Store-Gruppen über kompatible Metadaten lesen. Source CI grün. CLA, Prüfung am Gerät und Abstimmung mit Plugins #151 offen. | Eigenständiger PR / Zuordnung prüfen |
 | [#96](https://github.com/splitti/MuPiBox-NG/pull/96) | Repeat an interrupted sound card setup and explain a missing headphone jack | PR – Entwurf | Maintainer | Erkennt zusätzlich die DietPi-Variante des Kartenprofils. Source CI grün. CLA und MiniAmp-Gerätetest offen. In NG #93 enthalten. | Mit Issue verknüpft |
