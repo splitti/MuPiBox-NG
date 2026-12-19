@@ -38,6 +38,9 @@ type Store struct {
 	// checkpoints, battery samples, request counters, Audible sync state)
 	// that ChangeCount leaves out; see execQuiet.
 	quietChanges atomic.Int64
+	// nasCopyWarned logs ignored NAS copies once per share, not on every
+	// status poll.
+	nasCopyWarned sync.Map
 
 	// boxSettings caches the decoded, normalized box.settings row.
 	// LoadBoxSettings runs on nearly every request (the parental-control
