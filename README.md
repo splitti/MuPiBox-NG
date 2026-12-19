@@ -2,7 +2,7 @@
 
 Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine Stable-Freigabe. Fehlende oder veraltete Bewertungen werden ausdrücklich markiert.
 
-**Offene Issues: 11 · Offene PRs: 29**
+**Offene Issues: 11 · Offene PRs: 30**
 
 ## Offene Vorgänge
 
@@ -44,7 +44,8 @@ Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine St
 
 | PR | Thema | Status | Wartet auf | Nächster Schritt | Zuordnung |
 | --- | --- | --- | --- | --- | --- |
-| [#104](https://github.com/splitti/MuPiBox-NG/pull/104) | Let an admin register a browser permanently for one community app | PR – Entwurf | Maintainer | Dauerhafte Browserregistrierung je App. CI prüfen. Sicherheitsreview und Geräteprüfung offen. | Mit Issue verknüpft |
+| [#105](https://github.com/splitti/MuPiBox-NG/pull/105) | Let community apps play recordings that parents made for them | PR – Entwurf | Maintainer | Spielt freigegebene Sprachaufnahmen der eigenen App ab. Codeprüfungen grün. CLA, Review und Geräteprüfung offen. Zugehörig zu Plugins #150 und #155. | Eigenständiger PR / Zuordnung prüfen |
+| [#104](https://github.com/splitti/MuPiBox-NG/pull/104) | Let an admin register a browser permanently for one community app | PR – Entwurf | Maintainer | Dauerhafte Browserregistrierung je App. Codeprüfungen grün. CLA, Sicherheitsreview und Geräteprüfung offen. | Mit Issue verknüpft |
 | [#103](https://github.com/splitti/MuPiBox-NG/pull/103) | Let the sleep timer end in standby or switch the box off | PR – Entwurf | Maintainer | Ergänzt Standby und Ausschalten am Ende des Display-Timers. Abhängig von #78. Source CI grün. Review und Geräteprüfung offen. | Mit Issue verknüpft |
 | [#102](https://github.com/splitti/MuPiBox-NG/pull/102) | Check the internet less often while the connection is stable | PR – Entwurf | Maintainer | Reduziert die Häufigkeit der Internetprüfung. Baut auf #95 auf. Source CI grün. Review und Geräteprüfung offen. | Mit Issue verknüpft |
 | [#101](https://github.com/splitti/MuPiBox-NG/pull/101) | Wait for the power button goroutine in its test | PR – Entwurf | Maintainer | Wartet im Test auf das Ende der Goroutine vor dem Aufräumen. Codeprüfungen grün. CLA und Review offen. | Eigenständiger PR / Zuordnung prüfen |
