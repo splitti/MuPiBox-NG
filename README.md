@@ -2,13 +2,13 @@
 
 Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine Stable-Freigabe. Fehlende oder veraltete Bewertungen werden ausdrücklich markiert.
 
-**Offene Issues: 11 · Offene PRs: 25**
+**Offene Issues: 11 · Offene PRs: 27**
 
 ## Offene Vorgänge
 
 | Issue | Thema | Typ | Status | Wartet auf | Nächster Schritt | PR | Bestätigte Testversion |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [#92](https://github.com/splitti/MuPiBox-NG/issues/92) | &#91;Bug&#93;: Versucht sich immer mit Spotify zu Verbinden ob wohl ich es garnicht Aktiviert habe. | Bug | Im Testrelease | Anwender | Anwender hat den Nachtest der Neustartschleife mit test.8 angekündigt. Ergebnis ausstehend. Entwurf #95 behandelt zusätzlich Spotify-Kontakt bei deaktiviertem Dienst und begrenzt Neustarts. | [#40](https://github.com/splitti/MuPiBox-NG/pull/40), [#95](https://github.com/splitti/MuPiBox-NG/pull/95) | 1.1.2-test.8 |
+| [#92](https://github.com/splitti/MuPiBox-NG/issues/92) | &#91;Bug&#93;: Versucht sich immer mit Spotify zu Verbinden ob wohl ich es garnicht Aktiviert habe. | Bug | PR – Entwurf | Maintainer / Anwender | Im Nachtest fehlen die wiederholten Spotify-Meldungen im Systemprotokoll, der DNS-Aufruf bleibt sichtbar. Testversion bestätigen. #95 reviewen und am Gerät prüfen, ob der DNS-Aufruf bei deaktiviertem Spotify ausbleibt. | [#40](https://github.com/splitti/MuPiBox-NG/pull/40), [#95](https://github.com/splitti/MuPiBox-NG/pull/95), [#102](https://github.com/splitti/MuPiBox-NG/pull/102) | 1.1.2-test.8 |
 | [#69](https://github.com/splitti/MuPiBox-NG/issues/69) | &#91;FR&#93; Automatic wired headphone detection via GPIO with quick manual override | Feature | Im Testrelease | Anwender / Maintainer | Einstecken, Abziehen und Vorrang der manuellen Umschaltung mit geeignetem Buchsenkontakt am Gerät prüfen. | [#72](https://github.com/splitti/MuPiBox-NG/pull/72) | 1.1.2-test.8 |
 | [#64](https://github.com/splitti/MuPiBox-NG/issues/64) | HiFiBerry MiniAmp: automatische Audioerkennung schlägt fehl, Kopfhörerausgang fehlt nach manueller Einrichtung | Bug | PR – Entwurf | Maintainer / Anwender | Entwurf #96 prüft fehlendes Boot-Overlay. MiniAmp am Pi testen und klären, an welcher Stelle der Kopfhörerausgang fehlt. | [#96](https://github.com/splitti/MuPiBox-NG/pull/96) | – |
 | [#58](https://github.com/splitti/MuPiBox-NG/issues/58) | &#91;Feature&#93; Sleep timer on the box display with optional parental PIN | Feature | Im Testrelease | Anwender / Maintainer | Display-Timer aus test.7 am Gerät prüfen. Separater Wunsch aus HA #5: Box nach Ablauf herunterfahren. Konfiguration und Umfang entscheiden. | [#68](https://github.com/splitti/MuPiBox-NG/pull/68) | 1.1.2-test.7 |
@@ -24,7 +24,7 @@ Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine St
 
 | Issue | Thema | Typ | Status | Wartet auf | Nächster Schritt | PR | Bestätigte Testversion |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [#92](https://github.com/splitti/MuPiBox-NG/issues/92) | &#91;Bug&#93;: Versucht sich immer mit Spotify zu Verbinden ob wohl ich es garnicht Aktiviert habe. | Bug | Im Testrelease | Anwender | Anwender hat den Nachtest der Neustartschleife mit test.8 angekündigt. Ergebnis ausstehend. Entwurf #95 behandelt zusätzlich Spotify-Kontakt bei deaktiviertem Dienst und begrenzt Neustarts. | [#40](https://github.com/splitti/MuPiBox-NG/pull/40), [#95](https://github.com/splitti/MuPiBox-NG/pull/95) | 1.1.2-test.8 |
+| [#92](https://github.com/splitti/MuPiBox-NG/issues/92) | &#91;Bug&#93;: Versucht sich immer mit Spotify zu Verbinden ob wohl ich es garnicht Aktiviert habe. | Bug | PR – Entwurf | Maintainer / Anwender | Im Nachtest fehlen die wiederholten Spotify-Meldungen im Systemprotokoll, der DNS-Aufruf bleibt sichtbar. Testversion bestätigen. #95 reviewen und am Gerät prüfen, ob der DNS-Aufruf bei deaktiviertem Spotify ausbleibt. | [#40](https://github.com/splitti/MuPiBox-NG/pull/40), [#95](https://github.com/splitti/MuPiBox-NG/pull/95), [#102](https://github.com/splitti/MuPiBox-NG/pull/102) | 1.1.2-test.8 |
 | [#64](https://github.com/splitti/MuPiBox-NG/issues/64) | HiFiBerry MiniAmp: automatische Audioerkennung schlägt fehl, Kopfhörerausgang fehlt nach manueller Einrichtung | Bug | PR – Entwurf | Maintainer / Anwender | Entwurf #96 prüft fehlendes Boot-Overlay. MiniAmp am Pi testen und klären, an welcher Stelle der Kopfhörerausgang fehlt. | [#96](https://github.com/splitti/MuPiBox-NG/pull/96) | – |
 | [#48](https://github.com/splitti/MuPiBox-NG/issues/48) | &#91;Bug&#93; Intermittent touchscreen WebEngine app stalls on Raspberry Pi 4 | Bug | Im Testrelease | Anwender | Hänger auf Pi 4 erneut prüfen. Draft #81 senkt den Speicherbedarf für große Hintergründe im amd64-Test. Pi-Messung und Zusammenhang mit den Hängern offen. | [#49](https://github.com/splitti/MuPiBox-NG/pull/49), [#81](https://github.com/splitti/MuPiBox-NG/pull/81) | 1.1.2-test.5 |
 
@@ -44,6 +44,8 @@ Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine St
 
 | PR | Thema | Status | Wartet auf | Nächster Schritt | Zuordnung |
 | --- | --- | --- | --- | --- | --- |
+| [#102](https://github.com/splitti/MuPiBox-NG/pull/102) | Check the internet less often while the connection is stable | PR – Entwurf | Maintainer | Reduziert die Häufigkeit der Internetprüfung. Baut auf #95 auf. Review, CI und Geräteprüfung offen. | Mit Issue verknüpft |
+| [#101](https://github.com/splitti/MuPiBox-NG/pull/101) | Wait for the power button goroutine in its test | PR – Entwurf | Maintainer | Wartet im Test auf das Ende der Goroutine vor dem Aufräumen. Review und GitHub-CI prüfen. | Eigenständiger PR / Zuordnung prüfen |
 | [#100](https://github.com/splitti/MuPiBox-NG/pull/100) | Keep NAS shares when a stored local copy has an unsupported target | PR – Entwurf | Maintainer | NAS-Freigaben bei veraltetem lokalem Kopierziel erhalten. Source CI grün. CLA, Review und Geräteprüfung offen. Außerhalb des Testkandidaten #93. | Eigenständiger PR / Zuordnung prüfen |
 | [#99](https://github.com/splitti/MuPiBox-NG/pull/99) | Run the WLAN roaming guard and realtime audio regression tests | PR – Entwurf | Maintainer | WLAN-Roaming und Echtzeit-Audio erhalten Regressionstests in Source CI. Codeprüfungen grün. CLA und Review offen. | Eigenständiger PR / Zuordnung prüfen |
 | [#98](https://github.com/splitti/MuPiBox-NG/pull/98) | Keep the Home Assistant volume stable when it is written back | PR – Entwurf | Maintainer | Home-Assistant-Lautstärke in beide Richtungen runden. Source CI grün. CLA und Test mit reduziertem Lautstärkelimit am Gerät offen. | Eigenständiger PR / Zuordnung prüfen |
