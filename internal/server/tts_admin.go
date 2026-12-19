@@ -829,7 +829,8 @@ func (i ttsPlaybackInterruption) resumeAfter(delay time.Duration) {
 	if delay > 0 {
 		time.Sleep(delay)
 	}
-	if i.api == nil {
+	// Bedtime or a sleep timer may have begun during the announcement.
+	if i.api == nil || i.api.parentalPlaybackAllowed("") != nil {
 		return
 	}
 	if i.resumePlayer && i.api.Player != nil {
