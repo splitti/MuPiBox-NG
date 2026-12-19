@@ -569,11 +569,18 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		}
 		touchCameraSessions.revokeApp(r.PathValue("id"))
 		pluginTouchTokens.revokeApp(r.PathValue("id"))
+		if err := webShares.revokeAll(r.PathValue("id")); err != nil {
+			problem(w, 500, errors.New("could not revoke the registered browsers"))
+			return
+		}
 		if err := manager.Remove(r.PathValue("id")); err != nil {
 			problem(w, 404, err)
 			return
 		}
-		webShares.revokeApp(r.PathValue("id"))
+		// Again for a browser that was paired while the app was removed.
+		if err := webShares.revokeAll(r.PathValue("id")); err != nil {
+			log.Printf("CommunityApps: cannot revoke registered browsers: %v", err)
+		}
 		if err := a.pluginTimers.clearApp(r.PathValue("id")); err != nil {
 			problem(w, 500, errors.New("could not persist timer removal"))
 			return

@@ -621,6 +621,53 @@
     sv:'Tillåt den parkopplade webbläsaren att läsa godkända mediemappar'
   };
 
+  // permanent, name, hint, list title, none, folders, no folders, last used, ends, revoke, confirm, unnamed
+  const webDeviceLabels = {
+    de: ['Diesen Browser dauerhaft registrieren','Name des Geräts (zum Beispiel Küchen-Tablet)','Nur für ein eigenes, fest genutztes Gerät. Jeder, der es benutzt, kann diese App ohne neuen QR-Code öffnen. Die Registrierung endet durch Widerruf oder nach 180 Tagen ohne Nutzung.','Registrierte Browser','Für diese App ist kein Browser registriert.','Ordner','keine Ordner','Zuletzt genutzt','Endet ohne Nutzung am','Registrierung widerrufen','Diesem Browser den Zugriff auf die App entziehen?','Ohne Namen'],
+    en: ['Register this browser permanently','Device name (for example kitchen tablet)','Only for a device of your own that stays in place. Anyone who uses it can open this app without a new QR code. The registration ends when you revoke it or after 180 days without use.','Registered browsers','No browser is registered for this app.','Folders','no folders','Last used','Ends without use on','Revoke registration','Remove this browser’s access to the app?','Unnamed'],
+    es: ['Registrar este navegador de forma permanente','Nombre del dispositivo (por ejemplo, tableta de la cocina)','Solo para un dispositivo propio de uso fijo. Cualquiera que lo use puede abrir esta aplicación sin un nuevo código QR. El registro termina al revocarlo o tras 180 días sin uso.','Navegadores registrados','No hay ningún navegador registrado para esta aplicación.','Carpetas','sin carpetas','Último uso','Termina sin uso el','Revocar registro','¿Retirar a este navegador el acceso a la aplicación?','Sin nombre'],
+    fr: ['Enregistrer ce navigateur durablement','Nom de l’appareil (par exemple tablette de la cuisine)','Uniquement pour un appareil personnel à usage fixe. Toute personne qui l’utilise peut ouvrir cette application sans nouveau code QR. L’enregistrement prend fin par révocation ou après 180 jours sans utilisation.','Navigateurs enregistrés','Aucun navigateur n’est enregistré pour cette application.','Dossiers','aucun dossier','Dernière utilisation','Expire sans utilisation le','Révoquer l’enregistrement','Retirer à ce navigateur l’accès à l’application ?','Sans nom'],
+    it: ['Registra questo browser in modo permanente','Nome del dispositivo (ad esempio tablet della cucina)','Solo per un dispositivo proprio a uso fisso. Chiunque lo usi può aprire questa app senza un nuovo codice QR. La registrazione termina con la revoca o dopo 180 giorni senza utilizzo.','Browser registrati','Nessun browser è registrato per questa app.','Cartelle','nessuna cartella','Ultimo utilizzo','Termina senza utilizzo il','Revoca registrazione','Rimuovere l’accesso di questo browser all’app?','Senza nome'],
+    nl: ['Deze browser permanent registreren','Naam van het apparaat (bijvoorbeeld keukentablet)','Alleen voor een eigen apparaat met een vaste plek. Iedereen die het gebruikt, kan deze app zonder nieuwe QR-code openen. De registratie eindigt door intrekken of na 180 dagen zonder gebruik.','Geregistreerde browsers','Voor deze app is geen browser geregistreerd.','Mappen','geen mappen','Laatst gebruikt','Eindigt zonder gebruik op','Registratie intrekken','Deze browser de toegang tot de app ontnemen?','Zonder naam'],
+    sv: ['Registrera den här webbläsaren permanent','Enhetens namn (till exempel köksplatta)','Endast för en egen enhet med fast plats. Alla som använder den kan öppna appen utan ny QR-kod. Registreringen upphör när du återkallar den eller efter 180 dagar utan användning.','Registrerade webbläsare','Ingen webbläsare är registrerad för den här appen.','Mappar','inga mappar','Senast använd','Upphör utan användning','Återkalla registrering','Ta bort den här webbläsarens åtkomst till appen?','Utan namn']
+  };
+
+  // The list loads when it is opened, so the catalog needs no extra requests.
+  function webDeviceList(app){
+    const [, , , title, none, folders, noFolders, lastUsed, ends, revokeOne, confirmOne, unnamed] = webDeviceLabels[lang()] || webDeviceLabels.en;
+    const route = '/api/admin/plugin-apps/'+encodeURIComponent(app.id)+'/web-devices';
+    const area = element('details',null,'plugin-app-presentation');
+    area.setAttribute('data-panel','web-devices');
+    const list = element('div');
+    const day = value => new Date(value+'T00:00:00Z').toLocaleDateString(lang(),{timeZone:'UTC'});
+    area.append(element('summary',title),list);
+    const load = async()=>{
+      try{
+        const data = await req(route);
+        const rows = (data.devices||[]).map(device=>{
+          const row = element('div',null,'plugin-app-web-device');
+          const text = element('div');
+          text.append(element('strong',device.label||unnamed),
+            element('small',folders+': '+((device.folders||[]).join(', ')||noFolders)+' · '+lastUsed+': '+day(device.last_used_on)+' · '+ends+' '+day(device.expires_on),'hint'));
+          const button = element('button',revokeOne,'danger');
+          button.type = 'button';
+          button.setAttribute('aria-label',revokeOne+': '+(device.label||unnamed));
+          button.addEventListener('click',async()=>{
+            if(!window.confirm((device.label||unnamed)+'\n'+confirmOne))return;
+            button.disabled = true;
+            try{await req(route+'/'+encodeURIComponent(device.id),{method:'DELETE'});await load()}
+            catch(error){button.disabled = false;status(tr('error')+': '+error.message,true)}
+          });
+          row.append(text,button);
+          return row;
+        });
+        list.replaceChildren(...(rows.length?rows:[element('p',none,'hint')]));
+      }catch(error){status(tr('error')+': '+error.message,true)}
+    };
+    area.addEventListener('toggle',()=>{if(area.open)void load()});
+    return {area,refresh:()=>{if(area.open)void load()}};
+  }
+
   function appendAppWebShare(panel, actions, app){
     const [showLabel, revokeLabel, hint, linkLabel, revoked] = shareLabels[lang()] || shareLabels.en;
     const id = encodeURIComponent(app.id);
@@ -639,12 +686,31 @@
       label.append(files,document.createTextNode(' '+(shareFilesLabels[lang()] || shareFilesLabels.en)));
       panel.append(label);
     }
+    const [permanentLabel, nameLabel, permanentHint] = webDeviceLabels[lang()] || webDeviceLabels.en;
+    const permanent = element('input');
+    permanent.type = 'checkbox';
+    const permanentRow = element('label');
+    permanentRow.append(permanent,element('span',' '+permanentLabel));
+    const name = element('input');
+    name.type = 'text';
+    name.maxLength = 60;
+    const nameRow = element('label',nameLabel);
+    nameRow.append(name);
+    const permanentDetails = element('div');
+    permanentDetails.hidden = true;
+    permanentDetails.append(element('p',permanentHint,'hint'),nameRow);
+    permanent.addEventListener('change',()=>{permanentDetails.hidden = !permanent.checked});
+    const devices = webDeviceList(app);
+    panel.append(permanentRow,permanentDetails);
     show.addEventListener('click',async()=>{
       show.disabled = revoke.disabled = true;
       result.replaceChildren();
       try{
-        const data = await req(route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({includeSharedAssets:mayShareFiles&&files.checked})});
-        files.checked=false;
+        const data = await req(route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({includeSharedAssets:mayShareFiles&&files.checked,...(permanent.checked?{permanent:true,label:name.value.trim()}:{})})});
+        // Never carry a wider access over to the next code by accident.
+        files.checked=permanent.checked=false;
+        name.value='';
+        permanentDetails.hidden=true;
         const url = new URL(data.url);
         if(url.origin!==window.location.origin || url.pathname!=='/plugin-apps/share/'+id+'/join' ||
            url.search || !/^#[a-f0-9]{64}$/.test(url.hash) || typeof data.png!=='string')throw new Error(linkLabel);
@@ -667,12 +733,14 @@
       try{
         await req(route,{method:'DELETE'});
         result.replaceChildren();
+        devices.refresh();
         status(revoked);
       }catch(error){status(tr('error')+': '+error.message,true)}
       finally{show.disabled = revoke.disabled = false}
     });
     actions.append(show,revoke);
     panel.append(result);
+    return devices.area;
   }
 
   function installedControls(app){
@@ -727,7 +795,7 @@
       :'Manage app · permissions, settings & appearance'));
     management.append(permissionEditor(app),adminSettingsEditor(app),presentationEditor(app));
     panel.append(actions);
-    if(app.enabled && app.runtime==='web')appendAppWebShare(panel,actions,app);
+    if(app.enabled && app.runtime==='web')management.append(appendAppWebShare(panel,actions,app));
     panel.append(management);
     if(app.enabled&&typeof renderRFIDAssignControl==='function'&&typeof rfidIsEnabled==='function'){
       const slot=element('div',null,'plugin-app-installed-actions');
