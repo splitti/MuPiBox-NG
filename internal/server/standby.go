@@ -281,6 +281,7 @@ func (a *API) enterStandbyIf(reason string, guard func() bool) error {
 		cancel()
 	}
 	a.standby.active, a.standby.since = true, now
+	a.internetStandby.Store(true)
 	log.Printf("standby: entered (%s)", reason)
 	notePowerEvent("standby-on (" + reason + ")")
 	if hostErr != nil {
@@ -296,6 +297,10 @@ func (a *API) ExitStandby(reason string) error {
 	if !a.standby.active {
 		return nil
 	}
+	// Checks were rare during standby; have a current result when the UI
+	// shows Home again.
+	a.internetStandby.Store(false)
+	a.RequestInternetCheck()
 	settings := a.standbySettings()
 	now := time.Now()
 	// The UI is still frozen: its first poll after the thaw already sees
