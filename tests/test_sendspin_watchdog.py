@@ -235,6 +235,14 @@ class RecoveryTests(unittest.TestCase):
         self.events = []
         self.assertIn("pid 420 was not replaced", self.check(900))
 
+    def test_clock_set_back_does_not_report_a_failure_early(self):
+        self.stall()
+        self.check()
+        self.replaced(60)
+        self.assertEqual(self.check(-7200), "")
+        self.assertEqual(self.check(600), "")
+        self.assertIn("did not help", self.check(400))
+
     def test_useless_restarts_become_rarer(self):
         self.stall()
         gaps, last = [], self.now

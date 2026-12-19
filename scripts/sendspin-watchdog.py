@@ -133,7 +133,11 @@ def check_recovery(path, recovery, pid, uptime, events, now):
               f"for {uptime:.0f} s and is connected", flush=True)
         path.unlink(missing_ok=True)
         return None
-    if 0 <= now - recovery["queued"] < CONFIRM_SECONDS:
+    if now < recovery["queued"]:
+        # The clock was set back, so the elapsed time is unknown: wait anew.
+        recovery = {**recovery, "queued": now}
+        write_atomic(path, json.dumps(recovery))
+    if now - recovery["queued"] < CONFIRM_SECONDS:
         return recovery
     reason = "was not replaced" if pid == recovery["pid"] else "has not connected"
     print(f"Sendspin watchdog: restart {recovery['attempts']} did not help, pid {pid} {reason}; "
