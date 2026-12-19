@@ -167,7 +167,9 @@ func (b *sleepBox) display(body string) *httptest.ResponseRecorder {
 func blockingShutdownSound(t *testing.T, b *sleepBox) (playing func() int, finish func()) {
 	t.Helper()
 	dir := t.TempDir()
-	script := "#!/bin/sh\necho x >> '" + dir + "/played'\nwhile [ ! -e '" + dir + "/finish' ]; do sleep 0.01; done\n"
+	// The folder goes right after finish(). A script that looks too late would
+	// otherwise wait for ever and outlive the test.
+	script := "#!/bin/sh\necho x >> '" + dir + "/played'\nwhile [ -d '" + dir + "' ] && [ ! -e '" + dir + "/finish' ]; do sleep 0.01; done\n"
 	if err := os.WriteFile(filepath.Join(dir, "mpv"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
