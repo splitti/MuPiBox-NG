@@ -109,6 +109,7 @@ class WatchdogTests(unittest.TestCase):
         journal = "\n".join(event(now - offset, watchdog.FAILURE, 420)
                             for offset in (27, 17, 7))
         calls = []
+        restart = ("systemctl", "--no-block", "--job-mode=fail", "restart", watchdog.SERVICE)
 
         def execute(*args, **_kwargs):
             calls.append(args)
@@ -116,7 +117,7 @@ class WatchdogTests(unittest.TestCase):
                 return state
             if args[0] == "journalctl":
                 return journal
-            if args[:2] == ("systemctl", "restart"):
+            if args == restart:
                 return ""
             raise AssertionError(args)
 
@@ -125,11 +126,11 @@ class WatchdogTests(unittest.TestCase):
                  mock.patch.dict("os.environ", {"STATE_DIRECTORY": folder}):
                 self.assertEqual(watchdog.main(), 0)
                 self.assertTrue((Path(folder) / "last-restart").exists())
-                self.assertIn(("systemctl", "restart", watchdog.SERVICE), calls)
+                self.assertIn(restart, calls)
                 self.assertTrue(any(c[:3] == ("journalctl", "-b", "0") for c in calls))
                 calls.clear()
                 self.assertEqual(watchdog.main(), 0)
-                self.assertNotIn(("systemctl", "restart", watchdog.SERVICE), calls)
+                self.assertNotIn(restart, calls)
 
     def test_end_to_end_does_not_restart_if_pid_changed(self):
         now = time.time()
