@@ -670,6 +670,19 @@ Item {
         touchSleepEnabled = !!data.touch_sleep_enabled
         touchSleepPINRequired = !!data.touch_sleep_pin_required
         touchSleepRemaining = Math.max(0, Number(data.sleep_timer_remaining_seconds || 0))
+        touchSleepAction = String(data.sleep_timer_action || "stop")
+        timedPoweroffRemaining = Math.max(0, Number(data.poweroff_timer_remaining_seconds || 0))
+    }
+    property string touchSleepAction: "stop"
+    // The next power-off by any timer, also one started in Home Assistant.
+    property int timedPoweroffRemaining: 0
+    // Running timers for the status bar and the dialog, the earliest first.
+    readonly property var runningTimers: {
+        var timers = []
+        if (touchSleepRemaining > 0) timers.push({action: touchSleepAction, seconds: touchSleepRemaining})
+        if (timedPoweroffRemaining > 0 && !(touchSleepRemaining > 0 && touchSleepAction === "poweroff" && Math.abs(timedPoweroffRemaining - touchSleepRemaining) <= 2))
+            timers.push({action: "poweroff", seconds: timedPoweroffRemaining})
+        return timers.sort(function(a, b) { return a.seconds - b.seconds })
     }
     property int parentalListeningSecondsToday: 0
     property int parentalRemainingSecondsToday: 0
@@ -4838,7 +4851,7 @@ Item {
             if (!root.samePollPayload(root.touchProfiles, nextProfiles)) root.touchProfiles=nextProfiles
             if (previousMode!=="off" && previousProfile!==nextProfiles.active && !profileSwitcher.busy) root.resetProfileNavigation()
             if (!root.profileSwitcherVisible && profileSwitcher.opened && !profileSwitcher.busy) profileSwitcher.close()
-            if (sleepTimerDialog.opened && !sleepTimerDialog.busy && (root.standbyBlack || root.screensaverActive || root.parentalLocked || !root.touchSleepEnabled)) sleepTimerDialog.close()
+            if (sleepTimerDialog.opened && !sleepTimerDialog.busy && (root.standbyBlack || root.screensaverActive || (root.parentalLocked && root.timedPoweroffRemaining === 0) || !root.touchSleepEnabled)) sleepTimerDialog.close()
             var captureGeneration=Number(data && data.screenshot_generation || 0)
             root.handleScreenshotGeneration(captureGeneration, captureGeneration > 0 && captureGeneration === Number(data && data.screenshot_player_only || 0))
             root.applyHAPairingDisplay(data && data.ha_pairing ? data.ha_pairing : null)
@@ -6485,18 +6498,31 @@ Item {
                     objectName: "sleep-timer-chip"
                     Accessible.role: Accessible.Button
                     Accessible.name: root.trUi("sleep.title")
-                    visible: root.backendOnline && (root.touchSleepEnabled || root.touchSleepRemaining > 0)
-                    width: visible ? (root.touchSleepRemaining > 0 ? 76 : 44) : 0
+                    readonly property var timer: root.runningTimers.length > 0 ? root.runningTimers[0] : null
+                    visible: root.backendOnline && (root.touchSleepEnabled || timer !== null)
+                    width: visible ? (timer !== null ? 76 : 44) : 0
                     height: 44
                     radius: 12
                     anchors.verticalCenter: parent.verticalCenter
                     color: root.cardColor
                     border.color: root.lineColor
-                    Text {
+                    Row {
                         anchors.centerIn: parent
-                        color: root.statusTextColor
-                        font.pixelSize: 17
-                        text: "☾" + (root.touchSleepRemaining > 0 ? " " + Math.ceil(root.touchSleepRemaining / 60) + "m" : "")
+                        spacing: 5
+                        CategorySymbol {
+                            visible: parent.parent.timer !== null && parent.parent.timer.action !== "stop"
+                            width: 18; height: 18
+                            anchors.verticalCenter: parent.verticalCenter
+                            ink: root.statusTextColor
+                            symbol: visible ? parent.parent.timer.action : "moon"
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: root.statusTextColor
+                            font.pixelSize: 17
+                            text: parent.parent.timer === null ? "☾"
+                                : (parent.parent.timer.action === "stop" ? "☾ " : "") + Math.ceil(parent.parent.timer.seconds / 60) + "m"
+                        }
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -12784,16 +12810,34 @@ Item {
 
     Item {
         id: sleepTimerDialog
+        objectName: "sleep-timer-dialog"
         anchors.fill: parent
-        z: 840
+        z: cancelOnly ? 930 : 840 // above the lock screen
         visible: opened
         property bool opened: false
         property bool busy: false
         property int selected: -1
         property string pin: ""
         property string errorText: ""
-        function open() { selected = -1; pin = ""; errorText = ""; busy = false; opened = true }
-        function close() { opened = false; pin = ""; selected = -1 }
+        // While the box is locked a timed power-off can be cancelled, nothing else.
+        readonly property bool cancelOnly: root.parentalLocked
+        property var actions: ["stop"]
+        property string action: "stop"
+        property bool ready: false // the box has told which actions it supports
+        property int openings: 0
+        function open() {
+            selected = -1; pin = ""; errorText = ""; busy = false
+            actions = ["stop"]; action = "stop"; ready = false; opened = true
+            var opening = ++openings
+            root.requestJson("GET", "/api/parental-control/touch-sleep", null, function(data) {
+                if (opening !== openings) return
+                if (data && Array.isArray(data.actions) && data.actions.length > 0) actions = data.actions
+                var wanted = root.touchSleepRemaining > 0 ? root.touchSleepAction : String(data && data.action || "stop")
+                action = actions.indexOf(wanted) >= 0 ? wanted : "stop"
+                ready = true
+            }, function() { if (opening === openings) ready = true })
+        }
+        function close() { opened = false; pin = ""; selected = -1; openings++ }
         function choose(minutes) {
             if (busy) return
             selected = minutes; pin = ""; errorText = ""
@@ -12804,14 +12848,18 @@ Item {
             busy = true
             var code = pin
             pin = ""
-            root.requestJson("POST", "/api/parental-control/touch-sleep", {minutes:selected,pin:code}, function(data) {
+            var cancelling = selected === 0
+            var payload = {minutes:selected,pin:code}
+            if (!cancelling) payload.action = action
+            root.requestJson("POST", "/api/parental-control/touch-sleep", payload, function(data) {
                 busy = false
                 root.applyTouchSleepStatus(data)
                 close()
                 root.refreshInfo()
             }, function(status) {
                 busy = false
-                errorText = root.trUi(status === 429 ? "profile.locked" : status === 403 ? "profile.incorrect_pin" : "power.failed")
+                errorText = root.trUi(status === 429 ? "profile.locked" : status === 403 ? "profile.incorrect_pin"
+                    : cancelling && status === 409 ? "sleep.too_late" : "power.failed")
                 if (!root.touchSleepPINRequired) selected = -1
             })
         }
@@ -12836,33 +12884,86 @@ Item {
                     width: parent.width; height: 28 * root.uiScale
                     color: root.statusTextColor; font.pixelSize: 16 * root.uiScale
                     horizontalAlignment: Text.AlignHCenter
-                    text: sleepTimerDialog.errorText || (sleepTimerDialog.selected >= 0 ? "●".repeat(sleepTimerDialog.pin.length) + "○".repeat(4-sleepTimerDialog.pin.length) : (root.touchSleepRemaining > 0 ? "☾ " + Math.ceil(root.touchSleepRemaining / 60) + " min" : ""))
+                    text: sleepTimerDialog.errorText || (sleepTimerDialog.selected >= 0 ? "●".repeat(sleepTimerDialog.pin.length) + "○".repeat(4-sleepTimerDialog.pin.length) : "")
+                    Row {
+                        objectName: "sleep-timer-running"
+                        anchors.centerIn: parent
+                        spacing: 18 * root.uiScale
+                        visible: parent.text === ""
+                        Repeater {
+                            model: root.runningTimers
+                            delegate: Row {
+                                required property var modelData
+                                spacing: 6 * root.uiScale
+                                CategorySymbol { width: 20 * root.uiScale; height: width; anchors.verticalCenter: parent.verticalCenter; ink: root.statusTextColor; symbol: parent.modelData.action }
+                                Text { color: root.statusTextColor; font.pixelSize: 16 * root.uiScale; text: Math.ceil(parent.modelData.seconds / 60) + " min" }
+                            }
+                        }
+                    }
+                }
+                Row {
+                    id: sleepActionRow
+                    width: parent.width; spacing: 5 * root.uiScale
+                    visible: sleepTimerDialog.selected < 0 && !sleepTimerDialog.cancelOnly && sleepTimerDialog.actions.length > 1
+                    Repeater {
+                        model: sleepTimerDialog.actions
+                        delegate: Rectangle {
+                            id: sleepActionButton
+                            required property string modelData
+                            readonly property bool chosen: sleepTimerDialog.action === modelData
+                            objectName: "sleep-action-" + modelData
+                            width: (sleepActionRow.width - (sleepTimerDialog.actions.length-1)*sleepActionRow.spacing)/sleepTimerDialog.actions.length
+                            height: 54 * root.uiScale; radius: 10 * root.uiScale
+                            color: chosen ? root.accentColor : root.cardColor
+                            border.color: chosen ? root.statusTextColor : root.lineColor
+                            border.width: chosen ? 2 : 1
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: root.trUi("sleep.action_" + modelData)
+                            Accessible.checked: chosen
+                            CategorySymbol {
+                                anchors.horizontalCenter: parent.horizontalCenter; y: 6 * root.uiScale
+                                width: 22 * root.uiScale; height: width
+                                ink: sleepActionLabel.color; symbol: sleepActionButton.modelData
+                            }
+                            Text {
+                                id: sleepActionLabel
+                                anchors.bottom: parent.bottom; anchors.bottomMargin: 5 * root.uiScale
+                                width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                                color: sleepActionButton.chosen ? root.accentTextColor : root.statusTextColor
+                                font.pixelSize: 14 * root.uiScale
+                                text: root.trUi("sleep.action_" + sleepActionButton.modelData)
+                            }
+                            MouseArea { anchors.fill: parent; enabled: !sleepTimerDialog.busy; onClicked: sleepTimerDialog.action = sleepActionButton.modelData }
+                        }
+                    }
                 }
                 Grid {
                     id: sleepPresetGrid
                     width: parent.width; columns: 3; spacing: 5 * root.uiScale
-                    visible: sleepTimerDialog.selected < 0
+                    visible: sleepTimerDialog.selected < 0 && !sleepTimerDialog.cancelOnly
                     Repeater {
                         model: [15,30,45,60,90,120]
                         delegate: Button {
                             required property int modelData
                             width: (sleepPresetGrid.width - 2*sleepPresetGrid.spacing)/3; height: 46 * root.uiScale
                             text: modelData + " min"
-                            enabled: !sleepTimerDialog.busy
+                            enabled: sleepTimerDialog.ready && !sleepTimerDialog.busy
                             onClicked: sleepTimerDialog.choose(modelData)
                         }
                     }
                 }
                 Row {
                     width: parent.width; spacing: 5 * root.uiScale
-                    visible: sleepTimerDialog.selected < 0
+                    visible: sleepTimerDialog.selected < 0 && !sleepTimerDialog.cancelOnly
                     SpinBox { id: customSleepMinutes; from: 1; to: 720; value: 30; stepSize: 5; editable: false; width: parent.width * 0.56; height: 44 * root.uiScale }
-                    Button { width: parent.width * 0.4; height: 44 * root.uiScale; text: root.trUi("sleep.start"); onClicked: sleepTimerDialog.choose(customSleepMinutes.value) }
+                    Button { width: parent.width * 0.4; height: 44 * root.uiScale; enabled: sleepTimerDialog.ready && !sleepTimerDialog.busy; text: root.trUi("sleep.start"); onClicked: sleepTimerDialog.choose(customSleepMinutes.value) }
                 }
                 Button {
                     width: parent.width; height: 44 * root.uiScale
-                    visible: sleepTimerDialog.selected < 0 && root.touchSleepRemaining > 0
-                    text: root.trUi("sleep.cancel"); onClicked: sleepTimerDialog.choose(0)
+                    objectName: "sleep-timer-cancel"
+                    visible: sleepTimerDialog.selected < 0 && root.runningTimers.length > 0
+                    enabled: !sleepTimerDialog.busy
+                    text: root.trUi(root.touchSleepRemaining > 0 ? "sleep.cancel" : "sleep.cancel_poweroff"); onClicked: sleepTimerDialog.choose(0)
                 }
                 Grid {
                     id: sleepPINGrid
@@ -12995,6 +13096,18 @@ Item {
             font.family: root.uiFont
         }
         MouseArea { anchors.fill: parent }
+    }
+
+    // The lock screen must not hide that the box is about to switch off.
+    Button {
+        objectName: "locked-cancel-poweroff"
+        visible: familyPauseScreen.visible && root.touchSleepEnabled && root.timedPoweroffRemaining > 0
+        z: 925
+        height: 56; leftPadding: 24; rightPadding: 24
+        font.pixelSize: root.largeUI ? root.uiLarge(20) : 18
+        anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.margins: 14
+        text: root.trUi("sleep.cancel_poweroff") + " (" + Math.ceil(root.timedPoweroffRemaining / 60) + " min)"
+        onClicked: sleepTimerDialog.open()
     }
 
     Rectangle {

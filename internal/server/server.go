@@ -583,6 +583,13 @@ type API struct {
 	ttsPreRenderCancel      context.CancelFunc
 	ttsPreRenderWG          sync.WaitGroup
 
+	// Power-off by a timer, see timer_poweroff.go.
+	timerFireMu          sync.Mutex // one at a time, with its shutdown sound
+	timerPowerMu         sync.Mutex // hand-over and cancel; guards the fields below
+	timerPowerAcceptedAt time.Time
+	sleepPoweroffGen     uint64      // a new value withdraws a pending power-off
+	sleepPoweroffFiring  atomic.Bool // the shutdown sound is playing
+
 	// RequireAdminPassword enforces the first-run password (audit
 	// FINDING-011): until an Admin password exists, the Admin API only
 	// answers the setup routes (see adminSetupRoute). The backend binary

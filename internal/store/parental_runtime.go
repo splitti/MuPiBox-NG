@@ -26,6 +26,19 @@ type ParentalRuntimeState struct {
 	ListeningSeconds      map[string]int64           `json:"listening_seconds,omitempty"`
 	GameSeconds           map[string]int64           `json:"game_seconds,omitempty"`
 	GameExtensionMinutes  map[string]int             `json:"game_extension_minutes,omitempty"`
+
+	// SleepTimerAction is what the sleep timer does besides stopping and
+	// locking: "" (nothing more), "standby" or "poweroff". The boot ID and the
+	// deadline on that boot's CLOCK_BOOTTIME keep the countdown right when the
+	// wall clock is set; a restart of the box ends the action. Release is the
+	// rule SleepReleaseAt was computed with. BoundTo names the deadline these
+	// fields belong to: an older version keeps fields it does not know, so
+	// after a downgrade they would otherwise stick to a timer it set itself.
+	SleepTimerAction         string                `json:"sleep_timer_action,omitempty"`
+	SleepTimerBootID         string                `json:"sleep_timer_boot_id,omitempty"`
+	SleepTimerBootClockEndNs int64                 `json:"sleep_timer_boot_clock_end_ns,omitempty"`
+	SleepTimerRelease        *SleepReleaseSettings `json:"sleep_timer_release,omitempty"`
+	SleepTimerBoundTo        string                `json:"sleep_timer_bound_to,omitempty"`
 }
 
 func NormalizeParentalRuntime(v ParentalRuntimeState) ParentalRuntimeState {
@@ -47,6 +60,13 @@ func NormalizeParentalRuntime(v ParentalRuntimeState) ParentalRuntimeState {
 	v.SleepReleaseAt = strings.TrimSpace(v.SleepReleaseAt)
 	if v.SleepTimerEndsAt == "" {
 		v.SleepReleaseAt = ""
+	}
+	if v.SleepTimerEndsAt == "" || v.SleepTimerBoundTo != v.SleepTimerEndsAt {
+		v.SleepTimerAction, v.SleepTimerBootID, v.SleepTimerBoundTo = "", "", ""
+		v.SleepTimerBootClockEndNs, v.SleepTimerRelease = 0, nil
+	}
+	if v.SleepTimerAction != "standby" && v.SleepTimerAction != "poweroff" {
+		v.SleepTimerAction = ""
 	}
 	if v.DailyExtensionMinutes == nil {
 		v.DailyExtensionMinutes = map[string]int{}
