@@ -592,6 +592,11 @@
       "mode": 493,
       "path": "providers/audible/web_bridge.py"
     },
+    "scripts/audio-bus-watch.py": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/audio-bus-watch.py"
+    },
     "scripts/audio-knisterschutz.py": {
       "input": "source",
       "mode": 420,
