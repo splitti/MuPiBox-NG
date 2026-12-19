@@ -25,6 +25,9 @@ type startVolumeMA struct {
 	duringRun func() // runs while play_media is in flight
 	onRead    func() // runs after a volume was read, before the answer is used
 	fail      bool
+	onWrite   func() // runs before a volume is applied
+	// refuseVolume answers volume changes with an error.
+	refuseVolume bool
 }
 
 func (m *startVolumeMA) level() int { m.mu.Lock(); defer m.mu.Unlock(); return m.volume }
@@ -58,6 +61,13 @@ func newStartVolumeAPI(t *testing.T, m *startVolumeMA, playerID string) *API {
 		case "players/cmd/volume_set":
 			if request.Args["player_id"] != "box-sendspin" {
 				t.Errorf("changed another speaker: %v", request.Args)
+			}
+			if m.onWrite != nil {
+				m.onWrite()
+			}
+			if m.refuseVolume {
+				http.Error(w, "no", http.StatusInternalServerError)
+				return
 			}
 			m.mu.Lock()
 			m.volume = int(request.Args["volume_level"].(float64))
