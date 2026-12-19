@@ -192,7 +192,7 @@ func maCall(ctx context.Context, baseURL, token, command string, args map[string
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("Music Assistant returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return &maStatusError{status: resp.StatusCode, detail: strings.TrimSpace(string(body))}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
@@ -415,7 +415,14 @@ func (a *API) musicAssistantChildren(ctx context.Context, mediaType, providerID,
 	}
 	var rows []maMediaItem
 	if err := maCall(ctx, cfg.ServerURL, token, command, args, &rows); err != nil {
-		return resp, err
+		current, err := a.currentMAReference(ctx, source+"://"+mediaType+"/"+providerID, err)
+		if err != nil {
+			return resp, err
+		}
+		args["provider_instance_id_or_domain"], _, _ = strings.Cut(current, "://")
+		if err := maCall(ctx, cfg.ServerURL, token, command, args, &rows); err != nil {
+			return resp, err
+		}
 	}
 	for _, item := range rows {
 		normalized := normalizeMAItem(item, "")
@@ -616,7 +623,26 @@ func (a *API) musicAssistantPlayWithUIResult(ctx context.Context, providerURI, s
 	}
 	a.cancelMAAlbumStop()
 	if err := maCall(ctx, cfg.ServerURL, token, "player_queues/play_media", args, nil); err != nil {
-		return err
+		current, err := a.currentMAReference(ctx, providerURI, err)
+		if err != nil {
+			return err
+		}
+		args["media"] = current
+		if instance, title, ok := strings.Cut(startURI, "://"); ok && strings.HasPrefix(providerURI, instance+"://") {
+			replacement, _, _ := strings.Cut(current, "://")
+			startURI = replacement + "://" + title
+			args["start_item"] = startURI
+		}
+		// The current address may carry a time limit of its own.
+		keys := a.mediaTileKeys("music-assistant", "", current)
+		addTileKey(keys, "ma-track", startURI)
+		if err := a.checkTileKeys(keys, time.Now()); err != nil {
+			return err
+		}
+		if err := maCall(ctx, cfg.ServerURL, token, "player_queues/play_media", args, nil); err != nil {
+			_, err = a.currentMAReference(ctx, current, err)
+			return err
+		}
 	}
 	a.releaseSendspinLocalHandoff()
 	if openNowPlaying != nil {
@@ -1306,6 +1332,49 @@ func (a *API) registerExternalMediaRoutes(mux *http.ServeMux) {
 			item.ArtworkCachePath = cached
 		}
 		a.autoEnsureTTS(r.Context(), provider+"-"+item.MediaType, item.ProviderURI, item.Name, tts.PriorityLow)
+		jsonResponse(w, http.StatusOK, item)
+	})
+
+	// A person assigns another title to an existing tile, which keeps its row
+	// and position. Nothing else that refers to the old title is changed.
+	mux.HandleFunc("PUT /api/admin/external/{provider}/content/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if a.Store == nil {
+			problem(w, http.StatusServiceUnavailable, errors.New("store unavailable"))
+			return
+		}
+		var body externalContentCreateRequest
+		if err := decode(w, r, &body); err != nil {
+			problem(w, http.StatusBadRequest, err)
+			return
+		}
+		old, ok, err := a.Store.GetExternalContentItem(r.PathValue("id"))
+		if err != nil {
+			problem(w, http.StatusInternalServerError, err)
+			return
+		}
+		if !ok || old.Provider != r.PathValue("provider") {
+			problem(w, http.StatusNotFound, errors.New("content item not found"))
+			return
+		}
+		item, err := a.Store.ReassignExternalContentItem(old.ID, store.ExternalContentItem{
+			MediaType: body.MediaType, ProviderID: body.ProviderID, ProviderURI: body.ProviderURI, Source: body.Source,
+			Name: body.Name, Subtitle: body.Subtitle, ArtworkURL: body.Cover,
+		})
+		if err != nil {
+			code := http.StatusBadRequest
+			if errors.Is(err, store.ErrExternalContentExists) {
+				code = http.StatusConflict
+			}
+			problem(w, code, err)
+			return
+		}
+		if old.ArtworkCachePath != "" {
+			a.removeCachedRadioArtwork(old.ArtworkCachePath)
+		}
+		if cached := a.cacheExternalArtwork(r.Context(), item, body.Cover); cached != "" {
+			item.ArtworkCachePath = cached
+		}
+		a.autoEnsureTTS(r.Context(), item.Provider+"-"+item.MediaType, item.ProviderURI, item.Name, tts.PriorityLow)
 		jsonResponse(w, http.StatusOK, item)
 	})
 

@@ -599,6 +599,10 @@ func problem(w http.ResponseWriter, status int, err error) {
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error(), "code": "nas_unavailable"})
 		return
 	}
+	if errors.Is(err, errMAReferenceOutdated) {
+		jsonResponse(w, http.StatusNotFound, map[string]string{"error": err.Error(), "code": "music_reference_outdated"})
+		return
+	}
 	jsonResponse(w, status, map[string]string{"error": err.Error()})
 }
 

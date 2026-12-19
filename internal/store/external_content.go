@@ -133,6 +133,41 @@ func (s *Store) GetExternalContentItem(id string) (ExternalContentItem, bool, er
 	return item, true, nil
 }
 
+// ErrExternalContentExists reports a title that the row already contains.
+var ErrExternalContentExists = errors.New("this title is already in the row")
+
+// ReassignExternalContentItem gives an existing tile another title. ID, row
+// and position stay as they are.
+func (s *Store) ReassignExternalContentItem(id string, title ExternalContentItem) (ExternalContentItem, error) {
+	for _, field := range []*string{&title.MediaType, &title.ProviderID, &title.ProviderURI, &title.Source, &title.Name} {
+		*field = strings.TrimSpace(*field)
+	}
+	if title.MediaType == "" || title.ProviderID == "" || title.ProviderURI == "" || title.Name == "" {
+		return ExternalContentItem{}, errors.New("media_type, provider_id, provider_uri and name are required")
+	}
+	item, ok, err := s.GetExternalContentItem(id)
+	if err != nil {
+		return ExternalContentItem{}, err
+	}
+	if !ok {
+		return ExternalContentItem{}, fmt.Errorf("external content item %q not found", id)
+	}
+	var taken int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM external_content_items WHERE row_id=? AND provider=? AND provider_uri=? AND id<>?`,
+		item.RowID, item.Provider, title.ProviderURI, id).Scan(&taken); err != nil {
+		return ExternalContentItem{}, err
+	}
+	if taken > 0 {
+		return ExternalContentItem{}, ErrExternalContentExists
+	}
+	if _, err := s.db.Exec(`UPDATE external_content_items SET media_type=?,provider_id=?,provider_uri=?,source=?,name=?,subtitle=?,artwork_url=?,artwork_cache_path='' WHERE id=?`,
+		title.MediaType, title.ProviderID, title.ProviderURI, title.Source, title.Name, title.Subtitle, title.ArtworkURL, id); err != nil {
+		return ExternalContentItem{}, err
+	}
+	item, _, err = s.GetExternalContentItem(id)
+	return item, err
+}
+
 func (s *Store) DeleteExternalContentItem(id string) error {
 	_, err := s.db.Exec(`DELETE FROM external_content_items WHERE id=?`, id)
 	return err
