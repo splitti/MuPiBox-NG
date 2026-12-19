@@ -41,13 +41,13 @@ const touchTokenTTL = 2 * time.Hour
 const touchRenewGrace = 24 * time.Hour
 
 var touchSessionRestartLabels = map[string]string{
-	"de": "Sitzung abgelaufen. App neu öffnen",
-	"en": "Session expired. Reopen app",
-	"es": "Sesión caducada. Volver a abrir la aplicación",
-	"fr": "Session expirée. Rouvrir l’application",
-	"it": "Sessione scaduta. Riapri l’app",
-	"nl": "Sessie verlopen. App opnieuw openen",
-	"sv": "Sessionen har upphört. Öppna appen igen",
+	"de": "App-Sitzung beendet. App neu öffnen",
+	"en": "App session ended. Reopen the app",
+	"es": "Sesión de la aplicación finalizada. Volver a abrir la aplicación",
+	"fr": "Session de l’application terminée. Rouvrir l’application",
+	"it": "Sessione dell’app terminata. Riapri l’app",
+	"nl": "Appsessie beëindigd. App opnieuw openen",
+	"sv": "Appsessionen har avslutats. Öppna appen igen",
 }
 
 func pluginNoteEffectiveVolume(requested, startup, maximum int) int {
