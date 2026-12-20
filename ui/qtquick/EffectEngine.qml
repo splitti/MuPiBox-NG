@@ -267,7 +267,8 @@ Item {
                     property real spin: 0
                     property color tint: "white"
                     visible: alive
-                    color: Qt.rgba(tint.r,tint.g,tint.b,Math.max(0,0.8*(1-age/lifetime)))
+                    color: tint
+                    opacity: Math.max(0,0.8*(1-age/lifetime))
                     height: burst.kind==="fireworks"?width:width*0.55
                     radius: burst.kind==="fireworks"?width/2:1
                 }
