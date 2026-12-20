@@ -143,7 +143,10 @@ Item {
                     width: diameter
                     height: light || bubble ? width : width*0.62
                     radius: bubble || light ? width/2 : height/2
-                    color: bubble ? "#166ed9ff" : tint
+                    // Brightness of a firefly. It is part of the colours, so that
+                    // all particles keep one opacity and are drawn in one call.
+                    readonly property real glow: (0.25+0.40*(1+Math.sin(progress*12+phase))/2)*Math.min(1,progress*8,(1-progress)*8)
+                    color: bubble ? "#166ed9ff" : light ? Qt.rgba(tint.r,tint.g,tint.b,glow) : tint
                     border.width: bubble ? 1 : 0
                     border.color: "#99e0f7ff"
                     Rectangle {
@@ -157,14 +160,15 @@ Item {
                         anchors.centerIn: parent
                         width: parent.width*0.75; height: 1
                         color: "#775c391c"; rotation: -12
+                        antialiasing: true // drawn together with the leaves
                     }
                     Rectangle {
                         visible: particle.light
                         anchors.centerIn: parent
                         width: parent.width*2.2; height: width; radius: width/2
-                        color: particle.tint; opacity: 0.14
+                        color: Qt.rgba(particle.tint.r,particle.tint.g,particle.tint.b,0.14*particle.glow)
                     }
-                    opacity: light ? (0.25+0.40*(1+Math.sin(progress*12+phase))/2)*Math.min(1,progress*8,(1-progress)*8) : 0.65*popAlpha
+                    opacity: light ? 1 : 0.65*popAlpha
                     scale: popScale
                     rotation: bubble || light ? 0 : progress*300+phase*50
                     x: seed*Math.max(0,parent.width-width)+Math.sin(progress*8+phase)*(bubble?15:light?28:35)
@@ -263,8 +267,7 @@ Item {
                     property real spin: 0
                     property color tint: "white"
                     visible: alive
-                    color: tint
-                    opacity: Math.max(0,0.8*(1-age/lifetime))
+                    color: Qt.rgba(tint.r,tint.g,tint.b,Math.max(0,0.8*(1-age/lifetime)))
                     height: burst.kind==="fireworks"?width:width*0.55
                     radius: burst.kind==="fireworks"?width/2:1
                 }

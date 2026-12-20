@@ -42,14 +42,16 @@ Item {
                     property real diameter: 4
                     property real progress: 0
                     property int fullDuration: 22000
+                    // Part of the colour, not the item opacity: flakes of the
+                    // same item opacity are drawn in one call instead of 40.
+                    property real strength: 0.5
                     readonly property real scaleFactor: Math.max(0.7, Math.min(1.6, Math.min(parent.width, parent.height) / 480))
                     width: diameter * scaleFactor
                     height: width
                     radius: width / 2
-                    color: "#FFFFFF"
-                    border.color: "#607B8DA3"
+                    color: Qt.rgba(1, 1, 1, strength)
+                    border.color: Qt.rgba(0x7B / 255, 0x8D / 255, 0xA3 / 255, strength * 0x60 / 255)
                     border.width: width > 4 ? 1 : 0
-                    opacity: 0.5
                     x: seedX * Math.max(0, parent.width - width) + sway * Math.sin(progress * 7 + phase)
                     y: -height + progress * (parent.height + 2 * height)
 
@@ -61,7 +63,7 @@ Item {
                         sway = 4 + Math.random() * 14
                         phase = Math.random() * 6.283185
                         diameter = 2 + Math.random() * 5
-                        opacity = 0.32 + Math.random() * 0.43
+                        strength = 0.32 + Math.random() * 0.43
                         fullDuration = 15000 + Math.floor(Math.random() * 15000)
                         progress = initial ? (index + Math.random()) / effect.flakeCount : 0
                     }
