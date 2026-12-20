@@ -2,7 +2,7 @@
 
 Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine Stable-Freigabe. Fehlende oder veraltete Bewertungen werden ausdrücklich markiert.
 
-**Offene Issues: 13 · Offene PRs: 42**
+**Offene Issues: 13 · Offene PRs: 47**
 
 ## Offene Vorgänge
 
@@ -48,6 +48,11 @@ Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine St
 
 | PR | Thema | Status | Wartet auf | Nächster Schritt | Zuordnung |
 | --- | --- | --- | --- | --- | --- |
+| [#124](https://github.com/splitti/MuPiBox-NG/pull/124) | Bump golang.org/x/crypto from 0.61.0 to 0.62.0 | PR – Review | Maintainer | Source CI, CodeQL, Dependency Review und CLA-Akzeptanz grün. Maintainer-Review des Abhängigkeitsupdates offen. | Eigenständiger PR / Zuordnung prüfen |
+| [#123](https://github.com/splitti/MuPiBox-NG/pull/123) | Bump github.com/mattn/go-sqlite3 from 1.14.53 to 1.14.55 | PR – Review | Maintainer | Source CI, CodeQL, Dependency Review und CLA-Akzeptanz grün. Maintainer-Review des Abhängigkeitsupdates offen. | Eigenständiger PR / Zuordnung prüfen |
+| [#122](https://github.com/splitti/MuPiBox-NG/pull/122) | Bump actions/setup-node from 6.5.0 to 7.2.0 | PR – Review | Maintainer | Source CI, CodeQL, Dependency Review und CLA-Akzeptanz grün. Maintainer-Review des Abhängigkeitsupdates offen. | Eigenständiger PR / Zuordnung prüfen |
+| [#121](https://github.com/splitti/MuPiBox-NG/pull/121) | Bump github/codeql-action/analyze from 4.39.6 to 4.39.7 | PR – Review | Maintainer | CodeQL scheitert an unterschiedlichen Versionen für init und analyze. Zusammen mit #120 auf denselben Stand bringen und CI erneut prüfen. | Eigenständiger PR / Zuordnung prüfen |
+| [#120](https://github.com/splitti/MuPiBox-NG/pull/120) | Bump github/codeql-action/init from 4.39.6 to 4.39.7 | PR – Review | Maintainer | CodeQL scheitert an unterschiedlichen Versionen für init und analyze. Zusammen mit #121 auf denselben Stand bringen und CI erneut prüfen. | Eigenständiger PR / Zuordnung prüfen |
 | [#119](https://github.com/splitti/MuPiBox-NG/pull/119) | Disable Music Assistant autoplay on the local MuPiBox queue | PR – Entwurf | Maintainer | Source CI, Dependency Review und CLA-Akzeptanz grün. CodeQL grün. Separater CLA-Workflow beim Start fehlgeschlagen. Review und Pi-Test mit Music Assistant 2.11.1 offen. | Mit Issue verknüpft |
 | [#117](https://github.com/splitti/MuPiBox-NG/pull/117) | Read the audio graph only when it can change the Sendspin state | PR – Entwurf | Maintainer | PipeWire-Abfragen bei gestopptem Music-Assistant-Player einsparen. Source CI, CodeQL und Dependency Review grün. CLA-Akzeptanzprüfung rot, CLA-Workflow beim Start fehlgeschlagen. Review und Gerätetest mit Start, Pause und Wiederaufnahme offen. | Eigenständiger PR / Zuordnung prüfen |
 | [#116](https://github.com/splitti/MuPiBox-NG/pull/116) | Check the audio output on changes instead of every second | PR – Entwurf | Maintainer | Audioausgabe bei relevanten Änderungen prüfen. Source CI, CodeQL und Dependency Review grün. CLA-Akzeptanzprüfung rot, CLA-Workflow beim Start fehlgeschlagen. Review und Wechsel von kabelgebundenen und Bluetooth-Ausgängen am Pi prüfen. | Eigenständiger PR / Zuordnung prüfen |
