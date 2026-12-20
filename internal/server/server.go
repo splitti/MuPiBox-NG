@@ -549,6 +549,10 @@ type API struct {
 	maVolumeFetching      bool
 	maVolumeKnown         bool
 	maVolumeValue         int
+	maVolumeTurnInit      sync.Once
+	maVolumeTurn          chan struct{} // one volume change of the local MA player at a time
+	maStarts              int           // local MA starts in flight, guarded by maVolumeMu
+	maStartUntil          time.Time     // accepted local MA start that may not be reported yet
 	// Independently started Music Assistant streams need an idle-power guard.
 	sendspinProbeMu         sync.Mutex
 	sendspinProbeRefreshMu  sync.Mutex // network/PipeWire I/O never holds sendspinProbeMu
@@ -3384,7 +3388,7 @@ func (a *API) execute(w http.ResponseWriter, cmd core.Command) {
 		problem(w, http.StatusForbidden, err)
 		return
 	}
-	if (cmd.Action == "volume" || cmd.Action == "volume_delta") && a.nowPlaying().Source == "music-assistant" {
+	if (cmd.Action == "volume" || cmd.Action == "volume_delta") && a.volumeFollowsMusicAssistant() {
 		relative := cmd.Action == "volume_delta"
 		if _, err := a.setSendspinBoxVolume(context.Background(), int(cmd.Value), relative); err != nil {
 			problem(w, http.StatusBadGateway, err)
@@ -3392,6 +3396,24 @@ func (a *API) execute(w http.ResponseWriter, cmd core.Command) {
 		}
 		jsonResponse(w, http.StatusOK, a.Player.Status())
 		return
+	}
+	// Right after a start the screen still shows the previous player. The
+	// title that just started is playing, so "toggle" means pause. "stop" is
+	// left out: the screen sends it on its own to clear the previous player.
+	action := map[string]string{"play": "play", "pause": "pause", "toggle": "pause", "next": "next", "previous": "previous"}[cmd.Action]
+	if action != "" {
+		follows, err := a.awaitMusicAssistantStart(context.Background())
+		if err == nil && follows {
+			err = a.controlLocalMusicAssistant(context.Background(), action)
+		}
+		if err != nil {
+			problem(w, http.StatusBadGateway, err)
+			return
+		}
+		if follows {
+			jsonResponse(w, http.StatusOK, a.Player.Status())
+			return
+		}
 	}
 	if err := a.pauseSpotifyIfPlaying(cmd.Action); err != nil {
 		problem(w, http.StatusConflict, err)

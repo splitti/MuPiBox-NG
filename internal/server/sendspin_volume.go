@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"mupibox/internal/core"
 	"mupibox/internal/store"
 	"net/http"
@@ -11,6 +12,133 @@ import (
 )
 
 const sendspinVolumeRefreshInterval = 4 * time.Second
+
+// maStartGrace bounds how long an accepted start may stay unreported. MA
+// answers play_media before the stream runs, and the activity probe reads
+// its state only every two seconds.
+const maStartGrace = 10 * time.Second
+
+// maStartCommandWait is how long pause, next and the like wait for that
+// report. Hardware buttons allow five seconds for the whole command.
+var maStartCommandWait = 3 * time.Second
+
+// beginMusicAssistantStart makes volume commands follow the local MA player
+// while a start is in flight. Without it they would still reach the previous
+// player, and the new title would keep the old volume.
+func (a *API) beginMusicAssistantStart() func(accepted bool) {
+	a.maVolumeMu.Lock()
+	a.maStarts++
+	a.maVolumeMu.Unlock()
+	return func(accepted bool) {
+		a.maVolumeMu.Lock()
+		defer a.maVolumeMu.Unlock()
+		a.maStarts--
+		if accepted {
+			a.maStartUntil = time.Now().Add(maStartGrace)
+		}
+	}
+}
+
+// volumeFollowsMusicAssistant is the one decision all volume controls share.
+func (a *API) volumeFollowsMusicAssistant() bool {
+	now := a.nowPlaying()
+	return now.Source == "music-assistant" || a.musicAssistantStartPending(now)
+}
+
+// musicAssistantStartPending reports a start of the local MA player that has
+// not become the active source yet.
+func (a *API) musicAssistantStartPending(now nowPlayingResponse) bool {
+	if now.Source == "music-assistant" || now.State == "playing" {
+		return false
+	}
+	a.maVolumeMu.Lock()
+	defer a.maVolumeMu.Unlock()
+	return a.maStarts > 0 || time.Now().Before(a.maStartUntil)
+}
+
+// awaitMusicAssistantStart holds a transport command back until MA reports a
+// start that is under way. The command would otherwise reach the previous
+// player, and "pause" would bring the previous title back. It returns true
+// if it waited and the command now belongs to the new title.
+func (a *API) awaitMusicAssistantStart(ctx context.Context) (bool, error) {
+	if !a.musicAssistantStartPending(a.nowPlaying()) {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, maStartCommandWait)
+	defer cancel()
+	for {
+		a.sendspinSessionActive(true)
+		now := a.nowPlaying()
+		if now.Source == "music-assistant" {
+			return true, nil
+		}
+		if !a.musicAssistantStartPending(now) {
+			return false, nil // refused, or something else was started meanwhile
+		}
+		select {
+		case <-ctx.Done():
+			return false, errors.New("Music Assistant is still starting the title")
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// takeMusicAssistantVolumeTurn serializes volume changes of the local MA
+// player. Each one reads a level and writes another over the network, so two
+// at once could lose a step or bring back an older, louder value.
+func (a *API) takeMusicAssistantVolumeTurn(ctx context.Context) (func(), error) {
+	a.maVolumeTurnInit.Do(func() { a.maVolumeTurn = make(chan struct{}, 1) })
+	select {
+	case a.maVolumeTurn <- struct{}{}:
+		return func() { <-a.maVolumeTurn }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("Music Assistant volume is busy: %w", ctx.Err())
+	}
+}
+
+// applyMusicAssistantStartVolume moves the local MA player to the box volume
+// before a start and returns the level it requested.
+func (a *API) applyMusicAssistantStartVolume(ctx context.Context, playerID string) (int, error) {
+	done, err := a.takeMusicAssistantVolumeTurn(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer done()
+	volume := min(a.currentBoxVolume(), a.maMaxVolume())
+	if _, err := a.setLocalMusicAssistantVolume(ctx, playerID, volume); err != nil {
+		return 0, fmt.Errorf("set safe Music Assistant start volume: %w", err)
+	}
+	// A successful volume_set RPC does not prove that the local
+	// player applied zero. Do not start a muted session on an
+	// unconfirmed volume report.
+	if volume == 0 {
+		return 0, a.confirmLocalMAMute(ctx, playerID)
+	}
+	return volume, nil
+}
+
+// reconcileMusicAssistantStartVolume passes on a box volume that changed
+// during the start without reaching MA, such as an output switch. The start
+// itself has succeeded, so a failure here is only logged.
+func (a *API) reconcileMusicAssistantStartVolume(ctx context.Context, playerID string, applied int) {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	done, err := a.takeMusicAssistantVolumeTurn(ctx)
+	if err == nil {
+		defer done()
+		volume := min(a.currentBoxVolume(), a.maMaxVolume())
+		a.maVolumeMu.Lock()
+		current := a.maVolumeKnown && a.maVolumeValue == volume
+		a.maVolumeMu.Unlock()
+		if volume == applied || current {
+			return
+		}
+		_, err = a.setLocalMusicAssistantVolume(ctx, playerID, volume)
+	}
+	if err != nil {
+		log.Printf("Music Assistant start: box volume not applied: %v", err)
+	}
+}
 
 // MA controls the Sendspin player separately from mpv. Locate only the
 // Sendspin identity that physically belongs to this box. A remote target
@@ -148,6 +276,11 @@ func (a *API) musicAssistantAdjustVolume(ctx context.Context, step int) error {
 func (a *API) setSendspinBoxVolume(ctx context.Context, requested int, relative bool) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
+	done, err := a.takeMusicAssistantVolumeTurn(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer done()
 	id, current, err := a.localMusicAssistantVolume(ctx)
 	if err != nil {
 		return 0, err
@@ -285,7 +418,15 @@ func (a *API) refreshSendspinVolume() {
 	id, volume, err := a.localMusicAssistantVolume(ctx)
 	maxVolume := a.maMaxVolume()
 	if err == nil && volume > maxVolume {
-		volume, err = a.setLocalMusicAssistantVolume(ctx, id, maxVolume)
+		// Read again in turn: a command may have lowered it meanwhile, and
+		// the ceiling would be louder than that.
+		var done func()
+		if done, err = a.takeMusicAssistantVolumeTurn(ctx); err == nil {
+			if id, volume, err = a.localMusicAssistantVolume(ctx); err == nil && volume > maxVolume {
+				volume, err = a.setLocalMusicAssistantVolume(ctx, id, maxVolume)
+			}
+			done()
+		}
 	}
 	a.maVolumeMu.Lock()
 	defer a.maVolumeMu.Unlock()
@@ -330,6 +471,11 @@ func (a *API) applySendspinStartupVolume(ctx context.Context) (int, error) {
 	if !ok || !settings.Services.Sendspin.Enabled || !settings.Providers.MusicAssistant.Enabled {
 		return 0, errors.New("local Sendspin is disabled")
 	}
+	done, err := a.takeMusicAssistantVolumeTurn(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer done()
 	playerID, current, err := a.localMusicAssistantVolume(ctx)
 	if err != nil {
 		return 0, err

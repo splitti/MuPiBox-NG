@@ -540,7 +540,7 @@ func (a *API) musicAssistantPlayFrom(ctx context.Context, providerURI, startURI 
 	return a.musicAssistantPlayWithUIResult(ctx, providerURI, startURI, nil)
 }
 
-func (a *API) musicAssistantPlayWithUIResult(ctx context.Context, providerURI, startURI string, openNowPlaying *bool) error {
+func (a *API) musicAssistantPlayWithUIResult(ctx context.Context, providerURI, startURI string, openNowPlaying *bool) (err error) {
 	keys := a.mediaTileKeys("music-assistant", "", providerURI)
 	addTileKey(keys, "ma-track", startURI)
 	if err := a.checkTileKeys(keys, time.Now()); err != nil {
@@ -584,20 +584,16 @@ func (a *API) musicAssistantPlayWithUIResult(ctx context.Context, providerURI, s
 			return fmt.Errorf("pause local player before Music Assistant: %w", err)
 		}
 	}
+	desired := 0
 	if localTarget {
+		// Volume commands belong to this player from here on, although the
+		// session is reported as active only after a later probe.
+		finish := a.beginMusicAssistantStart()
+		defer func() { finish(err == nil) }()
 		// Apply before play_media so a retained loud MA volume cannot be
 		// heard at the beginning of a new track.
-		desired := min(a.currentBoxVolume(), a.maMaxVolume())
-		if _, err := a.setLocalMusicAssistantVolume(ctx, playerID, desired); err != nil {
-			return fmt.Errorf("set safe Music Assistant start volume: %w", err)
-		}
-		// A successful volume_set RPC does not prove that the local
-		// player applied zero. Do not start a muted session on an
-		// unconfirmed volume report.
-		if desired == 0 {
-			if err := a.confirmLocalMAMute(ctx, playerID); err != nil {
-				return err
-			}
+		if desired, err = a.applyMusicAssistantStartVolume(ctx, playerID); err != nil {
+			return err
 		}
 	}
 	args := map[string]any{"queue_id": playerID, "media": providerURI}
@@ -619,6 +615,9 @@ func (a *API) musicAssistantPlayWithUIResult(ctx context.Context, providerURI, s
 		return err
 	}
 	a.releaseSendspinLocalHandoff()
+	if localTarget {
+		a.reconcileMusicAssistantStartVolume(ctx, playerID, desired)
+	}
 	if openNowPlaying != nil {
 		*openNowPlaying = localTarget && !cfg.KeepBrowseAfterPlay
 	}
