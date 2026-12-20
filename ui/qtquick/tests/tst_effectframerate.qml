@@ -50,6 +50,21 @@ TestCase {
         const moved = first.progress - before
         verify(moved < 0 || (moved > 2 / 40 && moved < 3.5 / 8), "progress moved by " + moved)
     }
+    function test_poppedBubbleStaysInPlace() {
+        engine.mode = "bubbles"
+        tryCompare(engine, "effectLoaded", true)
+        const bubble = findChild(engine, "ambient-bubbles-3")
+        verify(bubble)
+        bubble.pop()
+        verify(bubble.popping)
+        const place = bubble.progress
+        wait(120) // two steps, the bubble bursts for 180 ms
+        verify(bubble.popping)
+        compare(bubble.progress, place)
+        tryCompare(bubble, "popping", false)
+        const start = bubble.progress
+        tryVerify(() => bubble.progress > start, 1000, "the new bubble does not rise")
+    }
     function test_nothingIsDrawnWithoutAnEffect() {
         engine.mode = "off"
         tryCompare(engine, "effectLoaded", false)
