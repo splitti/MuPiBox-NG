@@ -18,7 +18,19 @@ Item {
         anchors.fill: parent
         active: effect.eligible
         sourceComponent: Item {
+            // One slow step for all flakes. An animation per flake redraws
+            // the whole screen at the display rate for as long as it snows.
+            EffectClock {
+                interval: 50
+                onStep: function(elapsed) {
+                    for (let i = 0; i < flakes.count; i++) {
+                        const flake = flakes.itemAt(i)
+                        if (flake) flake.advance(elapsed)
+                    }
+                }
+            }
             Repeater {
+                id: flakes
                 model: effect.flakeCount
                 delegate: Rectangle {
                     id: flake
@@ -52,18 +64,11 @@ Item {
                         opacity = 0.32 + Math.random() * 0.43
                         fullDuration = 15000 + Math.floor(Math.random() * 15000)
                         progress = initial ? (index + Math.random()) / effect.flakeCount : 0
-                        fall.from = progress
-                        fall.duration = Math.max(1, Math.round(fullDuration * (1 - progress)))
-                        fall.start()
                     }
-
-                    NumberAnimation {
-                        id: fall
-                        target: flake
-                        property: "progress"
-                        to: 1
-                        easing.type: Easing.Linear
-                        onFinished: flake.newFall(false)
+                    function advance(elapsed) {
+                        const next = progress + elapsed / fullDuration
+                        if (next >= 1) newFall(false)
+                        else progress = next
                     }
                     Component.onCompleted: newFall(true)
                 }

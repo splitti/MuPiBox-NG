@@ -51,12 +51,22 @@ Item {
     Component { id: fireworksComponent; Burst { kind: "fireworks" } }
     Component { id: seasonalComponent; SeasonalDrift {} }
     component SeasonalDrift: Item {
+        EffectClock {
+            interval: 33
+            onStep: function(elapsed) {
+                for (let i = 0; i < figures.count; i++) {
+                    const figure = figures.itemAt(i)
+                    if (figure) figure.advance(elapsed)
+                }
+            }
+        }
         Repeater {
             id: figures
             model: engine.intensity === "high" ? 9 : engine.intensity === "normal" ? 6 : 3
             delegate: Item {
                 id: figure
                 required property int index
+                objectName: "seasonal-figure-" + index
                 property real progress: 0
                 property real lane: 0
                 property real phase: 0
@@ -69,13 +79,15 @@ Item {
                 y: lane*Math.max(0,parent.height-height)+Math.sin(progress*8+phase)*18
                 opacity: (shape==="ghost" ? 0.35 : 0.72)*Math.min(1,progress*8,(1-progress)*8)
                 function recycle(initial) {
-                    flight.stop()
                     lane=Math.random(); phase=Math.random()*6.28; reverse=Math.random()<0.5
                     shape=engine.effectiveEffect==="ghosts"?"ghost":engine.effectiveEffect==="birthday"?"gift":Math.random()<0.5?"bat":"pumpkin"
                     duration=8000+Math.floor(Math.random()*12000)
                     progress=initial?(index+Math.random())/Math.max(1,figures.model):0
-                    flight.from=progress; flight.duration=Math.max(1,Math.round(duration*(1-progress)))
-                    flight.start()
+                }
+                function advance(elapsed) {
+                    const next=progress+elapsed/duration
+                    if (next>=1) recycle(false)
+                    else progress=next
                 }
                 Image {
                     anchors.fill: parent
@@ -84,7 +96,6 @@ Item {
                     sourceSize.width: 64; sourceSize.height: 64
                     rotation: Math.sin(figure.progress*10+figure.phase)*12
                 }
-                NumberAnimation { id: flight; target: figure; property: "progress"; to: 1; onFinished: figure.recycle(false) }
                 Component.onCompleted: recycle(true)
                 Connections { target: engine; function onEffectiveEffectChanged() { figure.recycle(true) } }
             }
@@ -101,6 +112,15 @@ Item {
                     }
                 }
             }
+            EffectClock {
+                interval: 50
+                onStep: function(elapsed) {
+                    for (let i = 0; i < drift.count; i++) {
+                        const particle = drift.itemAt(i)
+                        if (particle && particle.drifting) particle.advance(elapsed)
+                    }
+                }
+            }
             Repeater {
                 id: drift
                 model: engine.intensity === "high" ? 24 : engine.intensity === "normal" ? 18 : 12
@@ -109,6 +129,7 @@ Item {
                     required property int index
                     objectName: "ambient-" + ambient.kind + "-" + index
                     property bool popping: popAnimation.running
+                    property bool drifting: false
                     property real popScale: 1
                     property real popAlpha: 1
                     property real phase: 0
@@ -151,7 +172,7 @@ Item {
                        bubble ? parent.height-(parent.height+height)*progress : -height+(parent.height+height)*progress
                     function pop() {
                         if (!bubble || popping) return
-                        movement.stop()
+                        drifting=false
                         popAnimation.start()
                     }
                     SequentialAnimation {
@@ -163,7 +184,6 @@ Item {
                         ScriptAction { script: particle.recycle(false) }
                     }
                     function recycle(initial) {
-                        movement.stop()
                         popScale=1; popAlpha=1
                         seed=Math.random(); phase=Math.random()*6.28
                         diameter=bubble?14+Math.random()*24:light?3+Math.random()*5:8+Math.random()*13
@@ -171,13 +191,16 @@ Item {
                         tint=colors[Math.floor(Math.random()*colors.length)]
                         travel=16000+Math.floor(Math.random()*16000)
                         progress=initial?(index+Math.random())/Math.max(1,drift.model):0
-                        movement.from=progress; movement.duration=Math.max(1,Math.round(travel*(1-progress)))
-                        movement.start()
+                        drifting=true
                     }
-                    NumberAnimation { id: movement; target: particle; property: "progress"; to: 1; onFinished: particle.recycle(false) }
+                    function advance(elapsed) {
+                        const next=progress+elapsed/travel
+                        if (next>=1) recycle(false)
+                        else progress=next
+                    }
                     Component.onCompleted: recycle(true)
-                    onBubbleChanged: if (movement.running) recycle(true)
-                    onLightChanged: if (movement.running) recycle(true)
+                    onBubbleChanged: if (drifting) recycle(true)
+                    onLightChanged: if (drifting) recycle(true)
                 }
             }
     }
