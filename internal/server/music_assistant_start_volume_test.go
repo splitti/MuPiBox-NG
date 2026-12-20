@@ -73,6 +73,9 @@ func newStartVolumeAPI(t *testing.T, m *startVolumeMA, playerID string) *API {
 				return
 			}
 			_, _ = w.Write([]byte("null"))
+		case "player_queues/dont_stop_the_music":
+			// Switching autoplay off on the queue changes nothing for the volume.
+			_, _ = w.Write([]byte("null"))
 		case "music/item_by_uri", "providers":
 			// Looking up why a title was refused changes nothing.
 			if !m.fail {
