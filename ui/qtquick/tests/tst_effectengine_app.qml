@@ -34,4 +34,23 @@ TestCase {
         app.parentalLocked=true
         tryCompare(effects,"effectLoaded",false)
     }
+    function test_noEffectWithoutADisplay() {
+        app.classicHome=true
+        app.startupUIShown=true
+        app.backendOnline=true
+        app.parentalLocked=false
+        app.displaySleepState="awake"
+        app.seasonalEffectMode="snow"
+        const effects=findChild(app,"seasonal-effects")
+        tryCompare(effects,"effectLoaded",true)
+        for(const answer of [null,undefined,{responseText:""},{responseText:"[]"},{responseText:'{"error":"x"}'},{responseText:'{"panel_missing":false}'}])
+            verify(!app.panelReportedMissing(answer))
+        app.displayPanelSilent=app.panelReportedMissing({responseText:'{"error":"x","panel_missing":true}'})
+        tryCompare(effects,"effectLoaded",false)
+        compare(app.visible,true)
+        mouseClick(app,400,240)
+        app.backendOnline=true
+        tryCompare(effects,"effectLoaded",true)
+        app.displayPanelSilent=false
+    }
 }
