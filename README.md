@@ -2,7 +2,7 @@
 
 Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine Stable-Freigabe. Fehlende oder veraltete Bewertungen werden ausdrücklich markiert.
 
-**Offene Issues: 12 · Offene PRs: 38**
+**Offene Issues: 12 · Offene PRs: 39**
 
 ## Offene Vorgänge
 
@@ -46,6 +46,7 @@ Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine St
 
 | PR | Thema | Status | Wartet auf | Nächster Schritt | Zuordnung |
 | --- | --- | --- | --- | --- | --- |
+| [#115](https://github.com/splitti/MuPiBox-NG/pull/115) | Let pause and next reach a starting Music Assistant title | PR – Entwurf | Maintainer | Leitet Titelsteuerung beim Start an Music Assistant. Baut auf #111 auf. Source CI prüfen. CLA-Check fehlgeschlagen. Review und Gerätetest offen. | Eigenständiger PR / Zuordnung prüfen |
 | [#114](https://github.com/splitti/MuPiBox-NG/pull/114) | Lower a running Music Assistant title before the output changes | PR – Entwurf | Maintainer | Senkt die Lautstärke vor dem Wechsel der Audioausgabe. Baut auf #111 auf. Codeprüfungen grün. CLA, Review und Gerätetest offen. | Eigenständiger PR / Zuordnung prüfen |
 | [#113](https://github.com/splitti/MuPiBox-NG/pull/113) | Confirm Sendspin recoveries and space out useless restarts | PR – Entwurf | Maintainer | Baut auf #108 auf, bestätigt Wiederverbindung und staffelt erfolglose Neustarts. 22 lokale Tests und Codeprüfungen grün. CLA, Review und Gerätetest offen. | Mit Issue verknüpft |
 | [#112](https://github.com/splitti/MuPiBox-NG/pull/112) | Play stored Music Assistant titles after a service was set up again | PR – Entwurf | Maintainer | Behandelt veraltete Music-Assistant-Anbieterreferenzen. Codeprüfungen grün. CLA, Review und Tests mit Music Assistant offen. | Eigenständiger PR / Zuordnung prüfen |
@@ -56,7 +57,7 @@ Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine St
 | [#106](https://github.com/splitti/MuPiBox-NG/pull/106) | Clarify the touchscreen app session restart prompt | PR – Entwurf | Maintainer | Präzisiert den Hinweis zum erneuten Öffnen nach Sitzungsende in sieben Sprachen. CI und CLA grün. Review und Touchscreen-Prüfung offen. Zu Plugins #156. | Eigenständiger PR / Zuordnung prüfen |
 | [#105](https://github.com/splitti/MuPiBox-NG/pull/105) | Let community apps play recordings that parents made for them | PR – Entwurf | Maintainer | Spielt freigegebene Sprachaufnahmen der eigenen App ab. Codeprüfungen grün. CLA, Review und Geräteprüfung offen. Zugehörig zu Plugins #150 und #155. | Eigenständiger PR / Zuordnung prüfen |
 | [#104](https://github.com/splitti/MuPiBox-NG/pull/104) | Let an admin register a browser permanently for one community app | PR – Entwurf | Maintainer | Dauerhafte Browserregistrierung je App. Codeprüfungen grün. CLA, Sicherheitsreview und Geräteprüfung offen. | Mit Issue verknüpft |
-| [#103](https://github.com/splitti/MuPiBox-NG/pull/103) | Let the sleep timer end in standby or switch the box off | PR – Entwurf | Maintainer | Ergänzt Standby und Ausschalten am Ende des Display-Timers. Abhängig von #78. Source CI grün. Review und Geräteprüfung offen. | Mit Issue verknüpft |
+| [#103](https://github.com/splitti/MuPiBox-NG/pull/103) | Let the sleep timer end in standby or switch the box off | PR – Entwurf | Maintainer | Ergänzt Standby und Ausschalten am Ende des Display-Timers. Abhängig von #78. Testprozess-Bereinigung in aktueller Revision. Source CI grün. Review und Geräteprüfung offen. | Mit Issue verknüpft |
 | [#102](https://github.com/splitti/MuPiBox-NG/pull/102) | Check the internet less often while the connection is stable | PR – Entwurf | Maintainer | Reduziert die Häufigkeit der Internetprüfung. Baut auf #95 auf. Source CI grün. Review und Geräteprüfung offen. | Mit Issue verknüpft |
 | [#101](https://github.com/splitti/MuPiBox-NG/pull/101) | Wait for the power button goroutine in its test | PR – Entwurf | Maintainer | Wartet im Test auf das Ende der Goroutine vor dem Aufräumen. Codeprüfungen grün. CLA und Review offen. | Eigenständiger PR / Zuordnung prüfen |
 | [#100](https://github.com/splitti/MuPiBox-NG/pull/100) | Keep NAS shares when a stored local copy has an unsupported target | PR – Entwurf | Maintainer | NAS-Freigaben bei veraltetem lokalem Kopierziel erhalten. Source CI grün. CLA, Review und Geräteprüfung offen. Außerhalb des Testkandidaten #93. | Eigenständiger PR / Zuordnung prüfen |
