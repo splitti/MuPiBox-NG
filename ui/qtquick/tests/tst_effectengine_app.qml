@@ -45,12 +45,18 @@ TestCase {
         tryCompare(effects,"effectLoaded",true)
         for(const answer of [null,undefined,{responseText:""},{responseText:"[]"},{responseText:'{"error":"x"}'},{responseText:'{"panel_missing":false}'}])
             verify(!app.panelReportedMissing(answer))
+        app.displayTouched=false
         app.displayPanelSilent=app.panelReportedMissing({responseText:'{"error":"x","panel_missing":true}'})
-        tryCompare(effects,"effectLoaded",false)
+        // Checked right after setting it: the test backend is unreachable and
+        // would switch the effects off on its own a moment later.
+        app.backendOnline=true
+        verify(app.displayPanelMissing)
+        compare(effects.allowed,false)
         compare(app.visible,true)
         mouseClick(app,400,240)
         app.backendOnline=true
-        tryCompare(effects,"effectLoaded",true)
+        verify(!app.displayPanelMissing)
+        compare(effects.allowed,true)
         app.displayPanelSilent=false
     }
 }
