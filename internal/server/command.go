@@ -450,6 +450,11 @@ func (a *API) clampBoxVolume(v int) int {
 // active backend by construction (see the arbitration rules above), so no
 // separate "which input sent this" branching is needed here at all.
 func (a *API) ExecuteTransport(ctx context.Context, cmd TransportCommand) error {
+	if cmd != CommandVolumeUp && cmd != CommandVolumeDown {
+		if _, err := a.awaitMusicAssistantStart(ctx); err != nil {
+			return err
+		}
+	}
 	// Use the same active-source decision as the web player, so an old
 	// paused Spotify/mpv session cannot steal controls from Sendspin.
 	now := a.nowPlaying()

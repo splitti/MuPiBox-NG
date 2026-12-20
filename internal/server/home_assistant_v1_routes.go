@@ -533,6 +533,12 @@ func (a *API) smartHomeControl(w http.ResponseWriter, r *http.Request) {
 		haV1Error(w, 400, "invalid_value", "Invalid numeric value")
 		return
 	}
+	if request.Command != "set_volume" && request.Command != "seek" {
+		if _, err := a.awaitMusicAssistantStart(r.Context()); err != nil {
+			haV1Error(w, 409, "provider_unavailable", "Music Assistant is still starting the title")
+			return
+		}
+	}
 	if request.Command == "play" || request.Command == "next" || request.Command == "previous" {
 		if err := a.checkCurrentTiles(); err != nil {
 			haV1Error(w, 403, "insufficient_scope", "Media tile limit reached")

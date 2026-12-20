@@ -3397,6 +3397,24 @@ func (a *API) execute(w http.ResponseWriter, cmd core.Command) {
 		jsonResponse(w, http.StatusOK, a.Player.Status())
 		return
 	}
+	// Right after a start the screen still shows the previous player. The
+	// title that just started is playing, so "toggle" means pause. "stop" is
+	// left out: the screen sends it on its own to clear the previous player.
+	action := map[string]string{"play": "play", "pause": "pause", "toggle": "pause", "next": "next", "previous": "previous"}[cmd.Action]
+	if action != "" {
+		follows, err := a.awaitMusicAssistantStart(context.Background())
+		if err == nil && follows {
+			err = a.controlLocalMusicAssistant(context.Background(), action)
+		}
+		if err != nil {
+			problem(w, http.StatusBadGateway, err)
+			return
+		}
+		if follows {
+			jsonResponse(w, http.StatusOK, a.Player.Status())
+			return
+		}
+	}
 	if err := a.pauseSpotifyIfPlaying(cmd.Action); err != nil {
 		problem(w, http.StatusConflict, err)
 		return

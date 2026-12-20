@@ -18,6 +18,10 @@ const sendspinVolumeRefreshInterval = 4 * time.Second
 // its state only every two seconds.
 const maStartGrace = 10 * time.Second
 
+// maStartCommandWait is how long pause, next and the like wait for that
+// report. Hardware buttons allow five seconds for the whole command.
+var maStartCommandWait = 3 * time.Second
+
 // beginMusicAssistantStart makes volume commands follow the local MA player
 // while a start is in flight. Without it they would still reach the previous
 // player, and the new title would keep the old volume.
@@ -38,12 +42,45 @@ func (a *API) beginMusicAssistantStart() func(accepted bool) {
 // volumeFollowsMusicAssistant is the one decision all volume controls share.
 func (a *API) volumeFollowsMusicAssistant() bool {
 	now := a.nowPlaying()
-	if now.Source == "music-assistant" {
-		return true
+	return now.Source == "music-assistant" || a.musicAssistantStartPending(now)
+}
+
+// musicAssistantStartPending reports a start of the local MA player that has
+// not become the active source yet.
+func (a *API) musicAssistantStartPending(now nowPlayingResponse) bool {
+	if now.Source == "music-assistant" || now.State == "playing" {
+		return false
 	}
 	a.maVolumeMu.Lock()
 	defer a.maVolumeMu.Unlock()
-	return now.State != "playing" && (a.maStarts > 0 || time.Now().Before(a.maStartUntil))
+	return a.maStarts > 0 || time.Now().Before(a.maStartUntil)
+}
+
+// awaitMusicAssistantStart holds a transport command back until MA reports a
+// start that is under way. The command would otherwise reach the previous
+// player, and "pause" would bring the previous title back. It returns true
+// if it waited and the command now belongs to the new title.
+func (a *API) awaitMusicAssistantStart(ctx context.Context) (bool, error) {
+	if !a.musicAssistantStartPending(a.nowPlaying()) {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, maStartCommandWait)
+	defer cancel()
+	for {
+		a.sendspinSessionActive(true)
+		now := a.nowPlaying()
+		if now.Source == "music-assistant" {
+			return true, nil
+		}
+		if !a.musicAssistantStartPending(now) {
+			return false, nil // refused, or something else was started meanwhile
+		}
+		select {
+		case <-ctx.Done():
+			return false, errors.New("Music Assistant is still starting the title")
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }
 
 // takeMusicAssistantVolumeTurn serializes volume changes of the local MA
