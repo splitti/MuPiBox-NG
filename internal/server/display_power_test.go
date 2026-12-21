@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -53,6 +54,8 @@ func TestDisplayBacklightFailureNamesTheErrorAndThePanel(t *testing.T) {
 			if err != nil {
 				return
 			}
+			// Closing before the request was read breaks the caller's write.
+			_, _ = bufio.NewReader(conn).ReadBytes('\n')
 			_, _ = conn.Write([]byte(`{"ok":false,"error":"write brightness: input/output error"}` + "\n"))
 			_ = conn.Close()
 		}
