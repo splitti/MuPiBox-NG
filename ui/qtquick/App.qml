@@ -2279,12 +2279,16 @@ Item {
             return false
         }
     }
-    function outdatedTitleError(xhr) {
+    // Errors of Music Assistant that a person can act on; "" for all others.
+    function musicResponseError(xhr) {
         try {
-            return !!xhr && JSON.parse(xhr.responseText).code === "music_reference_outdated"
+            var code = JSON.parse(xhr.responseText).code
+            if (code === "music_reference_outdated") return root.trUi("playback.title_outdated")
+            if (code === "music_autoplay_refused") return root.trUi("playback.autoplay_refused")
         } catch (error) {
-            return false
+            // Not every failure has a JSON reply.
         }
+        return ""
     }
 
     function playContentTarget(target) {
@@ -2331,7 +2335,7 @@ Item {
         }, function(status, xhr) {
             root.pending = false
             root.cancelCoverLaunch()
-            root.showMessage(root.nasPlaybackError(xhr) ? root.trUi("playback.nas_unavailable") : root.outdatedTitleError(xhr) ? root.trUi("playback.title_outdated") : (status === 403 ? root.trUi("playback.parental_locked") : root.trUi("playback.failed")))
+            root.showMessage(root.nasPlaybackError(xhr) ? root.trUi("playback.nas_unavailable") : root.musicResponseError(xhr) || (status === 403 ? root.trUi("playback.parental_locked") : root.trUi("playback.failed")), root.musicResponseError(xhr) ? 10000 : 6000)
         }, target.type === "spotify-album" ? 48000 : (target.type === "spotify-playlist" ? 60000 : undefined))
     }
 
@@ -2413,7 +2417,7 @@ Item {
         }, function(status, xhr) {
             root.pending = false
             root.cancelCoverLaunch()
-            root.showMessage(root.outdatedTitleError(xhr) ? root.trUi("playback.title_outdated") : target.provider === "music-assistant" ? root.trUi("playback.music_assistant_failed") : root.trUi("playback.failed"))
+            root.showMessage(root.musicResponseError(xhr) || (target.provider === "music-assistant" ? root.trUi("playback.music_assistant_failed") : root.trUi("playback.failed")), root.musicResponseError(xhr) ? 10000 : 6000)
         })
     }
     function resolveHomeSpotifyAlbum(target) {
@@ -12738,7 +12742,8 @@ Item {
             anchors.rightMargin: 12
             anchors.bottom: playerBar.top
             anchors.bottomMargin: 10
-            height: 42
+            // Grows upwards, so a longer explanation is not cut off.
+            height: Math.max(42, statusToastText.implicitHeight + 20)
             radius: root.radiusFactor * 10
             topLeftRadius: root.visualCorner("dialog", "topLeft", radius)
             topRightRadius: root.visualCorner("dialog", "topRight", radius)
@@ -12749,6 +12754,7 @@ Item {
             border.color: root.visualBorderColor("dialog", "#ffacc9")
             z: 80
             Text {
+                id: statusToastText
                 objectName: "global-status-toast-text"
                 anchors.fill: parent
                 anchors.margins: 10
@@ -12760,6 +12766,8 @@ Item {
                 font.bold: true
                 font.family: root.uiFont
                 verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.WordWrap
+                maximumLineCount: 4
                 elide: Text.ElideRight
             }
         }

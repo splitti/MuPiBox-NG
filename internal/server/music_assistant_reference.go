@@ -26,6 +26,42 @@ func (e *maStatusError) Error() string {
 	return fmt.Sprintf("Music Assistant returned HTTP %d: %s", e.status, e.detail)
 }
 
+// maCommandError is the same answer from servers that report a failed command
+// inside a successful HTTP response.
+type maCommandError struct {
+	code   int
+	detail string
+}
+
+func (e *maCommandError) Error() string {
+	if e.detail != "" {
+		return fmt.Sprintf("Music Assistant error %d: %s", e.code, e.detail)
+	}
+	return fmt.Sprintf("Music Assistant error %d", e.code)
+}
+
+// errMAAutoplayRefused means that Music Assistant answers but does not turn off
+// autoplay. Nothing is started then, or titles nobody chose could follow.
+var errMAAutoplayRefused = errors.New("Music Assistant could not turn off autoplay, so the title was not started; check Music Assistant")
+
+// disableMAAutoplay turns off autoplay on the queue of this box. The legacy
+// command is also an alias for autoplay on newer Music Assistant servers.
+func disableMAAutoplay(ctx context.Context, baseURL, token, queueID string) error {
+	err := maCall(ctx, baseURL, token, "player_queues/dont_stop_the_music", map[string]any{
+		"queue_id": queueID, "dont_stop_the_music_enabled": false,
+	}, nil)
+	var status *maStatusError
+	var command *maCommandError
+	if errors.As(err, &status) || errors.As(err, &command) {
+		log.Printf("Music Assistant refused to turn off autoplay: %v", err)
+		return errMAAutoplayRefused
+	}
+	if err != nil {
+		return fmt.Errorf("disable Music Assistant autoplay on the local queue: %w", err)
+	}
+	return nil
+}
+
 type maProviderInstance struct {
 	Type       string `json:"type"`
 	Domain     string `json:"domain"`

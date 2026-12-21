@@ -226,10 +226,7 @@ func maCall(ctx context.Context, baseURL, token, command string, args map[string
 				return fmt.Errorf("decode Music Assistant response: %w", err)
 			}
 			if rpc.ErrorCode != 0 {
-				if rpc.Details != "" {
-					return fmt.Errorf("Music Assistant error %d: %s", rpc.ErrorCode, rpc.Details)
-				}
-				return fmt.Errorf("Music Assistant error %d", rpc.ErrorCode)
+				return &maCommandError{code: rpc.ErrorCode, detail: rpc.Details}
 			}
 			result = rpc.Result
 		}
@@ -619,11 +616,8 @@ func (a *API) musicAssistantPlayWithUIResult(ctx context.Context, providerURI, s
 	}
 	if localTarget {
 		// Disable recommendations on the box's queue before it can fill.
-		// The legacy command is also an alias for autoplay on newer MA servers.
-		if err := maCall(ctx, cfg.ServerURL, token, "player_queues/dont_stop_the_music", map[string]any{
-			"queue_id": playerID, "dont_stop_the_music_enabled": false,
-		}, nil); err != nil {
-			return fmt.Errorf("disable Music Assistant autoplay on the local queue: %w", err)
+		if err := disableMAAutoplay(ctx, cfg.ServerURL, token, playerID); err != nil {
+			return err
 		}
 	}
 	a.cancelMAAlbumStop()
