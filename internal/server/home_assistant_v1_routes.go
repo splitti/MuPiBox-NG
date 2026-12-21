@@ -540,7 +540,7 @@ func (a *API) smartHomeControl(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	source := a.nowPlaying().Source
-	if source == "music-assistant" {
+	if source == "music-assistant" || (request.Command == "set_volume" && a.volumeFollowsMusicAssistant()) {
 		var err error
 		switch request.Command {
 		case "play", "pause", "stop", "next", "previous":

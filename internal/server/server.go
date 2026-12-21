@@ -552,6 +552,10 @@ type API struct {
 	maVolumeFetching      bool
 	maVolumeKnown         bool
 	maVolumeValue         int
+	maVolumeTurnInit      sync.Once
+	maVolumeTurn          chan struct{} // one volume change of the local MA player at a time
+	maStarts              int           // local MA starts in flight, guarded by maVolumeMu
+	maStartUntil          time.Time     // accepted local MA start that may not be reported yet
 	// Independently started Music Assistant streams need an idle-power guard.
 	sendspinProbeMu         sync.Mutex
 	sendspinProbeRefreshMu  sync.Mutex // network/PipeWire I/O never holds sendspinProbeMu
@@ -3404,7 +3408,7 @@ func (a *API) execute(w http.ResponseWriter, cmd core.Command) {
 		problem(w, http.StatusForbidden, err)
 		return
 	}
-	if (cmd.Action == "volume" || cmd.Action == "volume_delta") && a.nowPlaying().Source == "music-assistant" {
+	if (cmd.Action == "volume" || cmd.Action == "volume_delta") && a.volumeFollowsMusicAssistant() {
 		relative := cmd.Action == "volume_delta"
 		if _, err := a.setSendspinBoxVolume(context.Background(), int(cmd.Value), relative); err != nil {
 			problem(w, http.StatusBadGateway, err)

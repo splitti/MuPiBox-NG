@@ -351,7 +351,7 @@ func (a *API) handlePluginSDKPlayback(w http.ResponseWriter, r *http.Request, me
 			problem(w, 409, errors.New("player unavailable"))
 			return
 		}
-		if now.Source == "music-assistant" {
+		if a.volumeFollowsMusicAssistant() {
 			_, err = a.setSendspinBoxVolume(ctx, *input.Value, input.Relative)
 		} else {
 			action := "volume"
