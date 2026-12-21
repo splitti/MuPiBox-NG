@@ -603,6 +603,10 @@ func problem(w http.ResponseWriter, status int, err error) {
 		jsonResponse(w, http.StatusNotFound, map[string]string{"error": err.Error(), "code": "music_reference_outdated"})
 		return
 	}
+	if errors.Is(err, errMAAutoplayRefused) {
+		jsonResponse(w, http.StatusBadGateway, map[string]string{"error": err.Error(), "code": "music_autoplay_refused"})
+		return
+	}
 	jsonResponse(w, status, map[string]string{"error": err.Error()})
 }
 
