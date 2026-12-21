@@ -2267,6 +2267,13 @@ Item {
             return false
         }
     }
+    function outdatedTitleError(xhr) {
+        try {
+            return !!xhr && JSON.parse(xhr.responseText).code === "music_reference_outdated"
+        } catch (error) {
+            return false
+        }
+    }
 
     function playContentTarget(target) {
         if (root.pending || !target || !target.type) return
@@ -2312,7 +2319,7 @@ Item {
         }, function(status, xhr) {
             root.pending = false
             root.cancelCoverLaunch()
-            root.showMessage(root.nasPlaybackError(xhr) ? root.trUi("playback.nas_unavailable") : (status === 403 ? root.trUi("playback.parental_locked") : root.trUi("playback.failed")))
+            root.showMessage(root.nasPlaybackError(xhr) ? root.trUi("playback.nas_unavailable") : root.outdatedTitleError(xhr) ? root.trUi("playback.title_outdated") : (status === 403 ? root.trUi("playback.parental_locked") : root.trUi("playback.failed")))
         }, target.type === "spotify-album" ? 48000 : (target.type === "spotify-playlist" ? 60000 : undefined))
     }
 
@@ -2391,10 +2398,10 @@ Item {
                 root.cancelCoverLaunch()
                 root.showMessage(target.provider === "music-assistant" ? root.trUi("playback.music_assistant_started") : root.trUi("playback.started"))
             }
-        }, function() {
+        }, function(status, xhr) {
             root.pending = false
             root.cancelCoverLaunch()
-            root.showMessage(target.provider === "music-assistant" ? root.trUi("playback.music_assistant_failed") : root.trUi("playback.failed"))
+            root.showMessage(root.outdatedTitleError(xhr) ? root.trUi("playback.title_outdated") : target.provider === "music-assistant" ? root.trUi("playback.music_assistant_failed") : root.trUi("playback.failed"))
         })
     }
     function resolveHomeSpotifyAlbum(target) {
