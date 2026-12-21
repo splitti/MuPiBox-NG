@@ -617,6 +617,15 @@ func (a *API) musicAssistantPlayWithUIResult(ctx context.Context, providerURI, s
 		args["option"] = "replace"
 		args["radio_mode"] = false
 	}
+	if localTarget {
+		// Disable recommendations on the box's queue before it can fill.
+		// The legacy command is also an alias for autoplay on newer MA servers.
+		if err := maCall(ctx, cfg.ServerURL, token, "player_queues/dont_stop_the_music", map[string]any{
+			"queue_id": playerID, "dont_stop_the_music_enabled": false,
+		}, nil); err != nil {
+			return fmt.Errorf("disable Music Assistant autoplay on the local queue: %w", err)
+		}
+	}
 	a.cancelMAAlbumStop()
 	if err := maCall(ctx, cfg.ServerURL, token, "player_queues/play_media", args, nil); err != nil {
 		current, err := a.currentMAReference(ctx, providerURI, err)
