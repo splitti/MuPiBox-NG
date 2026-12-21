@@ -1,0 +1,337 @@
+diff --git a/pkg/protocol/client.go b/pkg/protocol/client.go
+index 363781d..0c6e0fa 100644
+--- a/pkg/protocol/client.go
++++ b/pkg/protocol/client.go
+@@ -95,6 +95,8 @@ type Client struct {
+ 	// the exact wire representation matters.
+ 	rawServerHello []byte
+ 
++	position StreamPosition // only touched by the read loop
++
+ 	connected bool
+ 	ctx       context.Context
+ 	cancel    context.CancelFunc
+@@ -103,6 +105,18 @@ type Client struct {
+ type AudioChunk struct {
+ 	Timestamp int64 // Microseconds, server clock
+ 	Data      []byte
++
++	// Position tells which stream the chunk belongs to. Chunks, stream/start
++	// and stream/clear reach the receiver through separate channels, so the
++	// order of the messages is lost without it.
++	Position StreamPosition
++}
++
++// StreamPosition counts the stream/start and stream/clear messages for the
++// player that arrived on this connection.
++type StreamPosition struct {
++	Starts uint64
++	Clears uint64
+ }
+ 
+ // ArtworkChunk is an incoming binary artwork frame routed from the artwork@v1 role.
+@@ -454,7 +468,7 @@ func (c *Client) handleBinaryMessage(data []byte) {
+ 	switch {
+ 	case msgType == AudioChunkMessageType:
+ 		select {
+-		case c.AudioChunks <- AudioChunk{Timestamp: timestamp, Data: payload}:
++		case c.AudioChunks <- AudioChunk{Timestamp: timestamp, Data: payload, Position: c.position}:
+ 		case <-c.ctx.Done():
+ 		}
+ 	case msgType >= ArtworkChannel0MessageType && msgType <= ArtworkChannel3MessageType:
+@@ -518,6 +532,9 @@ func (c *Client) handleJSONMessage(data []byte) {
+ 			log.Printf("Failed to parse stream/start: %v", err)
+ 			return
+ 		}
++		if start.Player != nil {
++			c.position.Starts++
++		}
+ 		select {
+ 		case c.StreamStart <- start:
+ 		case <-c.ctx.Done():
+@@ -529,6 +546,9 @@ func (c *Client) handleJSONMessage(data []byte) {
+ 			log.Printf("Failed to parse stream/clear: %v", err)
+ 			return
+ 		}
++		if clear.ForPlayer() {
++			c.position.Clears++
++		}
+ 		select {
+ 		case c.StreamClear <- clear:
+ 		case <-c.ctx.Done():
+diff --git a/pkg/protocol/messages.go b/pkg/protocol/messages.go
+index 2819ab7..5a9ff58 100644
+--- a/pkg/protocol/messages.go
++++ b/pkg/protocol/messages.go
+@@ -2,7 +2,10 @@
+ // ABOUTME: Defines structs for all message types per the Sendspin spec
+ package protocol
+ 
+-import "encoding/json"
++import (
++	"encoding/json"
++	"slices"
++)
+ 
+ // Message is the top-level wrapper for all protocol messages
+ type Message struct {
+@@ -247,6 +250,11 @@ type StreamClear struct {
+ 	Roles []string `json:"roles,omitempty"` // Roles to clear: "player", "visualizer"
+ }
+ 
++// ForPlayer reports whether the player buffer is to be cleared.
++func (c StreamClear) ForPlayer() bool {
++	return len(c.Roles) == 0 || slices.Contains(c.Roles, "player")
++}
++
+ // StreamEnd ends streams for specified roles
+ type StreamEnd struct {
+ 	Roles []string `json:"roles,omitempty"` // Roles to end (omit = all)
+diff --git a/pkg/sendspin/receiver.go b/pkg/sendspin/receiver.go
+index 7812b60..24b0349 100644
+--- a/pkg/sendspin/receiver.go
++++ b/pkg/sendspin/receiver.go
+@@ -75,6 +75,8 @@ type Receiver struct {
+ 	serverAddr      string
+ 	connected       bool
+ 	streamMu        stdsync.Mutex
++	position        protocol.StreamPosition // applied so far, guarded by streamMu
++	positionChanged chan struct{}           // wakes handleAudioChunks
+ 	metadataMu      stdsync.Mutex
+ 	mergedMetadata  Metadata
+ 	pendingMetadata []*protocol.MetadataState
+@@ -113,6 +115,8 @@ func NewReceiver(config ReceiverConfig) (*Receiver, error) {
+ 		ctx:        ctx,
+ 		cancel:     cancel,
+ 		serverAddr: config.ServerAddr,
++
++		positionChanged: make(chan struct{}, 1),
+ 	}
+ 	r.clockNow = r.clockSync.ServerMicrosNow
+ 
+@@ -273,6 +277,10 @@ func (r *Receiver) handleStreamStart() {
+ 
+ 			if err != nil {
+ 				r.notifyError(fmt.Errorf("failed to create decoder: %w", err))
++				r.streamMu.Lock()
++				r.position.Starts++
++				r.streamMu.Unlock()
++				r.notifyPosition()
+ 				continue
+ 			}
+ 			newCtx, newCancel := context.WithCancel(r.ctx)
+@@ -288,7 +296,9 @@ func (r *Receiver) handleStreamStart() {
+ 			r.format = format
+ 			r.schedulerCancel = newCancel
+ 			r.scheduler = newScheduler
++			r.position.Starts++
+ 			r.streamMu.Unlock()
++			r.notifyPosition()
+ 
+ 			if oldCancel != nil {
+ 				oldCancel()
+@@ -330,6 +340,13 @@ func (r *Receiver) handleAudioChunks() {
+ 	for {
+ 		select {
+ 		case chunk := <-r.client.AudioChunks:
++			current, ok := r.awaitPosition(chunk.Position)
++			if !ok {
++				return
++			}
++			if !current {
++				continue
++			}
+ 			r.streamMu.Lock()
+ 			decoder := r.decoder
+ 			scheduler := r.scheduler
+@@ -362,6 +379,34 @@ func (r *Receiver) handleAudioChunks() {
+ 	}
+ }
+ 
++// awaitPosition waits until every stream/start and stream/clear that arrived
++// before a chunk has been applied. Otherwise the first audio of a new title
++// could reach the scheduler of the previous one and be thrown away with it.
++// current is false for a leftover of an earlier stream or from before a seek,
++// ok is false when the receiver was closed.
++func (r *Receiver) awaitPosition(want protocol.StreamPosition) (current, ok bool) {
++	for {
++		r.streamMu.Lock()
++		have := r.position
++		r.streamMu.Unlock()
++		if have.Starts >= want.Starts && have.Clears >= want.Clears {
++			return have == want, true
++		}
++		select {
++		case <-r.positionChanged:
++		case <-r.ctx.Done():
++			return false, false
++		}
++	}
++}
++
++func (r *Receiver) notifyPosition() {
++	select {
++	case r.positionChanged <- struct{}{}:
++	default:
++	}
++}
++
+ func (r *Receiver) pumpSchedulerOutput(ctx context.Context, sched *Scheduler) {
+ 	// The scheduler has a context of its own. Without this it would keep
+ 	// ticking after the connection of its stream was lost.
+@@ -385,10 +430,14 @@ func (r *Receiver) handleStreamClear() {
+ 		select {
+ 		case clear := <-r.client.StreamClear:
+ 			log.Printf("Stream clear received for roles: %v", clear.Roles)
+-			if len(clear.Roles) == 0 || containsRole(clear.Roles, "player") {
++			if clear.ForPlayer() {
+ 				if sched := r.currentScheduler(); sched != nil {
+ 					sched.Clear()
+ 				}
++				r.streamMu.Lock()
++				r.position.Clears++
++				r.streamMu.Unlock()
++				r.notifyPosition()
+ 			}
+ 		case <-r.ctx.Done():
+ 			return
+diff --git a/pkg/sendspin/stream_order_test.go b/pkg/sendspin/stream_order_test.go
+new file mode 100644
+index 0000000..b7a3896
+--- /dev/null
++++ b/pkg/sendspin/stream_order_test.go
+@@ -0,0 +1,121 @@
++package sendspin
++
++import (
++	"encoding/binary"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/Sendspin/sendspin-go/pkg/audio"
++	"github.com/Sendspin/sendspin-go/pkg/audio/decode"
++	"github.com/Sendspin/sendspin-go/pkg/protocol"
++	"github.com/gorilla/websocket"
++)
++
++// orderReceiver is a receiver whose streams take a moment to set up.
++func orderReceiver(t *testing.T) *Receiver {
++	t.Helper()
++	recv, err := NewReceiver(ReceiverConfig{
++		ServerAddr: "192.0.2.1:8927",
++		BufferMs:   100,
++		DecoderFactory: func(audio.Format) (decode.Decoder, error) {
++			time.Sleep(30 * time.Millisecond)
++			return passDecoder{}, nil
++		},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(recv.cancel)
++	return recv
++}
++
++func expectChunks(t *testing.T, recv *Receiver, title string, values ...byte) {
++	t.Helper()
++	for _, want := range values {
++		select {
++		case buf := <-recv.Output():
++			if buf.Samples[0] != int32(want) {
++				t.Fatalf("%s: chunk %d instead of %d", title, buf.Samples[0], want)
++			}
++		case <-time.After(2 * time.Second):
++			t.Fatalf("%s: chunk %d is missing", title, want)
++		}
++	}
++}
++
++// The server sends stream/start and the first seconds of the title in one go.
++// All of it belongs to the new title, over a real connection.
++func TestTitleStartKeepsAudioSentRightBehindIt(t *testing.T) {
++	recv := orderReceiver(t)
++	next := make(chan byte)
++	defer close(next)
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
++		if err != nil {
++			return
++		}
++		defer conn.Close()
++		if _, _, err := conn.ReadMessage(); err != nil {
++			return
++		}
++		_ = conn.WriteJSON(protocol.Message{Type: "server/hello", Payload: protocol.ServerHello{ServerID: "test", Name: "test", Version: 1, ActiveRoles: []string{"player@v1"}}})
++		for title := range next {
++			// Artwork starts do not count, they leave the audio alone.
++			_ = conn.WriteJSON(protocol.Message{Type: "stream/start", Payload: protocol.StreamStart{Artwork: &protocol.StreamStartArtwork{}}})
++			_ = conn.WriteJSON(protocol.Message{Type: "stream/start", Payload: protocol.StreamStart{Player: &protocol.StreamStartPlayer{Codec: "pcm", SampleRate: 48000, Channels: 2, BitDepth: 16}}})
++			first := recv.clockSync.ServerMicrosNow() + 200_000
++			for i := range byte(5) {
++				frame := make([]byte, protocol.BinaryMessageHeaderSize+1)
++				frame[0] = protocol.AudioChunkMessageType
++				binary.BigEndian.PutUint64(frame[1:], uint64(first+int64(i)*20_000))
++				frame[protocol.BinaryMessageHeaderSize] = title + i
++				_ = conn.WriteMessage(websocket.BinaryMessage, frame)
++			}
++		}
++	}))
++	defer server.Close()
++
++	recv.client = protocol.NewClient(protocol.Config{ServerAddr: strings.TrimPrefix(server.URL, "http://"), ClientID: "test", Name: "test"})
++	if err := recv.client.Connect(); err != nil {
++		t.Fatal(err)
++	}
++	defer recv.client.Close()
++	go recv.handleStreamStart()
++	go recv.handleAudioChunks()
++
++	for _, title := range []byte{10, 20, 30} {
++		next <- title
++		expectChunks(t, recv, "title "+string('0'+title/10), title, title+1, title+2, title+3, title+4)
++	}
++}
++
++// After a seek the server clears the buffer and sends the new position at
++// once. That audio must survive the clearing, the audio from before must not.
++func TestSeekKeepsOnlyTheNewAudio(t *testing.T) {
++	recv := orderReceiver(t)
++	recv.client = protocol.NewClient(protocol.Config{})
++	go recv.handleStreamStart()
++	go recv.handleAudioChunks()
++
++	recv.client.StreamStart <- protocol.StreamStart{Player: &protocol.StreamStartPlayer{Codec: "pcm", SampleRate: 48000, Channels: 2, BitDepth: 16}}
++	at := recv.clockSync.ServerMicrosNow() + 300_000
++	send := func(value byte, position protocol.StreamPosition) {
++		at += 20_000
++		recv.client.AudioChunks <- protocol.AudioChunk{Timestamp: at, Data: []byte{value}, Position: position}
++	}
++	before, after := protocol.StreamPosition{Starts: 1}, protocol.StreamPosition{Starts: 1, Clears: 1}
++	send(1, before)
++	send(2, after)
++	send(3, after)
++	time.Sleep(60 * time.Millisecond)
++	recv.client.StreamClear <- protocol.StreamClear{Roles: []string{"artwork"}}
++	recv.client.StreamClear <- protocol.StreamClear{Roles: []string{"player"}}
++	go recv.handleStreamClear()
++	time.Sleep(60 * time.Millisecond)
++	send(4, before)
++	send(5, after)
++	expectChunks(t, recv, "seek", 2, 3, 5)
++}
+diff --git a/pkg/sendspin/stream_start_test.go b/pkg/sendspin/stream_start_test.go
+index 46c14a3..86618f0 100644
+--- a/pkg/sendspin/stream_start_test.go
++++ b/pkg/sendspin/stream_start_test.go
+@@ -39,7 +39,7 @@ func TestStreamStartKeepsAudioThatArrivesWhileTheDeviceOpens(t *testing.T) {
+ 		<-opening
+ 		first := recv.clockSync.ServerMicrosNow() + 150_000
+ 		for i := range chunks {
+-			recv.client.AudioChunks <- protocol.AudioChunk{Timestamp: first + int64(i)*20_000, Data: []byte{byte(i)}}
++			recv.client.AudioChunks <- protocol.AudioChunk{Timestamp: first + int64(i)*20_000, Data: []byte{byte(i)}, Position: protocol.StreamPosition{Starts: uint64(stream) + 1}}
+ 		}
+ 		time.Sleep(120 * time.Millisecond)
+ 		select {
