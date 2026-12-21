@@ -70,4 +70,25 @@ TestCase {
         mouseClick(probe, 355, 300)
         compare(probe.clicks, 1)
     }
+
+    function networks(count, first) {
+        var out = []
+        for (var i = 0; i < count; i++) out.push({"ssid": (i === 0 && first) || "Net " + i, "security": "WPA2", "interface": "wlan0", "signal_percent": 60})
+        return out
+    }
+    function test_refreshed_list_keeps_its_position() {
+        var list = findChild(app, "wifi-network-list")
+        app.wifiNetworks = networks(14, "")
+        wait(30)
+        list.contentY = 150
+        app.replaceWifiNetworks(list, networks(15, "New phone"))
+        compare(app.wifiNetworks[0].ssid, "New phone")
+        compare(list.count, 15)
+        compare(list.contentY, 150)
+        wait(60)
+        compare(list.contentY, 150)
+        app.replaceWifiNetworks(list, networks(2, ""))
+        wait(60)
+        compare(list.contentY, 0)
+    }
 }
