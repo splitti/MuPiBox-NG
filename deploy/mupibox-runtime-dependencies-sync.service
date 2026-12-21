@@ -16,7 +16,8 @@ User=root
 # update skipped between INST-001 and 0.1.0-test.14, then the dependency
 # sync) and writes it into the persistent update log.
 ExecStart=/opt/mupibox-release/current/scripts/run-post-update-sync.sh
-TimeoutStartSec=15min
+# Up to 30 minutes waiting for another update, then 15 for the sync itself.
+TimeoutStartSec=45min
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
