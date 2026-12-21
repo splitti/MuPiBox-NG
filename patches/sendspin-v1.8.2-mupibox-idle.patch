@@ -1,0 +1,856 @@
+diff --git a/main.go b/main.go
+index 9bb2d98..25056e1 100644
+--- a/main.go
++++ b/main.go
+@@ -149,19 +149,27 @@ func main() {
+ 	}
+ 
+ 	var serverAddress string
+-	var disc *discovery.Manager
+-	if *serverAddr == "" {
++	discovered := *serverAddr == ""
++	if discovered {
+ 		log.Printf("Searching for servers via mDNS (press Ctrl+C to quit)...")
+-		disc = discovery.NewManager(discovery.Config{
++		disc := discovery.NewManager(discovery.Config{
+ 			ServiceName: playerName,
+ 			Port:        *port,
+ 		})
+ 		disc.Advertise()
+-		disc.Browse()
++
++		searchCtx, stopSearch := context.WithCancel(context.Background())
++		defer stopSearch()
++		found := make(chan *discovery.ServerInfo, 1)
++		go func() {
++			if server, err := discovery.FindServer(searchCtx); err == nil {
++				found <- server
++			}
++		}()
+ 
+ 		// Wait for server discovery or shutdown
+ 		select {
+-		case server := <-disc.Servers():
++		case server := <-found:
+ 			serverAddress = fmt.Sprintf("%s:%d", server.Host, server.Port)
+ 			log.Printf("Discovered server at %s", serverAddress)
+ 		case sig := <-sigChan:
+@@ -243,19 +251,17 @@ func main() {
+ 		},
+ 	}
+ 
+-	if !*noReconnect && disc != nil {
++	if !*noReconnect && discovered {
+ 		config.Reconnect.Rediscover = func(ctx context.Context) (string, error) {
+-			disc.Browse()
+-			select {
+-			case server := <-disc.Servers():
+-				addr := fmt.Sprintf("%s:%d", server.Host, server.Port)
+-				log.Printf("Rediscovered server at %s", addr)
+-				return addr, nil
+-			case <-ctx.Done():
+-				return "", ctx.Err()
+-			case <-time.After(5 * time.Second):
+-				return "", fmt.Errorf("rediscover timed out")
++			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
++			defer cancel()
++			server, err := discovery.FindServer(ctx)
++			if err != nil {
++				return "", fmt.Errorf("rediscover: %w", err)
+ 			}
++			addr := fmt.Sprintf("%s:%d", server.Host, server.Port)
++			log.Printf("Rediscovered server at %s", addr)
++			return addr, nil
+ 		}
+ 	}
+ 
+diff --git a/pkg/audio/output/malgo.go b/pkg/audio/output/malgo.go
+index 1a5dd5b..efbac73 100644
+--- a/pkg/audio/output/malgo.go
++++ b/pkg/audio/output/malgo.go
+@@ -26,6 +26,15 @@ type PlaybackDevice struct {
+ 	ID        malgo.DeviceID
+ }
+ 
++// idleRelease is how long the device stays open without new audio. An open
++// device keeps the audio callback and the sound server busy with silence, on a
++// Raspberry Pi for around a tenth of a core. The next stream opens it again
++// about a second before its first sample is due.
++const idleRelease = 10 * time.Second
++
++// playbackBackends is nil outside tests: miniaudio picks the first that works.
++var playbackBackends []malgo.Backend
++
+ type Malgo struct {
+ 	ctx        context.Context
+ 	cancel     context.CancelFunc
+@@ -39,6 +48,12 @@ type Malgo struct {
+ 	muted      bool
+ 	ready      bool
+ 
++	idleRelease time.Duration
++	idleTimer   *time.Timer
++	lastAudio   time.Time
++	released    bool // closed for being idle, the next Write opens it again
++	reopenAfter time.Time
++
+ 	// Ring buffer for callback-based playback
+ 	ringBuffer *RingBuffer
+ 	mu         sync.Mutex
+@@ -124,6 +139,8 @@ func NewMalgo(deviceName string) Output {
+ 		deviceName: deviceName,
+ 		volume:     100,
+ 		muted:      false,
++
++		idleRelease: idleRelease,
+ 	}
+ }
+ 
+@@ -216,6 +233,14 @@ func matchDevice(devices []PlaybackDevice, requested string) (*PlaybackDevice, e
+ func (m *Malgo) Open(sampleRate, channels, bitDepth int) error {
+ 	m.mu.Lock()
+ 	defer m.mu.Unlock()
++	// If this fails, Write must not bring back the format of the last stream.
++	m.released = false
++	return m.open(sampleRate, channels, bitDepth)
++}
++
++// open is Open for callers that hold m.mu.
++func (m *Malgo) open(sampleRate, channels, bitDepth int) error {
++	m.lastAudio = time.Now()
+ 
+ 	// If already initialized with same format, reuse
+ 	if m.device != nil && m.sampleRate == sampleRate && m.channels == channels && m.bitDepth == bitDepth {
+@@ -233,7 +258,7 @@ func (m *Malgo) Open(sampleRate, channels, bitDepth int) error {
+ 	}
+ 
+ 	if m.malgoCtx == nil {
+-		ctx, err := malgo.InitContext(nil, malgo.ContextConfig{}, nil)
++		ctx, err := malgo.InitContext(playbackBackends, malgo.ContextConfig{}, nil)
+ 		if err != nil {
+ 			return fmt.Errorf("failed to initialize malgo context: %w", err)
+ 		}
+@@ -318,8 +343,11 @@ func (m *Malgo) Open(sampleRate, channels, bitDepth int) error {
+ 		}
+ 	}
+ 
++	// The callback starts before this function has stored the new format, so it
++	// gets its own copy.
++	ring := m.ringBuffer
+ 	onSamples := func(pOutputSample, pInputSamples []byte, frameCount uint32) {
+-		m.dataCallback(pOutputSample, frameCount)
++		m.dataCallback(pOutputSample, frameCount, ring, channels, bitDepth)
+ 	}
+ 
+ 	deviceCallbacks := malgo.DeviceCallbacks{
+@@ -341,6 +369,12 @@ func (m *Malgo) Open(sampleRate, channels, bitDepth int) error {
+ 	m.channels = channels
+ 	m.bitDepth = bitDepth
+ 	m.ready = true
++	m.released = false
++	if m.idleTimer == nil {
++		m.idleTimer = time.AfterFunc(m.idleRelease, m.releaseIdle)
++	} else {
++		m.idleTimer.Reset(m.idleRelease)
++	}
+ 
+ 	log.Printf("Audio output initialized: device=%s %dHz/%dch/%d-bit period=%dms (malgo/%s)",
+ 		chosenLabel, sampleRate, channels, bitDepth, deviceConfig.PeriodSizeInMilliseconds, formatName(format))
+@@ -356,8 +390,9 @@ func (m *Malgo) Open(sampleRate, channels, bitDepth int) error {
+ // Returns an error only if no drain progress occurs for maxStallTime,
+ // which indicates the audio callback itself has stalled.
+ func (m *Malgo) Write(samples []int32) error {
+-	if !m.ready {
+-		return fmt.Errorf("output not initialized")
++	ring, err := m.activeRing()
++	if err != nil {
++		return err
+ 	}
+ 
+ 	const (
+@@ -370,7 +405,7 @@ func (m *Malgo) Write(samples []int32) error {
+ 	written := 0
+ 	lastProgress := time.Now()
+ 	for written < len(volumedSamples) {
+-		n := m.ringBuffer.Write(volumedSamples[written:])
++		n := ring.Write(volumedSamples[written:])
+ 		if n > 0 {
+ 			written += n
+ 			lastProgress = time.Now()
+@@ -392,14 +427,54 @@ func (m *Malgo) Write(samples []int32) error {
+ 	return nil
+ }
+ 
++// activeRing returns the ring of the open device and notes that audio arrives.
++// A device that was released for being idle is opened again.
++func (m *Malgo) activeRing() (*RingBuffer, error) {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	if m.released {
++		// Audio arrives in many small buffers, not each of them may try.
++		if time.Now().Before(m.reopenAfter) {
++			return nil, fmt.Errorf("output not available")
++		}
++		if err := m.open(m.sampleRate, m.channels, m.bitDepth); err != nil {
++			m.reopenAfter = time.Now().Add(time.Second)
++			return nil, err
++		}
++	}
++	if !m.ready {
++		return nil, fmt.Errorf("output not initialized")
++	}
++	m.lastAudio = time.Now()
++	return m.ringBuffer, nil
++}
++
++// releaseIdle closes the device once no audio has arrived for a while, no
++// matter whether the stream ended, was paused or lost its connection.
++func (m *Malgo) releaseIdle() {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	if m.device == nil {
++		return
++	}
++	if left := m.idleRelease - time.Since(m.lastAudio); left > 0 {
++		m.idleTimer.Reset(left)
++		return
++	}
++	_ = m.closeDevice()
++	m.freeContext()
++	m.released = true
++	log.Printf("Audio output released after %v without audio", m.idleRelease)
++}
++
+ // dataCallback is called by malgo to fill the audio output buffer
+-func (m *Malgo) dataCallback(pOutput []byte, frameCount uint32) {
+-	totalSamples := int(frameCount) * m.channels
++func (m *Malgo) dataCallback(pOutput []byte, frameCount uint32, ring *RingBuffer, channels, bitDepth int) {
++	totalSamples := int(frameCount) * channels
+ 	samples := make([]int32, totalSamples)
+ 
+-	m.ringBuffer.Read(samples)
++	ring.Read(samples)
+ 
+-	switch m.bitDepth {
++	switch bitDepth {
+ 	case 16:
+ 		m.write16Bit(pOutput, samples)
+ 	case 24:
+@@ -443,22 +518,31 @@ func (m *Malgo) Close() error {
+ 	m.mu.Lock()
+ 	defer m.mu.Unlock()
+ 
++	if m.idleTimer != nil {
++		m.idleTimer.Stop()
++	}
++	m.released = false
+ 	if err := m.closeDevice(); err != nil {
+ 		return err
+ 	}
+-
+-	if m.malgoCtx != nil {
+-		if err := m.malgoCtx.Uninit(); err != nil {
+-			log.Printf("Warning: malgo context uninit error: %v", err)
+-		}
+-		m.malgoCtx.Free()
+-		m.malgoCtx = nil
+-	}
++	m.freeContext()
+ 
+ 	m.cancel()
+ 	return nil
+ }
+ 
++// freeContext ends the connection to the sound system; caller must hold m.mu.
++func (m *Malgo) freeContext() {
++	if m.malgoCtx == nil {
++		return
++	}
++	if err := m.malgoCtx.Uninit(); err != nil {
++		log.Printf("Warning: malgo context uninit error: %v", err)
++	}
++	m.malgoCtx.Free()
++	m.malgoCtx = nil
++}
++
+ // closeDevice stops and uninitializes the device; caller must hold m.mu.
+ func (m *Malgo) closeDevice() error {
+ 	if m.device != nil {
+diff --git a/pkg/audio/output/malgo_idle_test.go b/pkg/audio/output/malgo_idle_test.go
+new file mode 100644
+index 0000000..9188e86
+--- /dev/null
++++ b/pkg/audio/output/malgo_idle_test.go
+@@ -0,0 +1,120 @@
++package output
++
++import (
++	"testing"
++	"time"
++
++	"github.com/gen2brain/malgo"
++)
++
++// idleOutput opens an output on miniaudio's null device, which consumes audio
++// in real time without any sound hardware.
++func idleOutput(t *testing.T, release time.Duration) *Malgo {
++	t.Helper()
++	// malgo v0.11.24 lacks miniaudio's "custom" backend in its list, so its
++	// BackendNull is one too low.
++	playbackBackends = []malgo.Backend{malgo.BackendNull + 1}
++	m := NewMalgo("").(*Malgo)
++	m.idleRelease = release
++	t.Cleanup(func() { _ = m.Close(); playbackBackends = nil })
++	if err := m.Open(48000, 2, 16); err != nil {
++		t.Fatal(err)
++	}
++	return m
++}
++
++func (m *Malgo) isOpen() bool {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	return m.device != nil && m.malgoCtx != nil
++}
++
++func waitClosed(t *testing.T, m *Malgo) {
++	t.Helper()
++	for end := time.Now().Add(3 * time.Second); m.isOpen(); time.Sleep(5 * time.Millisecond) {
++		if time.Now().After(end) {
++			t.Fatal("the device is still open without audio")
++		}
++	}
++}
++
++func TestIdleDeviceIsReleasedAndOpensAgain(t *testing.T) {
++	m := idleOutput(t, 300*time.Millisecond)
++	// 100 ms of audio: more than the ring holds, so a stalled device shows.
++	audio := make([]int32, 48000*2/10)
++	for round := range 3 {
++		if err := m.Write(audio); err != nil {
++			t.Fatalf("round %d: %v", round, err)
++		}
++		if !m.isOpen() {
++			t.Fatalf("round %d: no device although audio arrives", round)
++		}
++		waitClosed(t, m)
++	}
++	// A new stream opens the device before its first sample.
++	if err := m.Open(48000, 2, 16); err != nil || !m.isOpen() {
++		t.Fatalf("new stream: open=%v, %v", m.isOpen(), err)
++	}
++}
++
++func TestDeviceStaysOpenWhileAudioArrives(t *testing.T) {
++	m := idleOutput(t, 150*time.Millisecond)
++	m.mu.Lock()
++	device := m.device
++	m.mu.Unlock()
++	for range 20 {
++		if err := m.Write(make([]int32, 48000*2/50)); err != nil {
++			t.Fatal(err)
++		}
++		time.Sleep(20 * time.Millisecond)
++	}
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	if m.device != device {
++		t.Fatal("the device was closed or replaced while audio arrived")
++	}
++}
++
++func TestClosedOutputStaysClosed(t *testing.T) {
++	m := idleOutput(t, 50*time.Millisecond)
++	waitClosed(t, m)
++	if err := m.Close(); err != nil {
++		t.Fatal(err)
++	}
++	if err := m.Write(make([]int32, 960)); err == nil || m.isOpen() {
++		t.Fatalf("a closed output took audio: open=%v, %v", m.isOpen(), err)
++	}
++}
++
++// A sound system that is away when playback resumes is tried again, but not
++// for every buffer.
++func TestIdleDeviceOpensAgainAfterAFailure(t *testing.T) {
++	m := idleOutput(t, 50*time.Millisecond)
++	waitClosed(t, m)
++	working := playbackBackends
++	playbackBackends = []malgo.Backend{malgo.BackendWasapi} // not on this system
++	failed := time.Now()
++	if err := m.Write(make([]int32, 960)); err == nil {
++		t.Fatal("no error without a sound system")
++	}
++	playbackBackends = working
++	if err := m.Write(make([]int32, 960)); time.Since(failed) < time.Second && (err == nil || m.isOpen()) {
++		t.Fatal("the very next buffer tried again")
++	}
++	time.Sleep(time.Until(failed.Add(1100 * time.Millisecond)))
++	if err := m.Write(make([]int32, 960)); err != nil || !m.isOpen() {
++		t.Fatalf("not back: open=%v, %v", m.isOpen(), err)
++	}
++}
++
++// A new stream that cannot open its format must not play in the old one.
++func TestIdleDeviceDoesNotReturnInTheOldFormat(t *testing.T) {
++	m := idleOutput(t, 50*time.Millisecond)
++	waitClosed(t, m)
++	if err := m.Open(44100, 2, 8); err == nil {
++		t.Fatal("8 bits are not supported")
++	}
++	if err := m.Write(make([]int32, 960)); err == nil || m.isOpen() {
++		t.Fatalf("plays in the old format: open=%v, %v", m.isOpen(), err)
++	}
++}
+diff --git a/pkg/discovery/find_server_test.go b/pkg/discovery/find_server_test.go
+new file mode 100644
+index 0000000..8855fc6
+--- /dev/null
++++ b/pkg/discovery/find_server_test.go
+@@ -0,0 +1,63 @@
++package discovery
++
++import (
++	"context"
++	"net"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/hashicorp/mdns"
++)
++
++// fakeNetwork replaces the network query. It counts the queries and answers
++// each of them unless silent.
++func fakeNetwork(t *testing.T, silent bool) *atomic.Int32 {
++	t.Helper()
++	var queries atomic.Int32
++	original := queryMDNS
++	queryMDNS = func(params *mdns.QueryParam) error {
++		queries.Add(1)
++		if !silent {
++			params.Entries <- &mdns.ServiceEntry{
++				Name: "test._sendspin-server._tcp.local.", AddrV4: net.IPv4(192, 0, 2, 1), Port: 8927,
++			}
++		}
++		time.Sleep(10 * time.Millisecond)
++		return nil
++	}
++	t.Cleanup(func() { queryMDNS = original })
++	return &queries
++}
++
++// Every lost connection searches for the server again. None of these searches
++// may go on once the server was found.
++func TestFindServerStopsSearching(t *testing.T) {
++	queries := fakeNetwork(t, false)
++	for range 3 {
++		server, err := FindServer(context.Background())
++		if err != nil || server.Host != "192.0.2.1" || server.Port != 8927 {
++			t.Fatalf("server = %+v, %v", server, err)
++		}
++	}
++	found := queries.Load()
++	// A search repeats at the earliest one second after its last query.
++	time.Sleep(1300 * time.Millisecond)
++	if now := queries.Load(); now != found {
++		t.Fatalf("%d more queries after the server was found", now-found)
++	}
++}
++
++func TestFindServerGivesUpWithItsContext(t *testing.T) {
++	queries := fakeNetwork(t, true)
++	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
++	defer cancel()
++	if server, err := FindServer(ctx); err == nil {
++		t.Fatalf("found %+v on a silent network", server)
++	}
++	tried := queries.Load()
++	time.Sleep(1300 * time.Millisecond)
++	if now := queries.Load(); now != tried {
++		t.Fatalf("%d more queries after giving up", now-tried)
++	}
++}
+diff --git a/pkg/discovery/mdns.go b/pkg/discovery/mdns.go
+index 964a066..0982495 100644
+--- a/pkg/discovery/mdns.go
++++ b/pkg/discovery/mdns.go
+@@ -17,6 +17,9 @@ import (
+ 	"github.com/hashicorp/mdns"
+ )
+ 
++// queryMDNS sends one query and reports answers until its timeout.
++var queryMDNS = mdns.Query
++
+ // silentLogger discards hashicorp/mdns internal logs (e.g. "[INFO] mdns: Closing client")
+ var silentLogger = log.New(io.Discard, "", 0)
+ 
+@@ -185,12 +188,29 @@ func (m *Manager) browseLoop() {
+ 			Logger:  silentLogger,
+ 		}
+ 
+-		_ = mdns.Query(params)
++		_ = queryMDNS(params)
+ 		close(entries)
+ 		<-done
+ 	})
+ }
+ 
++// FindServer browses until the first server answers and then stops browsing.
++// A search that keeps running queries the network and logs every answer every
++// three seconds for as long as the player lives, connected or not.
++func FindServer(ctx context.Context) (*ServerInfo, error) {
++	search := NewManager(Config{})
++	defer search.Stop()
++	if err := search.Browse(); err != nil {
++		return nil, err
++	}
++	select {
++	case server := <-search.Servers():
++		return server, nil
++	case <-ctx.Done():
++		return nil, ctx.Err()
++	}
++}
++
+ func (m *Manager) Servers() <-chan *ServerInfo {
+ 	return m.servers
+ }
+diff --git a/pkg/sendspin/lost_connection_test.go b/pkg/sendspin/lost_connection_test.go
+new file mode 100644
+index 0000000..4eba0d7
+--- /dev/null
++++ b/pkg/sendspin/lost_connection_test.go
+@@ -0,0 +1,63 @@
++package sendspin
++
++import (
++	"context"
++	"testing"
++	"time"
++
++	"github.com/Sendspin/sendspin-go/pkg/audio"
++	"github.com/Sendspin/sendspin-go/pkg/sync"
++)
++
++// The scheduler of a stream whose connection was lost must not keep ticking.
++func TestLostConnectionStopsTheScheduler(t *testing.T) {
++	recv, err := NewReceiver(ReceiverConfig{ServerAddr: "192.0.2.1:8927"})
++	if err != nil {
++		t.Fatal(err)
++	}
++	sched := NewScheduler(sync.NewClockSync(), 150, 0)
++	ctx, cancel := context.WithCancel(recv.ctx)
++	defer cancel()
++	go recv.pumpSchedulerOutput(ctx, sched)
++	recv.cancel() // what watchConnection does
++	select {
++	case <-sched.ctx.Done():
++	case <-time.After(time.Second):
++		t.Fatal("the scheduler is still running")
++	}
++}
++
++type countingOutput struct{ written int }
++
++func (o *countingOutput) Open(int, int, int) error { return nil }
++func (o *countingOutput) Write(s []int32) error    { o.written += len(s); return nil }
++func (o *countingOutput) Close() error             { return nil }
++func (o *countingOutput) SetVolume(int)            {}
++func (o *countingOutput) SetMuted(bool)            {}
++
++// The player lets go of a lost receiver, after the audio it already decoded.
++func TestLostConnectionEndsItsConsumer(t *testing.T) {
++	out := &countingOutput{}
++	player, err := NewPlayer(PlayerConfig{ServerAddr: "192.0.2.1:8927", Output: out})
++	if err != nil {
++		t.Fatal(err)
++	}
++	recv, err := NewReceiver(ReceiverConfig{ServerAddr: "192.0.2.1:8927"})
++	if err != nil {
++		t.Fatal(err)
++	}
++	for range 5 {
++		recv.output <- audio.Buffer{Samples: make([]int32, 10)}
++	}
++	recv.cancel()
++	done := make(chan struct{})
++	go func() { player.consumeAudio(recv); close(done) }()
++	select {
++	case <-done:
++	case <-time.After(time.Second):
++		t.Fatal("still waiting for a receiver that is gone")
++	}
++	if out.written != 50 {
++		t.Fatalf("played %d of 50 decoded samples", out.written)
++	}
++}
+diff --git a/pkg/sendspin/player.go b/pkg/sendspin/player.go
+index 07f6f1f..00c1bd2 100644
+--- a/pkg/sendspin/player.go
++++ b/pkg/sendspin/player.go
+@@ -437,14 +437,20 @@ func (p *Player) consumeAudio(recv *Receiver) {
+ 			if !ok {
+ 				return
+ 			}
+-
+-			if p.config.ProcessCallback != nil {
+-				p.config.ProcessCallback(buf.Samples)
+-			}
+-
+-			if p.output != nil {
+-				if err := p.output.Write(buf.Samples); err != nil {
+-					p.notifyError(fmt.Errorf("playback error: %w", err))
++			p.playBuffer(buf)
++
++		case <-recv.Done():
++			// The connection is gone and another receiver takes over. Play
++			// what is already decoded, then let go of this one.
++			for {
++				select {
++				case buf, ok := <-recv.Output():
++					if !ok {
++						return
++					}
++					p.playBuffer(buf)
++				default:
++					return
+ 				}
+ 			}
+ 
+@@ -454,6 +460,18 @@ func (p *Player) consumeAudio(recv *Receiver) {
+ 	}
+ }
+ 
++func (p *Player) playBuffer(buf audio.Buffer) {
++	if p.config.ProcessCallback != nil {
++		p.config.ProcessCallback(buf.Samples)
++	}
++
++	if p.output != nil {
++		if err := p.output.Write(buf.Samples); err != nil {
++			p.notifyError(fmt.Errorf("playback error: %w", err))
++		}
++	}
++}
++
+ func (p *Player) Play() error {
+ 	p.stateMu.Lock()
+ 	connected := p.state.Connected
+diff --git a/pkg/sendspin/receiver.go b/pkg/sendspin/receiver.go
+index 2cc1cc8..7812b60 100644
+--- a/pkg/sendspin/receiver.go
++++ b/pkg/sendspin/receiver.go
+@@ -275,10 +275,6 @@ func (r *Receiver) handleStreamStart() {
+ 				r.notifyError(fmt.Errorf("failed to create decoder: %w", err))
+ 				continue
+ 			}
+-			if r.config.OnStreamStart != nil {
+-				r.config.OnStreamStart(format)
+-			}
+-
+ 			newCtx, newCancel := context.WithCancel(r.ctx)
+ 			newScheduler := NewScheduler(r.clockSync, r.config.BufferMs, r.config.StaticDelayMs)
+ 
+@@ -301,6 +297,13 @@ func (r *Receiver) handleStreamStart() {
+ 				oldScheduler.Stop()
+ 			}
+ 
++			// This opens the audio device, which takes a while, and the first
++			// seconds of the stream arrive meanwhile. They must find the new
++			// scheduler: the previous one is thrown away with all it holds.
++			if r.config.OnStreamStart != nil {
++				r.config.OnStreamStart(format)
++			}
++
+ 			go newScheduler.Run()
+ 			go r.pumpSchedulerOutput(newCtx, newScheduler)
+ 
+@@ -360,6 +363,9 @@ func (r *Receiver) handleAudioChunks() {
+ }
+ 
+ func (r *Receiver) pumpSchedulerOutput(ctx context.Context, sched *Scheduler) {
++	// The scheduler has a context of its own. Without this it would keep
++	// ticking after the connection of its stream was lost.
++	defer sched.Stop()
+ 	for {
+ 		select {
+ 		case buf := <-sched.Output():
+diff --git a/pkg/sendspin/scheduler.go b/pkg/sendspin/scheduler.go
+index a80bb13..8a597f0 100644
+--- a/pkg/sendspin/scheduler.go
++++ b/pkg/sendspin/scheduler.go
+@@ -25,6 +25,7 @@ type Scheduler struct {
+ 	output       chan audio.Buffer
+ 	jitterMs     int
+ 	staticDelay  time.Duration // shifts scheduled play time forward to compensate for hardware latency
++	wake         chan struct{} // audio was queued
+ 	ctx          context.Context
+ 	cancel       context.CancelFunc
+ 	buffering    bool
+@@ -75,6 +76,7 @@ func NewScheduler(clockSync *sync.ClockSync, bufferMs int, staticDelayMs int) *S
+ 		output:       make(chan audio.Buffer, 10),
+ 		jitterMs:     bufferMs, // Store for potential future use
+ 		staticDelay:  time.Duration(staticDelayMs) * time.Millisecond,
++		wake:         make(chan struct{}, 1),
+ 		ctx:          ctx,
+ 		cancel:       cancel,
+ 		buffering:    true,
+@@ -100,18 +102,42 @@ func (s *Scheduler) Schedule(buf audio.Buffer) {
+ 	s.bufferMu.Lock()
+ 	heap.Push(s.bufferQ, buf)
+ 	s.bufferMu.Unlock()
++	select {
++	case s.wake <- struct{}{}:
++	default:
++	}
+ }
+ 
++// Run checks the queue every 10 ms while it holds audio. A paused or ended
++// stream leaves it empty, often for hours, and then nothing runs at all.
+ func (s *Scheduler) Run() {
++	for {
++		select {
++		case <-s.ctx.Done():
++			return
++		case <-s.wake:
++			s.runQueue()
++		}
++	}
++}
++
++// runQueue returns when the queue is empty or the scheduler was stopped.
++func (s *Scheduler) runQueue() {
+ 	ticker := time.NewTicker(10 * time.Millisecond)
+ 	defer ticker.Stop()
+ 
+ 	for {
++		s.processQueue()
++		s.bufferMu.Lock()
++		empty := s.bufferQ.Len() == 0
++		s.bufferMu.Unlock()
++		if empty {
++			return
++		}
+ 		select {
+ 		case <-s.ctx.Done():
+ 			return
+ 		case <-ticker.C:
+-			s.processQueue()
+ 		}
+ 	}
+ }
+diff --git a/pkg/sendspin/scheduler_test.go b/pkg/sendspin/scheduler_test.go
+index 7caeb6f..3490258 100644
+--- a/pkg/sendspin/scheduler_test.go
++++ b/pkg/sendspin/scheduler_test.go
+@@ -3,6 +3,7 @@
+ package sendspin
+ 
+ import (
++	"container/heap"
+ 	"testing"
+ 	"time"
+ 
+@@ -111,3 +112,33 @@ func TestSchedulerStartupTargetCannotDelayDueAudio(t *testing.T) {
+ 		t.Fatal("scheduler still waiting for full startup buffer")
+ 	}
+ }
++
++// Without audio the scheduler sleeps, and new audio wakes it up again.
++func TestEmptySchedulerSleepsUntilAudioArrives(t *testing.T) {
++	sched := NewScheduler(sync.NewClockSync(), 20, 0)
++	defer sched.Stop()
++	go sched.Run()
++	due := func() audio.Buffer { return audio.Buffer{Timestamp: sched.clockSync.ServerMicrosNow() + 5000} }
++	for round := range 3 {
++		sched.Schedule(due())
++		select {
++		case <-sched.Output():
++		case <-time.After(time.Second):
++			t.Fatalf("round %d: audio was not played", round)
++		}
++	}
++	time.Sleep(50 * time.Millisecond)
++
++	// Audio that arrives without a wake-up is only seen by a scheduler that
++	// keeps polling.
++	silent := due()
++	silent.PlayAt = time.Now()
++	sched.bufferMu.Lock()
++	heap.Push(sched.bufferQ, silent)
++	sched.bufferMu.Unlock()
++	select {
++	case <-sched.Output():
++		t.Fatal("the empty scheduler keeps polling")
++	case <-time.After(100 * time.Millisecond):
++	}
++}
+diff --git a/pkg/sendspin/stream_start_test.go b/pkg/sendspin/stream_start_test.go
+new file mode 100644
+index 0000000..46c14a3
+--- /dev/null
++++ b/pkg/sendspin/stream_start_test.go
+@@ -0,0 +1,62 @@
++package sendspin
++
++import (
++	"testing"
++	"time"
++
++	"github.com/Sendspin/sendspin-go/pkg/audio"
++	"github.com/Sendspin/sendspin-go/pkg/audio/decode"
++	"github.com/Sendspin/sendspin-go/pkg/protocol"
++)
++
++type passDecoder struct{}
++
++func (passDecoder) Decode(data []byte) ([]int32, error) { return []int32{int32(data[0])}, nil }
++func (passDecoder) Close() error                        { return nil }
++
++// The server sends the first seconds of a stream at once, while the audio
++// device is still opening. Nothing of it may get lost, and nothing may be
++// played before the device is open.
++func TestStreamStartKeepsAudioThatArrivesWhileTheDeviceOpens(t *testing.T) {
++	opening, opened := make(chan struct{}), make(chan struct{})
++	recv, err := NewReceiver(ReceiverConfig{
++		ServerAddr:     "192.0.2.1:8927",
++		BufferMs:       100,
++		DecoderFactory: func(audio.Format) (decode.Decoder, error) { return passDecoder{}, nil },
++		OnStreamStart:  func(audio.Format) { opening <- struct{}{}; <-opened },
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer recv.cancel()
++	recv.client = protocol.NewClient(protocol.Config{})
++	go recv.handleStreamStart()
++	go recv.handleAudioChunks()
++
++	const chunks = 20
++	for stream := range 2 { // the second one replaces a scheduler that exists
++		recv.client.StreamStart <- protocol.StreamStart{Player: &protocol.StreamStartPlayer{Codec: "pcm", SampleRate: 48000, Channels: 2, BitDepth: 16}}
++		<-opening
++		first := recv.clockSync.ServerMicrosNow() + 150_000
++		for i := range chunks {
++			recv.client.AudioChunks <- protocol.AudioChunk{Timestamp: first + int64(i)*20_000, Data: []byte{byte(i)}}
++		}
++		time.Sleep(120 * time.Millisecond)
++		select {
++		case <-recv.Output():
++			t.Fatalf("stream %d: played before the device was open", stream)
++		default:
++		}
++		opened <- struct{}{}
++		for i := range chunks {
++			select {
++			case buf := <-recv.Output():
++				if buf.Samples[0] != int32(i) {
++					t.Fatalf("stream %d: chunk %d instead of %d", stream, buf.Samples[0], i)
++				}
++			case <-time.After(2 * time.Second):
++				t.Fatalf("stream %d: chunk %d of %d is missing", stream, i, chunks)
++			}
++		}
++	}
++}
