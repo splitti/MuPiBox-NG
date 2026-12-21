@@ -385,6 +385,10 @@ func (a *API) sendspinSessionActive(fresh bool) bool {
 	return active
 }
 
+func sendspinStopped(state string) bool {
+	return state == "idle" || state == "stopped" || state == "off"
+}
+
 func (a *API) refreshSendspinActivity() bool {
 	// Serialize probes, but never serialize ordinary HTTP readers behind
 	// up to 2.4 seconds of remote I/O.
@@ -402,11 +406,17 @@ func (a *API) refreshSendspinActivity() bool {
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
-	pwRunning, pwErr := probeSendspinPipewire(ctx)
-	cancel()
-	ctx, cancel = context.WithTimeout(context.Background(), 1200*time.Millisecond)
 	state, meta, maErr := a.musicAssistantLocalPlayback(ctx)
 	cancel()
+	// Reading the audio graph starts a program. A player that Music Assistant
+	// reports as stopped counts as stopped whatever the graph says, so the
+	// graph is only read when it can change the result.
+	pwRunning, pwErr := false, error(nil)
+	if maErr != nil || pauseIntent != nil || !sendspinStopped(state) {
+		ctx, cancel = context.WithTimeout(context.Background(), 1200*time.Millisecond)
+		pwRunning, pwErr = probeSendspinPipewire(ctx)
+		cancel()
+	}
 
 	// Verify that an explicitly paused queue has not ended or been emptied.
 	// Only query the queue for a stopped/idle player with matching pause intent.
@@ -480,7 +490,7 @@ func (a *API) refreshSendspinActivity() bool {
 	maActive := maErr == nil && (state == "playing" || state == "buffering" || state == "paused")
 	active := maActive || (pwErr == nil && pwRunning)
 	unknown := maErr != nil && pwErr != nil
-	if maErr == nil && (state == "idle" || state == "stopped" || state == "off") {
+	if maErr == nil && sendspinStopped(state) {
 		active = false // authoritative stop, regardless of retained title
 	}
 	if !maActive {
