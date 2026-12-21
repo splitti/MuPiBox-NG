@@ -2,10 +2,12 @@ package server
 
 import (
 	"context"
+	"encoding/binary"
 	"log"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"mupibox/internal/store"
@@ -80,6 +82,10 @@ func (a *API) switchDisplaySignalOff(playing bool) {
 		cancel()
 		return // switched on again, woken or standby meanwhile
 	}
+	// Stopping the UI takes about two seconds in which it no longer reacts.
+	// Watch the touchscreen before that starts, so no tap gets lost.
+	var uiStopped atomic.Bool
+	a.watchDisplayWakeTouches(ctx, &uiStopped)
 	callCtx, callCancel := context.WithTimeout(context.Background(), 25*time.Second)
 	err := a.Connectivity.SetDisplaySignal(callCtx, false)
 	callCancel()
@@ -105,7 +111,7 @@ func (a *API) switchDisplaySignalOff(playing bool) {
 		callCancel()
 		if err != nil {
 			log.Printf("display: signal on after an early wake failed: %v", err)
-			a.watchDisplayWakeTouches(ctx)
+			uiStopped.Store(true)
 			return
 		}
 		s.mu.Lock()
@@ -117,7 +123,7 @@ func (a *API) switchDisplaySignalOff(playing bool) {
 		return
 	}
 	log.Printf("display: signal off")
-	a.watchDisplayWakeTouches(ctx)
+	uiStopped.Store(true)
 	// Qt was stopped by the agent. Hand off the remaining idle power
 	// stages to the backend for as long as this off generation is current.
 	if idleStageConfigured(settings.Display.IdleStopped, "standby") ||
@@ -129,10 +135,12 @@ func (a *API) switchDisplaySignalOff(playing bool) {
 }
 
 // watchDisplayWakeTouches uses existing evdev events and does not poll.
-func (a *API) watchDisplayWakeTouches(ctx context.Context) {
+// Until uiStopped is set, only a new touch counts: the finger that switched
+// the display off may still be on the glass.
+func (a *API) watchDisplayWakeTouches(ctx context.Context, uiStopped *atomic.Bool) {
 	for _, device := range listInputDevices() {
 		if device.isTouchscreen() {
-			go a.watchTouchForWake(ctx, filepath.Join(devInputDir, device.Event))
+			go a.watchTouchForWake(ctx, filepath.Join(devInputDir, device.Event), uiStopped)
 		}
 	}
 }
@@ -232,9 +240,27 @@ func (a *API) keepDisplaySignal() {
 	a.displaySignal.mu.Unlock()
 }
 
+const (
+	evAbs             = 3
+	btnTouch          = 0x14a
+	absMTTrackingID   = 0x39
+	touchRetryBackoff = 300 * time.Millisecond
+)
+
+// startsTouch reports whether one struct input_event begins a new touch:
+// BTN_TOUCH pressed, or a new multitouch contact.
+func startsTouch(buf []byte) bool {
+	size := len(buf)
+	typ := binary.NativeEndian.Uint16(buf[size-8:])
+	code := binary.NativeEndian.Uint16(buf[size-6:])
+	value := int32(binary.NativeEndian.Uint32(buf[size-4:]))
+	return typ == evKey && code == btnTouch && value == 1 || typ == evAbs && code == absMTTrackingID && value >= 0
+}
+
 // watchTouchForWake wakes the display on the first event of a touchscreen
-// while the UI is stopped (nothing else reads it then).
-func (a *API) watchTouchForWake(ctx context.Context, path string) {
+// while the UI is stopped (nothing else reads it then), and on a new touch
+// while the UI is being stopped.
+func (a *API) watchTouchForWake(ctx context.Context, path string, uiStopped *atomic.Bool) {
 	file, err := os.Open(path)
 	if err != nil {
 		log.Printf("display: touch %s not watched for wake: %v", path, err)
@@ -248,6 +274,9 @@ func (a *API) watchTouchForWake(ctx context.Context, path string) {
 		if _, err := ioReadFull(file, buf); err != nil {
 			return
 		}
+		if !uiStopped.Load() && !startsTouch(buf) {
+			continue
+		}
 		a.wakeDisplaySignal("touch")
 		// Retry on a fresh touch if the agent could not start the UI.
 		// No timer/polling while waiting for input; only pace failure
@@ -255,7 +284,7 @@ func (a *API) watchTouchForWake(ctx context.Context, path string) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(300 * time.Millisecond):
+		case <-time.After(touchRetryBackoff):
 		}
 	}
 }
