@@ -23,6 +23,10 @@ ExecStartPost=/usr/bin/python3 /opt/mupibox-release/current/scripts/sendspin-app
 Restart=on-failure
 RestartPreventExitStatus=69
 RestartSec=5
+# The player ends within a fraction of a second. If the audio system is
+# blocked it cannot close its device and never ends; do not keep a restart,
+# standby or an update waiting for the default of 90 s.
+TimeoutStopSec=10
 # Give decode/feeding work a modest normal-scheduler preference. The ALSA
 # PipeWire client can request RT scheduling for its data loop through RTKit;
 # do not grant the network-facing Go daemon unrestricted RT scheduling.

@@ -69,7 +69,7 @@ def built_sendspin_inputs(path, tracked):
     receipt=path/"sendspin-build.json"
     require(receipt.is_file() and not receipt.is_symlink() and receipt.stat().st_size<=65536,"Missing Sendspin build receipt")
     d=json.loads(receipt.read_text())
-    names={"scripts/build-sendspin-player.sh", *("patches/sendspin-v1.8.2-mupibox-"+p+".patch" for p in ("volume","clock","discovery","dependencies","idle"))}
+    names={"scripts/build-sendspin-player.sh", *("patches/sendspin-v1.8.2-mupibox-"+p+".patch" for p in ("volume","clock","discovery","dependencies","idle","order"))}
     require(d["schema"]==1 and d["upstream_commit"]=="830294f67f2a19607a7cdab0e11a3a3f71bd2749" and set(d["inputs"])==names,"Sendspin source identity mismatch")
     for p,h in d["inputs"].items():
         require(digest(source(p,tracked))==h,"Sendspin recipe mismatch: "+p)
