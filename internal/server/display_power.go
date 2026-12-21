@@ -5,8 +5,33 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"syscall"
 	"time"
 )
+
+// panelMissing reports that nothing can show the picture: the only connected
+// output is a DSI panel and its controller does not answer. A DSI connector is
+// always "connected" once its overlay is configured, with or without a panel.
+// The UI uses this for decorations only and keeps running either way.
+func panelMissing(err error, connectors []displayConnectorStatus) bool {
+	// The system agent passes the error on as text.
+	text := err.Error()
+	silent := false
+	for _, errno := range []syscall.Errno{syscall.EIO, syscall.EREMOTEIO, syscall.ENXIO} {
+		silent = silent || strings.HasSuffix(text, errno.Error())
+	}
+	dsi := false
+	for _, connector := range connectors {
+		if !connector.Connected {
+			continue
+		}
+		if !strings.HasPrefix(connector.ID, "DSI-") {
+			return false
+		}
+		dsi = true
+	}
+	return silent && dsi
+}
 
 func (a *API) registerDisplayPowerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ui/display/backlight", func(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +65,9 @@ func (a *API) registerDisplayPowerRoutes(mux *http.ServeMux) {
 		defer cancel()
 		status, err := a.Connectivity.SetDisplayBacklight(ctx, input.Power, input.Brightness)
 		if err != nil {
-			problem(w, http.StatusBadGateway, err)
+			jsonResponse(w, http.StatusBadGateway, map[string]any{
+				"error": err.Error(), "panel_missing": panelMissing(err, collectDisplayConnectors()),
+			})
 			return
 		}
 		if input.Power == "off" {

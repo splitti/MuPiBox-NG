@@ -512,6 +512,12 @@ Item {
     property int displayFadeOutMs: 1800
     property int displayFadeInMs: 260
     property bool displayBacklightHardwareAvailable: false
+    // No panel answers and no other output is connected. Only decorations
+    // depend on this, so a wrong guess never leaves the screen black, and the
+    // first touch proves that somebody is looking at it.
+    property bool displayPanelSilent: false
+    property bool displayTouched: false
+    readonly property bool displayPanelMissing: displayPanelSilent && !displayTouched
     // Standby: the backend asks for a black screen before it freezes the UI
     // (displays without a backlight device would keep the last frame lit).
     property bool standbyBlack: false
@@ -1949,6 +1955,12 @@ Item {
         root.interpTick // establish binding dependency on the 100ms tick
         var clock = root.sendspinDisplayed ? root.sendspinProgressClock : (root.showSpotifyBar ? root.spotifyProgressClock : root.localProgressClock)
         return ProgressClock.positionAt(clock, Date.now(), root.currentDurationSeconds())
+    }
+
+    // Bars move in half pixels. A seven minute title moves the bar by less
+    // than a tenth of a pixel per tick, and every change redraws the screen.
+    function progressPixels(total) {
+        return Math.round(2 * total * root.progressRatio(root.interpolatedPositionSeconds(), root.currentDurationSeconds())) / 2
     }
 
     // Spotify content browsing (Phase 3B): a generic drill-down stack, e.g.
@@ -3837,13 +3849,23 @@ Item {
             "idle_playing": root.backendPlaying
         }, function(data) {
             root.displayBacklightHardwareAvailable = !!(data && data.hardware_available)
+            root.displayPanelSilent = false
             finish(true)
-        }, function() {
+        }, function(status, xhr) {
             // A software-black overlay remains the safe fallback on displays
             // without a Linux backlight class device or while the agent is down.
             root.displayBacklightHardwareAvailable = false
+            root.displayPanelSilent = root.panelReportedMissing(xhr)
             finish(false)
         }, 1200)
+    }
+
+    function panelReportedMissing(xhr) {
+        try {
+            return JSON.parse(xhr.responseText).panel_missing === true
+        } catch (error) {
+            return false // timeout, backend gone: assume a display
+        }
     }
 
     function targetIlluminationBrightness() {
@@ -3875,6 +3897,7 @@ Item {
     // full-screen wake overlays handle (and swallow) that first touch, so
     // nothing is done here; only a dimmed display is woken directly.
     function noteTouchActivity() {
+        root.displayTouched = true
         if (root.displayIdleActive) {
             if (root.displaySleepState === "dimmed") root.wakeDisplay()
             return
@@ -9680,13 +9703,13 @@ Item {
                             height: parent.height
                             radius: parent.radius
                             color: root.playerProgressFillColor
-                            width: parent.width * root.progressRatio(root.interpolatedPositionSeconds(), root.currentDurationSeconds())
+                            width: root.progressPixels(parent.width)
                         }
                         Rectangle {
                             width: 14; height: 14; radius: root.radiusFactor * 7
                             anchors.verticalCenter: parent.verticalCenter
                             x: Math.max(0, Math.min(parent.width - width,
-                               parent.width * root.progressRatio(root.interpolatedPositionSeconds(), root.currentDurationSeconds()) - width / 2))
+                               root.progressPixels(parent.width) - width / 2))
                             color: root.playerProgressThumbColor
                             border.width: 1; border.color: root.playerColor
                         }
@@ -10692,13 +10715,13 @@ Item {
                             height: parent.height
                             radius: parent.radius
                             color: root.playerProgressFillColor
-                            width: parent.width * root.progressRatio(root.interpolatedPositionSeconds(), root.currentDurationSeconds())
+                            width: root.progressPixels(parent.width)
                         }
                         Rectangle {
                             width: root.playerSize(22); height: width; radius: root.radiusFactor * width / 2
                             anchors.verticalCenter: parent.verticalCenter
                             x: Math.max(0, Math.min(parent.width - width,
-                               parent.width * root.progressRatio(root.interpolatedPositionSeconds(), root.currentDurationSeconds()) - width / 2))
+                               root.progressPixels(parent.width) - width / 2))
                             color: root.playerProgressThumbColor
                             border.width: 2
                             border.color: root.playerColor
@@ -11337,13 +11360,13 @@ Item {
                         Rectangle {
                             height: parent.height; radius: parent.radius
                             color: root.playerProgressFillColor
-                            width: parent.width * root.progressRatio(root.interpolatedPositionSeconds(), root.currentDurationSeconds())
+                            width: root.progressPixels(parent.width)
                         }
                         Rectangle {
                             width: root.playerSize(18); height: width; radius: root.radiusFactor * width / 2
                             anchors.verticalCenter: parent.verticalCenter
                             x: Math.max(0, Math.min(parent.width - width,
-                               parent.width * root.progressRatio(root.interpolatedPositionSeconds(), root.currentDurationSeconds()) - width / 2))
+                               root.progressPixels(parent.width) - width / 2))
                             color: root.playerProgressThumbColor
                             border.width: 2; border.color: root.playerColor
                         }
@@ -12779,7 +12802,7 @@ Item {
         objectName: "seasonal-effects"
         anchors.fill: parent
         z: 150
-        allowed: root.startupUIShown && root.backendOnline
+        allowed: root.startupUIShown && root.backendOnline && !root.displayPanelMissing
                  && (root.displaySleepState === "awake" || root.displaySleepState === "dimmed")
                  && !root.standbyBlack && !root.idlePowerPending && !root.criticalBatteryScreenVisible
                  && !root.parentalLocked && !root.gamesView && !root.tonstudioView
