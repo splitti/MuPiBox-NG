@@ -1,5 +1,7 @@
 """Offline regression tests for Sendspin queue-stall recovery."""
+import contextlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -155,6 +157,133 @@ class WatchdogTests(unittest.TestCase):
                  mock.patch.dict("os.environ", {"STATE_DIRECTORY": folder}):
                 self.assertEqual(watchdog.main(), 0)
                 self.assertFalse((Path(folder) / "last-restart").exists())
+
+
+class RecoveryTests(unittest.TestCase):
+    """A queued restart is not yet a recovery."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.now = 1_800_000_000.0
+        self.pid, self.uptime, self.events = 420, 3600, []
+        self.conflict = None  # systemd job that refuses the restart
+        self.restarts = 0
+
+    def stall(self):
+        self.events = [(27, watchdog.FAILURE), (17, watchdog.FAILURE), (7, watchdog.FAILURE)]
+
+    def execute(self, *args, **_kwargs):
+        if args[:2] == ("systemctl", "show"):
+            if "--property=Job" in args:
+                return f"{self.conflict or ''}\n"
+            return (f"ActiveState=active\nMainPID={self.pid}\n"
+                    f"ActiveEnterTimestampMonotonic={10**12 - self.uptime * 10**6}\n")
+        if args[0] == "journalctl":
+            since = int(next(a for a in args if a.startswith("--since=-"))[9:-1])
+            return "\n".join(event(self.now - age, message, self.pid)
+                             for age, message in self.events if age <= since)
+        if "restart" in args:
+            if self.conflict is not None:
+                raise watchdog.subprocess.CalledProcessError(4, args)
+            self.restarts += 1
+            return ""
+        raise AssertionError(args)
+
+    def check(self, passed=0):
+        self.now += passed
+        output = io.StringIO()
+        with mock.patch.object(watchdog, "run", side_effect=self.execute), \
+             mock.patch.object(watchdog.time, "time", return_value=self.now), \
+             mock.patch.object(watchdog.time, "monotonic_ns", return_value=10**15), \
+             mock.patch.dict("os.environ", {"STATE_DIRECTORY": str(self.folder)}), \
+             contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            self.code = watchdog.main()
+        return output.getvalue()
+
+    def replaced(self, uptime, *events):
+        self.pid, self.uptime, self.events = self.pid + 1, uptime, list(events)
+
+    def test_confirms_a_connected_new_process_once(self):
+        self.stall()
+        self.assertIn("queued restart 1", self.check())
+        # The connection is older than the usual look-back of 65 s.
+        self.replaced(90, (89, "Handshake complete with server"))
+        self.assertIn("recovery confirmed", self.check(95))
+        self.assertEqual(self.check(15), "")
+        self.assertEqual((self.code, self.restarts), (0, 1))
+
+    def test_does_not_confirm_a_process_without_connection(self):
+        self.stall()
+        self.check()
+        self.replaced(90)
+        self.assertEqual(self.check(95), "")
+        self.uptime += 900
+        self.assertIn("did not help, pid 421 has not connected", self.check(900))
+        self.assertEqual(self.check(15), "", "the result must be reported once")
+
+    def test_does_not_confirm_a_process_that_stalls_again(self):
+        self.stall()
+        self.check()
+        self.replaced(90, (89, "Connected to server: x"), (20, watchdog.FAILURE))
+        self.assertEqual(self.check(95), "")
+
+    def test_reports_a_restart_that_never_replaced_the_process(self):
+        self.stall()
+        self.check()
+        self.events = []
+        self.assertIn("pid 420 was not replaced", self.check(900))
+
+    def test_clock_set_back_does_not_report_a_failure_early(self):
+        self.stall()
+        self.check()
+        self.replaced(60)
+        self.assertEqual(self.check(-7200), "")
+        self.assertEqual(self.check(600), "")
+        self.assertIn("did not help", self.check(400))
+
+    def test_useless_restarts_become_rarer(self):
+        self.stall()
+        gaps, last = [], self.now
+        self.check()
+        for _ in range(6 * 3600 // 15):
+            before = self.restarts
+            self.check(15)
+            if self.restarts > before:
+                gaps.append(round((self.now - last) / 60))
+                last = self.now
+        self.assertEqual(gaps, [5, 10, 20, 40, 60, 60, 60, 60])
+
+    def test_confirmed_recovery_ends_the_longer_waits(self):
+        self.stall()
+        self.check()
+        self.check(300)
+        self.replaced(90, (89, "Handshake complete with server"))
+        self.assertIn("recovery confirmed", self.check(95))
+        self.stall()
+        self.assertIn("queued restart 1 ", self.check(300))
+
+    def test_leaves_a_stop_or_restart_by_others_alone(self):
+        self.stall()
+        self.conflict = 114193
+        output = self.check()
+        self.assertEqual(self.code, 0)
+        self.assertIn("already being stopped or restarted", output)
+        self.assertFalse((self.folder / "recovery.json").exists())
+
+    def test_a_refused_restart_without_other_job_is_an_error(self):
+        self.stall()
+        self.conflict = ""
+        self.assertIn("inspection/recovery failed", self.check())
+        self.assertEqual(self.code, 1)
+
+    def test_damaged_state_does_not_stop_the_watchdog(self):
+        for text in ("", "{}", "[1]", '{"pid":"x","queued":1,"attempts":1,"open":true}'):
+            (self.folder / "recovery.json").write_text(text, encoding="ascii")
+            self.assertIsNone(watchdog.load_recovery(self.folder / "recovery.json"))
+        self.stall()
+        self.assertIn("queued restart 1 ", self.check())
 
 
 if __name__ == "__main__":
