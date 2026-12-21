@@ -1634,6 +1634,17 @@ Item {
         running: root.wifiPanelVisible
         onTriggered: root.refreshWifiAssociation()
     }
+
+    // New networks appear without a tap on the reload button. The radio scan
+    // is much more expensive than the status query above, so it runs rarely
+    // and only while the list is what the user looks at.
+    property bool wifiQuietScanPending: false
+    Timer {
+        interval: 15000
+        repeat: true
+        running: root.wifiPanelVisible && !root.wifiBusy && root.wifiSelectedSSID === ""
+        onTriggered: root.refreshWifiNetworks(wifiNetworkList)
+    }
     property string wifiSelectedSSID: ""
     property string wifiSelectedSecurity: ""
     property string wifiSelectedInterface: ""
@@ -3622,6 +3633,37 @@ Item {
             wifiBusy = false
             wifiError = root.trUi("wifi.scan_unavailable")
         }, 35000)
+    }
+
+    // Rescan in the background: no busy state, no error, and the list keeps
+    // its scroll position. The result is dropped when the user has started
+    // something else in the meantime.
+    function refreshWifiNetworks(list) {
+        function idle() {
+            return root.wifiPanelVisible && !root.wifiBusy && root.wifiSelectedSSID === "" && !list.moving
+        }
+        if (root.wifiQuietScanPending || !idle()) return
+        var epoch = root.wifiScanEpoch
+        root.wifiQuietScanPending = true
+        root.requestJson("GET", "/api/connectivity/wifi?interface=auto", null, function(data) {
+            root.wifiQuietScanPending = false
+            var networks = data && data.networks ? data.networks : []
+            // An empty answer right after a full list is a failed scan.
+            if (epoch !== root.wifiScanEpoch || !idle() || networks.length === 0) return
+            root.wifiSavedSSIDs = data.saved_ssids ? data.saved_ssids : []
+            root.wifiScannedInterface = String(data.interface || "")
+            root.replaceWifiNetworks(list, networks)
+        }, function() {
+            root.wifiQuietScanPending = false
+        }, 35000)
+    }
+
+    // A new model moves a ListView back to its top.
+    function replaceWifiNetworks(list, networks) {
+        var top = list.contentY
+        root.wifiNetworks = networks
+        list.forceLayout()
+        list.contentY = Math.max(0, Math.min(top, list.contentHeight - list.height))
     }
 
     // Keep the connection marker live without triggering another radio scan.
@@ -10112,6 +10154,8 @@ Item {
                 Text { visible: root.wifiBusy; anchors.centerIn: parent; text: root.trUi("wifi.scanning"); color: wifiPanel.wifiMuted; font.pixelSize: root.systemSize(20); font.family: wifiPanel.wifiFont }
                 Text { visible: !root.wifiBusy && root.wifiNetworks.length === 0; anchors.centerIn: parent; text: root.trUi("wifi.no_networks"); color: wifiPanel.wifiMuted; font.pixelSize: root.systemSize(17); font.family: wifiPanel.wifiFont }
                 ListView {
+                    id: wifiNetworkList
+                    objectName: "wifi-network-list"
                     anchors.fill: parent; anchors.margins: 8; clip: true; spacing: 5; model: root.wifiNetworks
                     delegate: Rectangle {
                         property var networkData: modelData
