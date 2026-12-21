@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"sync/atomic"
 	"time"
 )
 
@@ -16,6 +17,29 @@ import (
 // unbounded work and to turn a redirect loop into a clean, prompt error
 // instead of a hang.
 const maxRedirects = 5
+
+// publicConnection is when a safe client last connected to a public address,
+// measured from processStart so that setting the clock does not move it.
+var (
+	processStart     = time.Now()
+	publicConnection atomic.Int64
+)
+
+func notePublicConnection(ip net.IP) {
+	if DisallowLocalAndPrivate(ip) == nil {
+		publicConnection.Store(int64(time.Since(processStart)))
+	}
+}
+
+// LastPublicConnection returns when any safe client last opened a connection
+// to a public address, or the zero time. It records no host and no address.
+func LastPublicConnection() time.Time {
+	after := publicConnection.Load()
+	if after == 0 {
+		return time.Time{}
+	}
+	return processStart.Add(time.Duration(after))
+}
 
 // IPPolicy decides whether it is acceptable to open a TCP connection to ip.
 // A non-nil return rejects that address.
@@ -80,6 +104,7 @@ func NewSafeClient(allow IPPolicy, timeout time.Duration) *http.Client {
 			}
 			conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
 			if err == nil {
+				notePublicConnection(ip)
 				return conn, nil
 			}
 			lastErr = err

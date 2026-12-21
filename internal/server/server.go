@@ -326,6 +326,7 @@ type API struct {
 	System                      func() SystemStatus
 	InternetProbe               func(context.Context) bool // nil: probeInternet
 	internet                    atomic.Int32               // internetState, see StartInternetMonitor
+	internetStandby             atomic.Bool                // standby as the internet monitor sees it, without the standby lock
 	internetTrigger             atomic.Pointer[chan struct{}]
 	standby                     standbyState
 	TTSManager                  *tts.Manager

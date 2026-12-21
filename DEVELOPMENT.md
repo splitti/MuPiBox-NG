@@ -67,6 +67,44 @@ playback services. Saving a deactivation stops the Connect services.
 The [Spotify Developer Policy](https://developer.spotify.com/policy) governs which products
 and services may use the Spotify platform. It excludes products and services aimed at children.
 
+## Network contacts
+
+The box works without internet access. This list names the outside hosts the
+software contacts, so that a change here is a deliberate one. Update it
+together with the code and the user documentation.
+
+**Automatic, on every box with a network address**
+
+| Host | When | What is sent |
+| --- | --- | --- |
+| `one.one.one.one:443`, then `releases.mupibox.de:443` if the first does not answer | Internet check (`internal/server/internet.go`): every 2 minutes, in standby every 5 minutes, sooner after a network change, a stalled stream or an outage | One TCP connection that is closed at once. No TLS handshake, request, identifier or device data. As with any connection, the host sees the public IP address; the name lookup goes to the DNS server of the network. |
+
+If Spotify is enabled and its terms are confirmed, the check uses
+`apresolve.spotify.com:443` first and `one.one.one.one:443` second. Otherwise
+no Spotify host is contacted.
+
+**Only after somebody enabled or used the feature**
+
+| Feature | Hosts |
+| --- | --- |
+| Update check: Admin page in use, or Home Assistant asks; installing an update | `releases.mupibox.de`; release history also `api.github.com` |
+| Voluntary statistics (off by default, separate consent) and app ratings | `stat.mupibox.de` |
+| Community apps and theme packs: catalog and downloads | `raw.githubusercontent.com`, `github.com` and its download hosts |
+| Spotify | Spotify hosts; daily player update only while Spotify is allowed |
+| Podcasts, web radio, covers | `itunes.apple.com`, `*.api.radio-browser.info`, and the hosts of the chosen content |
+| ARD Sounds | `api.ardaudiothek.de` and its image and audio hosts |
+| Audible, TIDAL, Music Assistant, Jellyfin, NAS | The configured service or server |
+| Lyrics, disc metadata, weather | `lrclib.net`; `musicbrainz.org`, `coverartarchive.org`; `geocoding-api.open-meteo.com`, `api.open-meteo.com` |
+| Online voices | Microsoft Azure or Google, as selected |
+| Telegram, MQTT, remote access | `api.telegram.org`, the configured broker, `app.mupibox.de` |
+
+The operating system adds its own contacts, for example time synchronization
+and package updates.
+
+The internet check accepts other evidence: if the box connected to a public
+address for a cover, a podcast or ARD Sounds, the next check is postponed.
+Only the time of that connection is kept in memory, no host and no address.
+
 ## Official installation and updates
 
 Follow the [installation documentation](https://docs.mupibox.de/ng/en/installation/)

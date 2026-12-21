@@ -225,7 +225,7 @@ func TestInternetMonitorChecksAtOnceWhenAStreamStalls(t *testing.T) {
 	if api.internet.Load() != internetOnline || probe.probes.Load() != 1 {
 		t.Fatalf("checked again within the minimum gap: state %d, %d probes", api.internet.Load(), probe.probes.Load())
 	}
-	// ... and then runs long before the 30 s online check would.
+	// ... and then runs long before the regular online check would.
 	waitForInternetState(t, api, internetOffline, internetCheckWake+time.Second)
 
 	// Once the gap has passed a request is served at once.
@@ -277,15 +277,78 @@ func TestInternetCheckDelayIsCheapOnceSettled(t *testing.T) {
 	for _, tc := range []struct {
 		state      int32
 		offlineFor time.Duration
+		standby    bool
 		want       time.Duration
 	}{
-		{internetOnline, 0, internetCheckOnlineEvery},
-		{internetOffline, 10 * time.Second, internetCheckWake},
-		{internetOffline, 5 * time.Minute, internetCheckSlowEvery},
+		{internetOnline, 0, false, 2 * time.Minute},
+		{internetOnline, 0, true, 5 * time.Minute},
+		{internetOffline, 10 * time.Second, false, 3 * time.Second},
+		{internetOffline, 10 * time.Second, true, 3 * time.Second},
+		{internetOffline, 5 * time.Minute, false, 15 * time.Second},
+		{internetOffline, 5 * time.Minute, true, time.Minute},
 	} {
-		if got := internetCheckDelay(tc.state, tc.offlineFor); got != tc.want {
-			t.Errorf("state %d offline for %s: next check in %s, want %s", tc.state, tc.offlineFor, got, tc.want)
+		if got := internetCheckDelay(tc.state, tc.offlineFor, tc.standby); got != tc.want {
+			t.Errorf("state %d offline for %s, standby %t: next check in %s, want %s", tc.state, tc.offlineFor, tc.standby, got, tc.want)
 		}
+	}
+}
+
+// fakePublicConnection replaces lastPublicConnection for one test.
+func fakePublicConnection(t *testing.T) *atomic.Pointer[time.Time] {
+	t.Helper()
+	var last atomic.Pointer[time.Time]
+	last.Store(&time.Time{})
+	restore := lastPublicConnection
+	lastPublicConnection = func() time.Time { return *last.Load() }
+	t.Cleanup(func() { lastPublicConnection = restore })
+	return &last
+}
+
+// A download that just worked proves the internet as well as a check does.
+func TestInternetMonitorAcceptsOtherPublicConnections(t *testing.T) {
+	fakeNetwork(t, true, "wlan0=192.0.2.10/24")
+	public := fakePublicConnection(t)
+	old := time.Now()
+	probe := &fakeProbe{}
+	api := &API{InternetProbe: probe.probe}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	api.StartInternetMonitor(ctx)
+	waitForInternetState(t, api, internetOffline, 2*time.Second)
+
+	// A connection from before the failed check proves nothing.
+	public.Store(&old)
+	time.Sleep(internetCheckWake + 500*time.Millisecond)
+	if api.internet.Load() != internetOffline || probe.probes.Load() != 2 {
+		t.Fatalf("state %d after %d checks: an old connection replaced a check", api.internet.Load(), probe.probes.Load())
+	}
+	recent := time.Now()
+	public.Store(&recent)
+	waitForInternetState(t, api, internetOnline, internetCheckWake+time.Second)
+	if got := probe.probes.Load(); got != 2 {
+		t.Fatalf("%d checks, want no further one after a successful connection", got)
+	}
+	// A stalled stream still gets its own check.
+	time.Sleep(internetCheckWake)
+	api.RequestInternetCheck()
+	waitForInternetState(t, api, internetOffline, internetCheckWake+time.Second)
+}
+
+func TestLeavingStandbyChecksTheInternetAtOnce(t *testing.T) {
+	trigger := make(chan struct{}, 1)
+	api := &API{}
+	api.internetTrigger.Store(&trigger)
+	if err := api.EnterStandby("test"); err != nil {
+		t.Fatal(err)
+	}
+	if !api.internetStandby.Load() || len(trigger) != 0 {
+		t.Fatalf("standby: rare checks %t, %d requests", api.internetStandby.Load(), len(trigger))
+	}
+	if err := api.ExitStandby("test"); err != nil {
+		t.Fatal(err)
+	}
+	if api.internetStandby.Load() || len(trigger) != 1 {
+		t.Fatalf("after standby: rare checks %t, %d requests", api.internetStandby.Load(), len(trigger))
 	}
 }
 
