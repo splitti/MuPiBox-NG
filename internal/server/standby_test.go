@@ -317,7 +317,14 @@ func TestMuPiHATLongPressRequestsPoweroffFromActiveAndStandby(t *testing.T) {
 			gen := api.standby.pressGen
 			api.standby.mu.Unlock()
 			// Exercise the real threshold callback without depending on CI scheduling.
-			go api.powerButtonHeld(gen)
+			// It keeps logging after the agent took the command: wait for it
+			// before standbyTestAPI restores the paths it writes to.
+			held := make(chan struct{})
+			go func() {
+				defer close(held)
+				api.powerButtonHeld(gen)
+			}()
+			t.Cleanup(func() { <-held })
 			deadline := time.After(3 * time.Second)
 			for {
 				select {
