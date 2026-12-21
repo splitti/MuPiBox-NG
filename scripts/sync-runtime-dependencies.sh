@@ -7,11 +7,14 @@ set -u
 ROOT="${1:-/opt/mupibox-release/current}"
 [[ -d "$ROOT/scripts" ]] || { echo "Missing release scripts directory: $ROOT/scripts" >&2; exit 1; }
 
+failed_steps=()
+
 run_optional() {
     local label="$1"; shift
     echo "MuPiBox: checking $label..."
     if ! "$@"; then
         echo "WARNING: $label synchronization failed; MuPiBox will continue and retry on a later update." >&2
+        failed_steps+=("$label")
     fi
 }
 
@@ -150,5 +153,13 @@ run_optional "mandatory TTS voices" bash "$ROOT/scripts/install-tts-voices.sh" -
 run_optional "Spotify Soloist" bash "$ROOT/scripts/install-soloist.sh"
 run_optional "go-librespot" bash "$ROOT/scripts/install-go-librespot.sh"
 run_optional "Sendspin player" bash "$ROOT/scripts/install-sendspin-player.sh"
+
+# One line at the end of the update log: a single warning gets lost between the
+# package messages.
+if (( ${#failed_steps[@]} )); then
+    printf 'WARNING: %d synchronization step(s) failed: ' "${#failed_steps[@]}" >&2
+    printf '%s; ' "${failed_steps[@]}" >&2
+    printf 'to repeat them, use "Repair runtime integration" in the mupi shell menu.\n' >&2
+fi
 
 exit 0
