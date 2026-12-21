@@ -130,9 +130,11 @@ def main():
 
         # Record before restarting so a failed restart cannot cause a loop.
         record_attempt(last_restart, now)
+        # systemd owns the stop and start deadlines. Wait only for it to
+        # accept the job, and preserve any conflicting job already queued.
+        run("systemctl", "--no-block", "--job-mode=fail", "restart", SERVICE)
         print(f"Sendspin watchdog: {REQUIRED_FAILURES} failed sync bursts; "
-              f"restarting stalled {SERVICE} (pid {before[0]})", flush=True)
-        run("systemctl", "restart", SERVICE, timeout=20)
+              f"queued restart for stalled {SERVICE} (pid {before[0]})", flush=True)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         print(f"Sendspin watchdog: inspection/recovery failed: {exc}", file=sys.stderr)
         return 1
