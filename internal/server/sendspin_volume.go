@@ -229,6 +229,25 @@ func (a *API) confirmLocalMAMute(ctx context.Context, expectedID string) error {
 	}
 }
 
+// lowerMusicAssistantVolume brings the running local MA player down to the
+// safe level of another output. It never raises it: the MA app may have set
+// a quieter level than the box volume says.
+func (a *API) lowerMusicAssistantVolume(level int) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	done, err := a.takeMusicAssistantVolumeTurn(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
+	id, current, err := a.localMusicAssistantVolume(ctx)
+	if err != nil || current <= level {
+		return err
+	}
+	_, err = a.setLocalMusicAssistantVolume(ctx, id, level)
+	return err
+}
+
 func (a *API) musicAssistantAdjustVolume(ctx context.Context, step int) error {
 	_, err := a.setSendspinBoxVolume(ctx, step, true)
 	return err

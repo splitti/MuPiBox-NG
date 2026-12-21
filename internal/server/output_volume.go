@@ -57,6 +57,11 @@ func (a *API) switchOutputPlaybackLevel(targetID string, volume int) error {
 		return fmt.Errorf("set safe output volume: %w", err)
 	}
 	a.pushBoxVolumeToSpotify("output device changed")
+	if a.volumeFollowsMusicAssistant() {
+		if err := a.lowerMusicAssistantVolume(volume); err != nil {
+			return fmt.Errorf("set safe output volume: %w", err)
+		}
+	}
 	return nil
 }
 
