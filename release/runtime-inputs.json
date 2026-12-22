@@ -215,6 +215,16 @@
       "mode": 420,
       "path": "patches/sendspin-v1.8.2-mupibox-discovery.patch"
     },
+    "LICENSES/sendspin-mupibox-idle-patch.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "patches/sendspin-v1.8.2-mupibox-idle.patch"
+    },
+    "LICENSES/sendspin-mupibox-order-patch.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "patches/sendspin-v1.8.2-mupibox-order.patch"
+    },
     "LICENSES/sendspin-mupibox-volume-patch.txt": {
       "input": "source",
       "mode": 420,
@@ -591,6 +601,11 @@
       "input": "source",
       "mode": 493,
       "path": "providers/audible/web_bridge.py"
+    },
+    "scripts/audio-bus-watch.py": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/audio-bus-watch.py"
     },
     "scripts/audio-knisterschutz.py": {
       "input": "source",
@@ -976,6 +991,11 @@
       "input": "source",
       "mode": 420,
       "path": "ui/qtquick/EffectCalendar.js"
+    },
+    "ui/qtquick/EffectClock.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/EffectClock.qml"
     },
     "ui/qtquick/EffectEngine.qml": {
       "input": "source",

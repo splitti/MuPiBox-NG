@@ -88,8 +88,22 @@ func readSMBMountPeer(raw, target string) (smbMountPeer, bool) {
 }
 
 type smbRouteSnapshot struct {
-	peer smbMountPeer
-	key  string
+	peer  smbMountPeer
+	key   string
+	noted string // last logged reason why a changed route is still waiting
+}
+
+// noteSMBRouteWait tells once per reason why a share stays on its old route.
+// Without it, a box that never remounts cannot be told apart from one that
+// never noticed the change.
+func noteSMBRouteWait(previous map[string]smbRouteSnapshot, id, reason string) {
+	old := previous[id]
+	if old.noted == reason {
+		return
+	}
+	old.noted = reason
+	previous[id] = old
+	log.Printf("NAS: effective SMB route changed for mount %s, keeping the old connection: %s", id, reason)
 }
 
 func smbPeerRoute(parent context.Context, peer netip.Addr) (smbRoute, string) {
@@ -134,8 +148,13 @@ func smbRouteChanged(old, current smbRouteSnapshot) bool {
 	return old.key != "" && current.key != "" && old.peer == current.peer && old.key != current.key
 }
 
+// The first packets through a phone hotspot or a new tunnel can take almost
+// two seconds each way. The limit stays below the five seconds between two
+// route checks.
+const smbReachableTimeout = 4 * time.Second
+
 func smbPeerReachable(parent context.Context, peer netip.Addr) bool {
-	ctx, cancel := context.WithTimeout(parent, time.Second)
+	ctx, cancel := context.WithTimeout(parent, smbReachableTimeout)
 	defer cancel()
 	// No credentials or SMB requests: a short TCP connect only. If the
 	// tunnel is not ready, retain the old mount and retry on the next poll.
@@ -177,6 +196,7 @@ func (a *API) observeSMBRoutes(ctx context.Context, previous map[string]smbRoute
 	var vpn wireguard.Status
 	var vpnErr error
 	vpnRead := false
+	reachable := make(map[netip.Addr]bool) // several shares of one server wait only once
 	for _, mount := range mounts {
 		if !active[mount.ID] {
 			continue
@@ -232,13 +252,23 @@ func (a *API) observeSMBRoutes(ctx context.Context, previous map[string]smbRoute
 		}
 		current := smbRouteSnapshot{peer: peer, key: key}
 		if smbRouteChanged(old, current) {
-			if !allowDetach || !smbPeerReachable(ctx, peer.addr) {
+			if !allowDetach {
+				continue
+			}
+			answers, checked := reachable[peer.addr]
+			if !checked {
+				answers = smbPeerReachable(ctx, peer.addr)
+				reachable[peer.addr] = answers
+			}
+			if !answers {
+				noteSMBRouteWait(previous, mount.ID, "the server does not answer on the new route yet")
 				continue
 			}
 			detachCtx, cancel := context.WithTimeout(ctx, 9*time.Second)
 			err := a.Connectivity.DetachSMBNAS(detachCtx, mount.ID)
 			cancel()
 			if err != nil {
+				noteSMBRouteWait(previous, mount.ID, "detaching failed: "+err.Error())
 				continue // retry on the next poll
 			}
 			log.Printf("NAS: effective SMB route changed for mount %s; detached for recovery", mount.ID)

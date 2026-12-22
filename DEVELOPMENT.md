@@ -67,6 +67,44 @@ playback services. Saving a deactivation stops the Connect services.
 The [Spotify Developer Policy](https://developer.spotify.com/policy) governs which products
 and services may use the Spotify platform. It excludes products and services aimed at children.
 
+## Network contacts
+
+The box works without internet access. This list names the outside hosts the
+software contacts, so that a change here is a deliberate one. Update it
+together with the code and the user documentation.
+
+**Automatic, on every box with a network address**
+
+| Host | When | What is sent |
+| --- | --- | --- |
+| `one.one.one.one:443`, then `releases.mupibox.de:443` if the first does not answer | Internet check (`internal/server/internet.go`): every 2 minutes, in standby every 5 minutes, sooner after a network change, a stalled stream or an outage | One TCP connection that is closed at once. No TLS handshake, request, identifier or device data. As with any connection, the host sees the public IP address; the name lookup goes to the DNS server of the network. |
+
+If Spotify is enabled and its terms are confirmed, the check uses
+`apresolve.spotify.com:443` first and `one.one.one.one:443` second. Otherwise
+no Spotify host is contacted.
+
+**Only after somebody enabled or used the feature**
+
+| Feature | Hosts |
+| --- | --- |
+| Update check: Admin page in use, or Home Assistant asks; installing an update | `releases.mupibox.de`; release history also `api.github.com` |
+| Voluntary statistics (off by default, separate consent) and app ratings | `stat.mupibox.de` |
+| Community apps and theme packs: catalog and downloads | `raw.githubusercontent.com`, `github.com` and its download hosts |
+| Spotify | Spotify hosts; daily player update only while Spotify is allowed |
+| Podcasts, web radio, covers | `itunes.apple.com`, `*.api.radio-browser.info`, and the hosts of the chosen content |
+| ARD Sounds | `api.ardaudiothek.de` and its image and audio hosts |
+| Audible, TIDAL, Music Assistant, Jellyfin, NAS | The configured service or server |
+| Lyrics, disc metadata, weather | `lrclib.net`; `musicbrainz.org`, `coverartarchive.org`; `geocoding-api.open-meteo.com`, `api.open-meteo.com` |
+| Online voices | Microsoft Azure or Google, as selected |
+| Telegram, MQTT, remote access | `api.telegram.org`, the configured broker, `app.mupibox.de` |
+
+The operating system adds its own contacts, for example time synchronization
+and package updates.
+
+The internet check accepts other evidence: if the box connected to a public
+address for a cover, a podcast or ARD Sounds, the next check is postponed.
+Only the time of that connection is kept in memory, no host and no address.
+
 ## Official installation and updates
 
 Follow the [installation documentation](https://docs.mupibox.de/ng/en/installation/)
@@ -222,6 +260,21 @@ The password-protected Admin can export an inactive profile and restore into a n
 ### Experimental dual-HDMI preflight (issue #27)
 
 `python3 scripts/preview-hdmi-mirror.py --primary HDMI-A-1 --secondary HDMI-A-2 --mode 1920x1080` generates a candidate Qt EGLFS KMS JSON configuration on stdout. It reads DRM sysfs only, does not install a configuration or restart the UI, and refuses disconnected, ambiguous, different-card or additional connected outputs. This is not yet a supported installation setting. Both displays need the same advertised mode. Compatible buffer formats and correct Qt screen/touch mapping still require real hardware verification. A separate karaoke/text view and DSI-to-HDMI mirroring are outside this first preflight. See the [Qt EGLFS cloning documentation](https://doc.qt.io/qt-6/embedded-linux.html#cloning-mirroring). Before enabling on a test Pi, verify the default single-display path and recovery with a keyboard/SSH connection, both displays, touch mapping, unplug/replug, standby, updates and removal of the experimental configuration. No automatic activation in the release.
+
+### Sendspin stall watchdog
+
+`mupibox-sendspin-watchdog.timer` runs only while `mupibox-sendspin.service`
+runs: the service starts it (`Wants=`) and takes it down again (`BindsTo=`).
+What an administrator can do with it:
+
+| Timer state | Behavior |
+| --- | --- |
+| enabled (default) or disabled | Runs while Sendspin runs. `systemctl disable` only removes the `timers.target` link, which earlier releases need after a rollback; updates neither restore nor remove it. |
+| masked | Never runs, also after updates and rollbacks. Use this to keep the watchdog off. Sendspin itself still works. |
+
+A rollback at boot stops Sendspin and its timer and then reboots. If every
+reboot request fails, boot confirmation starts the restored release without a
+boot and starts the timer again if it is enabled, as a boot would do.
 
 ### Sendspin compatibility gate (issue #36)
 

@@ -123,6 +123,7 @@ Item {
     }
 
     Timer {
+        id: phaseTimer
         interval: visualizer.intensity === "lively" ? 80
                   : (visualizer.intensity === "calm" ? 140 : 100)
         running: visualizer.visible && visualizer.playing && visualizer.needsPhaseAnimation()
@@ -135,6 +136,7 @@ Item {
 
     Canvas {
         id: canvas
+        objectName: "visualizer-canvas"
         anchors.fill: parent
         antialiasing: !visualizer.retroTheme
 
@@ -154,7 +156,9 @@ Item {
                 // Hidden visualizers must not decode and repaint at 10 Hz.
                 if (!visualizer.visible) return
                 if (visualizer.visualStyle === "retro-peak") visualizer.updateRetroPeaks()
-                canvas.requestPaint()
+                // The next step of a moving style draws the new levels. Two
+                // paints per step would double the load for the same picture.
+                if (!phaseTimer.running) canvas.requestPaint()
             }
         }
 

@@ -3631,6 +3631,7 @@ async function renderExternalContentManager(container,row,provider){
  const searchStatus=document.createElement('p');searchStatus.className='hint';searchStatus.hidden=true;
  const results=document.createElement('div');results.className='spotify-items';
  const listTitle=document.createElement('strong');listTitle.textContent=t('external_assigned','Für diese Zeile freigegeben');
+ let reassign=null;
  const list=document.createElement('div');list.className='spotify-items';
 
  function mediaTypeLabel(type){
@@ -3649,7 +3650,9 @@ async function renderExternalContentManager(container,row,provider){
     const meta=document.createElement('small');meta.textContent=[mediaTypeLabel(item.media_type),item.subtitle||''].filter(Boolean).join(' · ');text.append(document.createElement('br'),meta);
     const del=document.createElement('button');del.type='button';del.textContent='✕';del.title=t('remove','Entfernen');
     del.onclick=async()=>{try{await request('/api/admin/external/'+provider+'/content/'+encodeURIComponent(item.id),{method:'DELETE'});await loadItems()}catch(e){message(e.message,true)}};
-    line.append(text,del);list.append(line)
+    const again=document.createElement('button');again.type='button';again.textContent=t('external_reassign','Neu zuordnen');
+    again.onclick=()=>{reassign=item;searchInput.value=item.name||'';runSearch()};
+    line.append(text,again,del);list.append(line)
    });
    if(!(data.items||[]).length){const empty=document.createElement('p');empty.className='hint';empty.textContent=t('external_none_assigned','Noch keine Inhalte freigegeben.');list.append(empty)}
   }catch(e){const empty=document.createElement('p');empty.className='hint';empty.textContent=e.message;list.append(empty)}
@@ -3657,11 +3660,13 @@ async function renderExternalContentManager(container,row,provider){
  const runSearch=async()=>{
   const query=searchInput.value.trim();
   if(query.length<2){searchStatus.hidden=false;searchStatus.textContent=t('external_search_min','Bitte mindestens 2 Zeichen eingeben.');results.replaceChildren();return}
+  const replaced=reassign;
   searchBtn.disabled=true;searchStatus.hidden=false;searchStatus.textContent=t('external_search_running','Suche läuft …');results.replaceChildren();
   try{
    const data=await request('/api/admin/external/'+provider+'/search?q='+encodeURIComponent(query));
    const items=data.items||[];
    searchStatus.textContent=items.length?t('external_search_results','{count} Treffer').replace('{count}',items.length):t('external_search_empty','Keine passenden Inhalte gefunden.');
+   if(replaced)searchStatus.textContent+=' '+t('external_reassign_hint','Wähle den Titel, den „{name}“ künftig abspielen soll. RFID-Karten, Favoriten und Zeitlimits für den alten Titel bleiben unverändert.').replace('{name}',()=>replaced.name||'');
    items.forEach(item=>{
     const line=document.createElement('div');line.className='spotify-item-row';
     if(item.cover)line.append(createAdminArtworkImage(item.cover,provider+'-search:'+item.provider_id,provider))
@@ -3669,14 +3674,18 @@ async function renderExternalContentManager(container,row,provider){
     const name=document.createElement('strong');name.textContent=item.name||item.provider_id;text.append(name);
     const metaParts=[mediaTypeLabel(item.media_type),item.subtitle||'',item.source||''].filter(Boolean);
     const meta=document.createElement('small');meta.textContent=metaParts.join(' · ');text.append(document.createElement('br'),meta);
-    const add=document.createElement('button');add.type='button';add.textContent=t('external_add','Hinzufügen');
+    const add=document.createElement('button');add.type='button';add.textContent=replaced?t('external_reassign','Neu zuordnen'):t('external_add','Hinzufügen');
     add.onclick=async()=>{
      add.disabled=true;
      try{
-      await request('/api/admin/external/'+provider+'/content',{method:'POST',body:JSON.stringify({
+      await request('/api/admin/external/'+provider+'/content'+(replaced?'/'+encodeURIComponent(replaced.id):''),{method:replaced?'PUT':'POST',body:JSON.stringify({
        row_id:row.id,media_type:item.media_type,provider_id:item.provider_id,provider_uri:item.provider_uri,source:item.source||'',
        name:item.name,subtitle:item.subtitle||'',cover:item.cover||''
       })});
+      if(replaced){
+       reassign=null;results.replaceChildren();searchStatus.hidden=true;message(t('external_reassigned','Titel neu zugeordnet.'));
+       await loadItems();return
+      }
       add.textContent=t('spotify_added_short','Hinzugefügt');message(t('external_added','Hinzugefügt.'));
       if(await adoptMediaRowLabel(row,item.name))return;
       await loadItems()
@@ -3687,6 +3696,8 @@ async function renderExternalContentManager(container,row,provider){
   }catch(e){searchStatus.textContent=e.message||t('external_search_error','Suche fehlgeschlagen.');message(e.message,true)}
   finally{searchBtn.disabled=false}
  };
+ // Typing a new search adds titles again; only the button reassigns one.
+ searchInput.oninput=()=>{reassign=null};
  searchBtn.onclick=runSearch;searchInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();runSearch()}};
  container.append(hint,saveFirstHint,searchRow,searchStatus,results,listTitle,list);
  await loadItems()
@@ -8148,6 +8159,10 @@ $('tts2-stop-rendering').onclick=stopTTSRendering;
 $('tts2-cleanup').onclick=cleanupTTSCache;
 
 let audioStatus=null;
+function onboardAudioItems(status){
+ return status.onboard_audio_off?[statusItem(t('onboard_audio_off_title','Eingebauter 3,5-mm-Ausgang'),
+  t('onboard_audio_off','Abgeschaltet. DietPi schaltet ihn ab, sobald eine andere Soundkarte gewählt ist.'))]:[];
+}
 function renderAudioStatus(){
  if(!audioStatus)return;
  $('audio-status').replaceChildren(
@@ -8155,7 +8170,8 @@ function renderAudioStatus(){
   statusItem(t('audio_mpv','mpv'),audioStatus.mpv_installed?t('installed','installiert'):t('not_installed','nicht installiert')),
   statusItem(t('audio_mupihat_detected','MuPiHAT-Audio erkannt'),audioStatus.mupihat_detected?t('yes','Ja'):t('no','Nein')),
   ...(audioStatus.adafruit_stereo_configured?[statusItem(t('audio_adafruit_detected','Adafruit Stereo erkannt'),
-   audioStatus.adafruit_stereo_detected?t('yes','Ja'):t('no','Nein'))]:[])
+   audioStatus.adafruit_stereo_detected?t('yes','Ja'):t('no','Nein'))]:[]),
+  ...onboardAudioItems(audioStatus)
  );
  $('audio-knisterschutz-mode').value=settings?.audio?.knisterschutz_mode||'off';
  $('audio-knisterschutz-battery').checked=!settings?.audio?.knisterschutz_allow_battery;

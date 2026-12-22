@@ -169,6 +169,7 @@ stop_knisterschutz() {
 
 cleanup() {
     stop_knisterschutz
+    [[ -z "${watch_pid:-}" ]] || kill -TERM "$watch_pid" 2>/dev/null || true
     if [[ -n "$bus_pid" ]]; then
         kill -TERM "$bus_pid" >/dev/null 2>&1 || true
         wait "$bus_pid" 2>/dev/null || true
@@ -203,12 +204,14 @@ wpctl set-mute "$bus_id" 0 >/dev/null 2>&1 || true
 current_target="$target"
 current_sink_id="$target_id"
 last_requested=""
+# Returns 1 while a check has to be repeated soon: the graph could not be read
+# or a requested move is not linked yet. Everything else waits for a change.
 retarget_bus() {
     local wanted="" rc=0 node_id="" sink_id="" linked="" graph="" snapshot="" serial="" request="" metadata_type=""
     snapshot="$(mktemp)"
     if ! pw-dump >"$snapshot"; then
         rm -f "$snapshot"
-        return 0
+        return 1
     fi
     wanted="$(select_target 0 "$snapshot")" || rc=$?
     if (( rc == 3 )); then
@@ -240,9 +243,9 @@ serial=next((str(props(o).get("object.serial") or "-") for o in objects if o.get
 print(node,sink,int(linked.intersection(sinks)=={sink}),serial)
 ' "$wanted" <"$snapshot" 2>/dev/null)" || graph=""
     rm -f "$snapshot"
-    [[ -n "$graph" ]] || return 0
+    [[ -n "$graph" ]] || return 1
     read -r node_id sink_id linked serial <<< "$graph"
-    [[ -n "$node_id" && -n "$sink_id" ]] || return 0
+    [[ -n "$node_id" && -n "$sink_id" ]] || return 1
     if [[ "$wanted" == "$current_target" && "$sink_id" == "$current_sink_id" && "$linked" == 1 ]]; then
         return 0
     fi
@@ -271,18 +274,62 @@ print(node,sink,int(linked.intersection(sinks)=={sink}),serial)
     else
         echo "MuPiBox audio bus could not move to $wanted; will retry" >&2
     fi
+    return 1
 }
 
-# A 1s observation cadence handles delayed BlueZ/A2DP publishing and
-# disconnects while keeping the virtual bus alive throughout the handoff.
+# One check starts pw-dump, wpctl and two Python programs. Repeating it every
+# second cost a quarter of a Raspberry Pi 4 core on an idle box. The watcher
+# reports changes of outputs, bus links and settings instead. Reading from it
+# with a timeout keeps the 1s cadence for delayed BlueZ/A2DP publishing and for
+# the process checks below without starting a program.
+watch_fd=""
+watch_pid=""
+watch_started=0
+start_watch() {
+    watch_started=$SECONDS
+    exec {watch_fd}< <(exec python3 "$(dirname "$(readlink -f "$0")")/audio-bus-watch.py" "$DB")
+    watch_pid=$!
+}
+start_watch
+recheck=1     # 1: a check is due or has to be repeated
+retries=0
+last_check=$SECONDS
 while :; do
     if [[ -n "$bus_pid" ]]; then
         kill -0 "$bus_pid" 2>/dev/null || break
     else
         kill -0 "$eq_pid" 2>/dev/null || break
     fi
-    retarget_bus
-    sleep 1
+    if [[ -n "$watch_fd" ]]; then
+        rc=0
+        read -r -t 1 -u "$watch_fd" _ || rc=$?
+        if (( rc == 0 )); then
+            recheck=1
+            retries=0
+        elif (( rc <= 128 )); then
+            echo "Audio output watcher ended; checking every second until it runs again" >&2
+            exec {watch_fd}<&-
+            watch_fd=""
+            watch_pid=""
+        fi
+    else
+        sleep 1
+        recheck=1
+        retries=0
+        (( SECONDS - watch_started < 30 )) || start_watch
+    fi
+    # A move that never links is retried every second at first, then every 5s.
+    if (( recheck && (retries < 30 || SECONDS - last_check >= 5) )) ||
+       (( SECONDS - last_check >= 60 )); then
+        last_check=$SECONDS
+        if retarget_bus; then
+            recheck=0
+            retries=0
+        else
+            recheck=1
+            retries=$((retries + 1))
+        fi
+    fi
 done
 if [[ -n "$bus_pid" ]]; then
     wait "$bus_pid"

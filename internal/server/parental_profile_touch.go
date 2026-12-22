@@ -254,7 +254,7 @@ func (a *API) applyProfileVolume(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	if _, _, active := a.sendspinPlaybackSnapshot(); active {
+	if _, _, active := a.sendspinPlaybackSnapshot(); active || a.volumeFollowsMusicAssistant() {
 		_, err := a.setSendspinBoxVolume(ctx, target, false)
 		return err
 	}

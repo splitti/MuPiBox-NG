@@ -48,6 +48,11 @@ func TestMALocalReplacementAndMuteReadback(t *testing.T) {
 				case "player_queues/pause":
 					pauses++
 					http.Error(w, "unnecessary same-queue pause", 503)
+				case "player_queues/dont_stop_the_music":
+					if req.Args["queue_id"] != "local-test" || req.Args["dont_stop_the_music_enabled"] != false {
+						t.Errorf("unexpected autoplay change: %#v", req.Args)
+					}
+					fmt.Fprint(w, "null")
 				case "player_queues/play_media":
 					plays++
 					if tc.muted && volume != 0 {

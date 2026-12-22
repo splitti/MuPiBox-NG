@@ -208,8 +208,9 @@ func (s *CatalogService) Fetch(ctx context.Context) (Catalog, error) {
 		var metadata struct {
 			Schema int `json:"schema"`
 			Apps   map[string]struct {
-				PublishedAt string `json:"publishedAt"`
-				UpdatedAt   string `json:"updatedAt"`
+				PublishedAt   string `json:"publishedAt"`
+				UpdatedAt     string `json:"updatedAt"`
+				StoreCategory string `json:"storeCategory"`
 			} `json:"apps"`
 		}
 		if err := json.Unmarshal(dates, &metadata); err == nil && metadata.Schema == 1 {
@@ -220,6 +221,11 @@ func (s *CatalogService) Fetch(ctx context.Context) (Catalog, error) {
 					}
 					if validCatalogDate(item.UpdatedAt) {
 						catalog.Apps[i].UpdatedAt = item.UpdatedAt
+					}
+					// Published here because releases before 1.1.2 reject an
+					// unknown field in apps.json but ignore it in this file.
+					if catalog.Apps[i].StoreCategory == "" && ValidStoreCategory(item.StoreCategory) {
+						catalog.Apps[i].StoreCategory = item.StoreCategory
 					}
 				}
 			}

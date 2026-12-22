@@ -137,6 +137,57 @@ func TestNASLocalCopyRejectsUnsafeTarget(t *testing.T) {
 	}
 }
 
+// Releases before 1.1.2-test.1 stored copy targets that the current rules
+// refuse. They must not hide the shares.
+func TestNASLoadKeepsSharesWithUnsupportedStoredCopy(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	share := func(id string, copies ...NASLocalCopy) NASMount {
+		return NASMount{ID: id, Name: "NAS " + id, Server: "nas.example", Share: "Music", AuthMode: "guest", Enabled: true, LocalCopies: copies}
+	}
+	good := NASLocalCopy{Path: "Music/Album", Mode: "sync", Target: "NAS/NAS one/Music/Album"}
+	stored := []NASMount{
+		share("one", good,
+			NASLocalCopy{Path: "Music/...Baby", Mode: "once", Target: "NAS/NAS one/Music/...Baby"},
+			NASLocalCopy{Path: "Music/Up", Mode: "once", Target: "NAS/../../outside"},
+			NASLocalCopy{Path: "Music/All", Mode: "once", Target: "NAS"}),
+		share("two"),
+	}
+	if err := s.saveStructSetting(nasMountsSettingsKey, stored); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		got, err := s.LoadNASMounts()
+		if err != nil {
+			t.Fatalf("one old copy hides every share: %v", err)
+		}
+		if len(got) != 2 || got[0].ID != "one" || got[1].ID != "two" || !got[0].Enabled {
+			t.Fatalf("shares=%#v", got)
+		}
+		if len(got[0].LocalCopies) != 1 || got[0].LocalCopies[0] != good {
+			t.Fatalf("only the supported copy may stay: %#v", got[0].LocalCopies)
+		}
+		if err := s.SaveNASMounts(got); err != nil {
+			t.Fatalf("loaded shares cannot be saved: %v", err)
+		}
+	}
+	if err := s.SaveNASMounts(stored); err == nil {
+		t.Fatal("new input with an unsupported target must still be refused")
+	}
+	// Any other damage is still reported instead of being dropped silently.
+	stored[0].LocalCopies = nil
+	stored[0].Server = ""
+	if err := s.saveStructSetting(nasMountsSettingsKey, stored); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.LoadNASMounts(); err == nil {
+		t.Fatal("an invalid share must not load")
+	}
+}
+
 func TestWebDAVMountValidationAndDefaults(t *testing.T) {
 	webdav := NASMount{ID: "nas-w", Name: "Cloud", Protocol: "WebDAV", URL: "https://cloud.example/remote.php/dav/files/kind/", AuthMode: "password", Username: "kind",
 		Server: "ignored", Share: "ignored", Domain: "ignored"}

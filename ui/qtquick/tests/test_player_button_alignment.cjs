@@ -30,7 +30,8 @@ test('full Player volume +/- glyphs are centered in their touch targets', () => 
 
 test('shared Back icon is centered and remains geometrically symmetric', () => {
   const header = between(app, 'id: contextBackButton', 'id: contextBackTouch');
-  assert.match(header, /BackArrow\s*\{\s*anchors.centerIn: parent/);
+  // Properties may be declared in any order inside the BackArrow block.
+  assert.match(header, /BackArrow\s*\{[^{}]*anchors\.centerIn: parent/);
   for (const x of ['0.17', '0.83']) {
     assert.ok(arrow.includes(`arrow.width * ${x}`), `missing horizontal bound ${x}`);
   }

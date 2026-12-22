@@ -68,12 +68,7 @@ func run(args []string) error {
 
 	layout := updater.Layout{Root: *root}
 	paths := updater.PersistentPaths{Database: *database, SystemConfig: *systemConfig, SpotifyConfig: *spotifyDir}
-	services := &updater.SystemctlServices{
-		Units:          splitCommaList(*units),
-		OptionalUnits:  splitCommaList(*optionalUnits),
-		SocketUnits:    []string{"mupibox-web-port80.socket"},
-		DependentUnits: []string{"mupibox-web-port80.service"},
-	}
+	services := recoveryServices(*units, *optionalUnits)
 	health := updater.HTTPHealthChecker{URL: *healthURL}
 
 	bc := &updater.BootConfirm{
@@ -96,6 +91,20 @@ func run(args []string) error {
 		log.Printf("boot-confirm: error: %v", err)
 	}
 	return err
+}
+
+func recoveryServices(units, optionalUnits string) *updater.SystemctlServices {
+	return &updater.SystemctlServices{
+		Units:          splitCommaList(units),
+		OptionalUnits:  splitCommaList(optionalUnits),
+		SocketUnits:    []string{"mupibox-web-port80.socket"},
+		DependentUnits: []string{"mupibox-web-port80.service"},
+		// The rollback stops Sendspin and with it the timer bound to it. If
+		// every reboot request fails, the restored release runs without a
+		// boot, and releases before the binding start their timer only at
+		// boot (timers.target).
+		BootTimers: []string{"mupibox-sendspin-watchdog.timer"},
+	}
 }
 
 func splitCommaList(s string) []string {

@@ -19,7 +19,12 @@ ExecCondition=/usr/bin/test -s /var/lib/mupibox-ng/spotify/soloist-api-key
 ExecCondition=/usr/bin/test -x /usr/local/lib/mupibox-ng/soloist
 ExecStart=/usr/local/lib/mupibox-ng/run-soloist.sh
 Restart=on-failure
+# Without internet access the daemon ends at once. Grow the delay from 3 s to
+# 30 s (about 9 s after one minute) so that a long outage or a blocked Spotify
+# does not start it 20 times a minute. An explicit start resets the delay.
 RestartSec=3
+RestartSteps=20
+RestartMaxDelaySec=30
 TimeoutStopSec=15
 UMask=0077
 NoNewPrivileges=true

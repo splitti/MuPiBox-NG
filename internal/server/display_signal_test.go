@@ -1,12 +1,16 @@
 package server
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -196,5 +200,141 @@ func TestWakeDisplaySignalCanRetryAfterAgentFailure(t *testing.T) {
 	a.wakeDisplaySignal("second touch")
 	if a.displaySignalOff() {
 		t.Fatal("successful retry must clear display-off state")
+	}
+}
+
+// slowStopAgent answers "signal off" only after release, like the real agent
+// while it stops the UI, and handles one request after the other.
+func slowStopAgent(t *testing.T, release <-chan struct{}) (*connectivity.Manager, <-chan string) {
+	t.Helper()
+	socket := filepath.Join(t.TempDir(), "agent.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	actions := make(chan string, 32)
+	var one sync.Mutex
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				var req map[string]any
+				_ = json.NewDecoder(conn).Decode(&req)
+				action, _ := req["action"].(string)
+				if action == "display-signal" {
+					one.Lock()
+					defer one.Unlock()
+					if on, _ := req["enabled"].(bool); on {
+						action += " on"
+					} else {
+						action += " off"
+						actions <- "stopping"
+						<-release
+					}
+				}
+				actions <- action
+				_ = json.NewEncoder(conn).Encode(map[string]any{"ok": true, "data": "{}"})
+			}()
+		}
+	}()
+	return &connectivity.Manager{AgentSocket: socket}, actions
+}
+
+func TestTouchWhileTheUIStopsWakesTheDisplay(t *testing.T) {
+	event := func(typ, code uint16, value int32) []byte {
+		buf := make([]byte, inputEventSize())
+		binary.NativeEndian.PutUint16(buf[len(buf)-8:], typ)
+		binary.NativeEndian.PutUint16(buf[len(buf)-6:], code)
+		binary.NativeEndian.PutUint32(buf[len(buf)-4:], uint32(value))
+		return buf
+	}
+	for name, tc := range map[string]struct {
+		events [][]byte
+		wakes  bool
+	}{
+		"multitouch panel":          {[][]byte{event(evAbs, absMTTrackingID, 7), event(evAbs, 0x35, 120), event(0, 0, 0)}, true},
+		"single touch panel":        {[][]byte{event(evAbs, 0, 120), event(evKey, btnTouch, 1), event(0, 0, 0)}, true},
+		"finger is still lifted":    {[][]byte{event(evAbs, absMTTrackingID, -1), event(evKey, btnTouch, 0), event(0, 0, 0)}, false},
+		"finger moves on the glass": {[][]byte{event(evAbs, 0x35, 120), event(evAbs, 0x36, 80), event(0, 0, 0)}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, err := store.Open(":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { db.Close() })
+			if _, err := db.EnsureBoxSettings(store.BoxSettings{Language: "de", AdminLanguage: "de", Audio: store.AudioSettings{StartupVolume: 30, MaxVolume: 60}, Display: store.DisplaySettings{Brightness: 80}, Theme: "modern-dark"}); err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			oldFile, oldDir := inputDevicesFile, devInputDir
+			inputDevicesFile, devInputDir = filepath.Join(dir, "devices"), dir
+			t.Cleanup(func() { inputDevicesFile, devInputDir = oldFile, oldDir })
+			if err := os.WriteFile(inputDevicesFile, []byte("N: Name=\"touch\"\nH: Handlers=mouse0 event3\nB: KEY=400 0 0 0 0 0\nB: ABS=260800000000003\n\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if devices := listInputDevices(); len(devices) != 1 || !devices[0].isTouchscreen() {
+				t.Fatalf("no touchscreen in the test: %+v", devices)
+			}
+			fifo := filepath.Join(dir, "event3")
+			if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			release := make(chan struct{})
+			agent, actions := slowStopAgent(t, release)
+			a := &API{Connectivity: agent, Store: db}
+			a.displaySignal.settle = time.Millisecond
+			a.backgroundContext()
+			t.Cleanup(a.backgroundCancel)
+			done := make(chan struct{})
+			go func() { a.switchDisplaySignalOff(false); close(done) }()
+			for action := range actions {
+				if action == "stopping" {
+					break
+				}
+			}
+			// Like the kernel, a pipe opened this way has no place for events
+			// that nobody is listening to.
+			var panel *os.File
+			for deadline := time.Now().Add(300 * time.Millisecond); panel == nil; time.Sleep(5 * time.Millisecond) {
+				if panel, err = os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0); err != nil && time.Now().After(deadline) {
+					close(release)
+					<-done
+					t.Fatalf("nobody watches the touchscreen while the UI stops: %v", err)
+				}
+			}
+			defer panel.Close()
+			for _, raw := range tc.events { // tapped while the agent stops the UI
+				if _, err := panel.Write(raw); err != nil {
+					t.Fatal(err)
+				}
+			}
+			time.Sleep(100 * time.Millisecond)
+			close(release)
+			<-done
+			for deadline := time.Now().Add(2 * time.Second); a.displaySignalOff() == tc.wakes && time.Now().Before(deadline); {
+				time.Sleep(5 * time.Millisecond)
+			}
+			if a.displaySignalOff() == tc.wakes {
+				t.Fatalf("display off = %v after the touch", tc.wakes)
+			}
+			if tc.wakes {
+				return
+			}
+			// Once the UI is stopped, any event wakes the display as before.
+			if _, err := panel.Write(tc.events[0]); err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.Now().Add(2 * time.Second); a.displaySignalOff(); time.Sleep(5 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the display does not wake after the stop")
+				}
+			}
+		})
 	}
 }

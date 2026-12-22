@@ -86,3 +86,53 @@ assert.equal(live.wifiNetworkConnected(hotspot),false);
 assert.match(src, /wifi\/status\?interface=/);
 assert.match(src, /running: root\.wifiPanelVisible\s+onTriggered: root\.refreshWifiAssociation/);
 console.log("Live Wi-Fi association: OK");
+
+// The network list refreshes itself while nobody is choosing or typing.
+{
+    const requests = [];
+    const list = {moving: false, contentY: 120, contentHeight: 590, height: 340, forceLayout() {}};
+    const home = {ssid: 'Home', interface: 'wlan0', signal_percent: 80};
+    const phone = {ssid: 'Phone', interface: 'wlan0', signal_percent: 60};
+    const page = {wifiPanelVisible: true, wifiBusy: false, wifiSelectedSSID: '', wifiQuietScanPending: false,
+        wifiScanEpoch: 3, wifiNetworks: [home], wifiSavedSSIDs: ['Home'], wifiScannedInterface: 'wlan0', wifiError: '',
+        requestJson: (method, path, payload, done, failed) => requests.push({method, path, done, failed})};
+    for (const name of ['replaceWifiNetworks', 'refreshWifiNetworks'])
+        page[name] = new Function('root', 'return (' + extract(name) + ')')(page);
+    const refresh = page.refreshWifiNetworks;
+    const answer = {interface: 'wlan0', networks: [home, phone], saved_ssids: ['Home']};
+    const names = () => page.wifiNetworks.map(n => n.ssid).join();
+
+    refresh(list);
+    assert.equal(requests.length, 1);
+    assert.equal(page.wifiBusy, false, 'a background scan must not lock the page');
+    refresh(list);
+    assert.equal(requests.length, 1, 'only one scan at a time');
+    requests[0].done(answer);
+    assert.equal(names(), 'Home,Phone');
+    assert.equal(list.contentY, 120, 'the list must keep its position');
+
+    // Not while the user is choosing, typing, connecting, scrolling or gone.
+    for (const [key, value, back] of [['wifiSelectedSSID', 'Phone', ''], ['wifiBusy', true, false], ['wifiPanelVisible', false, true]]) {
+        page[key] = value; refresh(list); page[key] = back;
+    }
+    list.moving = true; refresh(list); list.moving = false;
+    assert.equal(requests.length, 1);
+
+    // A late answer never touches a selection or a newer scan.
+    refresh(list); page.wifiSelectedSSID = 'Phone';
+    requests[1].done({interface: 'wlan0', networks: [home], saved_ssids: []});
+    assert.equal(names(), 'Home,Phone'); page.wifiSelectedSSID = '';
+    refresh(list); page.wifiScanEpoch++;
+    requests[2].done({interface: 'wlan1', networks: [home], saved_ssids: []});
+    assert.equal(page.wifiScannedInterface, 'wlan0');
+
+    // Failures stay silent, keep the list and allow the next scan.
+    refresh(list); requests[3].failed(503);
+    refresh(list); requests[4].done({interface: 'wlan0', networks: [], saved_ssids: []});
+    assert.equal(names(), 'Home,Phone');
+    assert.equal(page.wifiError, '');
+    list.contentHeight = 200; refresh(list); requests[5].done(answer);
+    assert.equal(list.contentY, 0, 'a shorter list must not stay scrolled past its end');
+    assert.match(src, /running: root\.wifiPanelVisible && !root\.wifiBusy && root\.wifiSelectedSSID === ""\s+onTriggered: root\.refreshWifiNetworks\(wifiNetworkList\)/);
+    console.log('Network list refresh: OK');
+}

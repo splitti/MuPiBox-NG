@@ -208,7 +208,9 @@
     'community.countdown':'information'
   };
   const storeCategory=app=>{
-    const value=app.storeCategory||storeDefaults[app.id]||app.category;
+    // A catalog entry without a group uses the one declared by the installed app.
+    const local=catalogInstalled.find(item=>item.id===app.id);
+    const value=app.storeCategory||local?.storeCategory||storeDefaults[app.id]||app.category;
     return catalogCategoryOrder.includes(value)?value:'other';
   };
   const categoryName=value=>value==='music'?sl(0):value==='information'?sl(1):

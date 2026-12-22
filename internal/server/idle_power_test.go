@@ -45,6 +45,10 @@ func TestIdleStandbyKeepsTouchDisabled(t *testing.T) {
 	api, grab := standbyTestAPI(t, func(s *store.BoxSettings) {
 		s.Display.IdleStopped = []store.IdleStep{{AfterSeconds: 60, Action: "off"}, {AfterSeconds: 600, Action: "standby"}}
 	})
+	// Short presses only. Each press and release syncs the power event log to
+	// disk; on a slow disk that alone can exceed the 60 ms test threshold and
+	// turn the press into a long press. standbyTestAPI restores the value.
+	standbyLongPress = 5 * time.Second
 	if err := api.IdlePower("standby"); err != nil || !api.StandbyActive() {
 		t.Fatalf("idle standby: %v active=%v", err, api.StandbyActive())
 	}

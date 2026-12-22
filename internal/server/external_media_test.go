@@ -325,6 +325,7 @@ func TestExternalContentAppearsOnlyInItsConfiguredRow(t *testing.T) {
 func TestMusicAssistantLocalSendspinTargetResolvesRealPlayer(t *testing.T) {
 	var playedQueue string
 	var startVolume int
+	autoplayEnabled := true
 	ma := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Command string         `json:"command"`
@@ -343,7 +344,16 @@ func TestMusicAssistantLocalSendspinTargetResolvesRealPlayer(t *testing.T) {
 			}
 			startVolume = int(req.Args["volume_level"].(float64))
 			_, _ = w.Write([]byte(`null`))
+		case "player_queues/dont_stop_the_music":
+			if playedQueue != "" || req.Args["queue_id"] != "sendspin-1" || req.Args["dont_stop_the_music_enabled"] != false {
+				t.Errorf("must disable autoplay for the local queue before play: %#v", req.Args)
+			}
+			autoplayEnabled = false
+			_, _ = w.Write([]byte(`null`))
 		case "player_queues/play_media":
+			if autoplayEnabled {
+				t.Error("played media with autoplay enabled")
+			}
 			playedQueue, _ = req.Args["queue_id"].(string)
 			_, _ = w.Write([]byte(`null`))
 		default:
@@ -374,21 +384,23 @@ func TestMusicAssistantLocalSendspinTargetResolvesRealPlayer(t *testing.T) {
 
 func TestMusicAssistantNowPlayingResponse(t *testing.T) {
 	for _, tc := range []struct {
-		name, player, endpoint string
-		keepBrowse, fail, want bool
+		name, player, endpoint               string
+		keepBrowse, fail, want, autoplayFail bool
 	}{
-		{"local-default", musicAssistantLocalPlayerID, "/api/content/play", false, false, true},
-		{"local-opt-out", musicAssistantLocalPlayerID, "/api/content/play", true, false, false},
-		{"explicit-local-id", "sendspin-1", "/api/content/play", false, false, true},
-		{"remote", "tv-1", "/api/content/play", false, false, false},
-		{"failed", musicAssistantLocalPlayerID, "/api/content/play", false, true, false},
-		{"legacy-local", musicAssistantLocalPlayerID, "/api/external/music-assistant/play", false, false, true},
-		{"legacy-opt-out", musicAssistantLocalPlayerID, "/api/external/music-assistant/play", true, false, false},
+		{"local-default", musicAssistantLocalPlayerID, "/api/content/play", false, false, true, false},
+		{"local-opt-out", musicAssistantLocalPlayerID, "/api/content/play", true, false, false, false},
+		{"explicit-local-id", "sendspin-1", "/api/content/play", false, false, true, false},
+		{"remote", "tv-1", "/api/content/play", false, false, false, false},
+		{"failed", musicAssistantLocalPlayerID, "/api/content/play", false, true, false, false},
+		{"autoplay-failed", musicAssistantLocalPlayerID, "/api/content/play", false, false, false, true},
+		{"legacy-local", musicAssistantLocalPlayerID, "/api/external/music-assistant/play", false, false, true, false},
+		{"legacy-opt-out", musicAssistantLocalPlayerID, "/api/external/music-assistant/play", true, false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ma := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var req struct {
-					Command string `json:"command"`
+					Command string         `json:"command"`
+					Args    map[string]any `json:"args"`
 				}
 				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 					t.Error(err)
@@ -401,7 +413,19 @@ func TestMusicAssistantNowPlayingResponse(t *testing.T) {
 					_, _ = w.Write([]byte(`[{"player_id":"sendspin-1","name":"MuPiBox","available":true,"volume_level":30,"device_info":{"manufacturer":"MuPiBox","model":"MuPiBox NG","mac_address":"02:99:00:00:00:06"}},{"player_id":"tv-1","name":"TV","available":true}]`))
 				case "players/cmd/volume_set", "player_queues/shuffle", "player_queues/repeat":
 					_, _ = w.Write([]byte(`null`))
+				case "player_queues/dont_stop_the_music":
+					if tc.player == "tv-1" || req.Args["queue_id"] != "sendspin-1" || req.Args["dont_stop_the_music_enabled"] != false {
+						t.Errorf("unexpected autoplay change: %#v", req.Args)
+					}
+					if tc.autoplayFail {
+						http.Error(w, "unavailable", http.StatusServiceUnavailable)
+						return
+					}
+					_, _ = w.Write([]byte(`null`))
 				case "player_queues/play_media":
+					if tc.autoplayFail {
+						t.Error("must not start playback after disabling autoplay failed")
+					}
 					if tc.fail {
 						http.Error(w, "unavailable", 503)
 						return
@@ -432,7 +456,7 @@ func TestMusicAssistantNowPlayingResponse(t *testing.T) {
 				body = `{"media_type":"album","provider_uri":"library://album/1"}`
 			}
 			play := ttsRequest(t, api.Handler(), http.MethodPost, tc.endpoint, body)
-			if tc.fail {
+			if tc.fail || tc.autoplayFail {
 				if play.Code == http.StatusOK || strings.Contains(play.Body.String(), "open_now_playing") {
 					t.Fatalf("unexpected successful response: %d %s", play.Code, play.Body.String())
 				}

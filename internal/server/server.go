@@ -306,6 +306,8 @@ type API struct {
 	terminalActive              bool
 	haPoweroffTimerMu           sync.Mutex
 	haPoweroffTimerFiring       bool
+	haBootID                    func() (string, error)                      // nil reads the kernel boot ID; tests simulate reboots
+	haBootClock                 func(wall time.Time) (time.Duration, error) // nil reads CLOCK_BOOTTIME; tests derive it from the simulated wall time
 	Player                      *core.Controller
 	audioOutput                 audioOutputCache
 	AudioAnalysis               *audioanalysis.Analyzer
@@ -324,6 +326,7 @@ type API struct {
 	System                      func() SystemStatus
 	InternetProbe               func(context.Context) bool // nil: probeInternet
 	internet                    atomic.Int32               // internetState, see StartInternetMonitor
+	internetStandby             atomic.Bool                // standby as the internet monitor sees it, without the standby lock
 	internetTrigger             atomic.Pointer[chan struct{}]
 	standby                     standbyState
 	TTSManager                  *tts.Manager
@@ -549,6 +552,10 @@ type API struct {
 	maVolumeFetching      bool
 	maVolumeKnown         bool
 	maVolumeValue         int
+	maVolumeTurnInit      sync.Once
+	maVolumeTurn          chan struct{} // one volume change of the local MA player at a time
+	maStarts              int           // local MA starts in flight, guarded by maVolumeMu
+	maStartUntil          time.Time     // accepted local MA start that may not be reported yet
 	// Independently started Music Assistant streams need an idle-power guard.
 	sendspinProbeMu         sync.Mutex
 	sendspinProbeRefreshMu  sync.Mutex // network/PipeWire I/O never holds sendspinProbeMu
@@ -576,6 +583,8 @@ type API struct {
 	parentalRuntimeMu       sync.Mutex
 	parentalRuntimeLoaded   bool
 	parentalRuntime         store.ParentalRuntimeState
+	parentalRuntimeSaved    []byte // JSON last loaded or written; nil forces the next flush
+	parentalRuntimeFailing  bool   // the last flush failed; logged once until a write succeeds
 	ttsPreRenderMu          sync.Mutex
 	ttsPreRenderCtx         context.Context
 	ttsPreRenderCancel      context.CancelFunc
@@ -586,6 +595,11 @@ type API struct {
 	// answers the setup routes (see adminSetupRoute). The backend binary
 	// enables it; tests of unrelated Admin routes keep the open default.
 	RequireAdminPassword bool
+
+	// UIReadyMarker is created once the touchscreen UI reports ready, so
+	// boot services ordered after the UI (scripts/wait-ui-ready.sh) need
+	// not poll the journal. Empty disables it, as in tests.
+	UIReadyMarker string
 }
 
 func jsonResponse(w http.ResponseWriter, status int, v any) {
@@ -597,6 +611,14 @@ func jsonResponse(w http.ResponseWriter, status int, v any) {
 func problem(w http.ResponseWriter, status int, err error) {
 	if errors.Is(err, core.ErrNASUnavailable) {
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error(), "code": "nas_unavailable"})
+		return
+	}
+	if errors.Is(err, errMAReferenceOutdated) {
+		jsonResponse(w, http.StatusNotFound, map[string]string{"error": err.Error(), "code": "music_reference_outdated"})
+		return
+	}
+	if errors.Is(err, errMAAutoplayRefused) {
+		jsonResponse(w, http.StatusBadGateway, map[string]string{"error": err.Error(), "code": "music_autoplay_refused"})
 		return
 	}
 	jsonResponse(w, status, map[string]string{"error": err.Error()})
@@ -645,7 +667,17 @@ func (a *API) UIReadySignal() <-chan struct{} {
 
 func (a *API) markUIReady() {
 	a.UIReadySignal()
-	a.uiReadyOnce.Do(func() { close(a.uiReadyCh) })
+	a.uiReadyOnce.Do(func() {
+		close(a.uiReadyCh)
+		if a.UIReadyMarker == "" {
+			return
+		}
+		// The runtime directory is tmpfs: the marker means "ready in this
+		// boot", like MUPIBOX_UI_READY in this boot's journal.
+		if err := os.WriteFile(a.UIReadyMarker, nil, 0o644); err != nil {
+			log.Printf("UI ready marker not written: %v", err)
+		}
+	})
 }
 
 func (a *API) backgroundContext() context.Context {
@@ -3384,7 +3416,7 @@ func (a *API) execute(w http.ResponseWriter, cmd core.Command) {
 		problem(w, http.StatusForbidden, err)
 		return
 	}
-	if (cmd.Action == "volume" || cmd.Action == "volume_delta") && a.nowPlaying().Source == "music-assistant" {
+	if (cmd.Action == "volume" || cmd.Action == "volume_delta") && a.volumeFollowsMusicAssistant() {
 		relative := cmd.Action == "volume_delta"
 		if _, err := a.setSendspinBoxVolume(context.Background(), int(cmd.Value), relative); err != nil {
 			problem(w, http.StatusBadGateway, err)
@@ -3392,6 +3424,24 @@ func (a *API) execute(w http.ResponseWriter, cmd core.Command) {
 		}
 		jsonResponse(w, http.StatusOK, a.Player.Status())
 		return
+	}
+	// Right after a start the screen still shows the previous player. The
+	// title that just started is playing, so "toggle" means pause. "stop" is
+	// left out: the screen sends it on its own to clear the previous player.
+	action := map[string]string{"play": "play", "pause": "pause", "toggle": "pause", "next": "next", "previous": "previous"}[cmd.Action]
+	if action != "" {
+		follows, err := a.awaitMusicAssistantStart(context.Background())
+		if err == nil && follows {
+			err = a.controlLocalMusicAssistant(context.Background(), action)
+		}
+		if err != nil {
+			problem(w, http.StatusBadGateway, err)
+			return
+		}
+		if follows {
+			jsonResponse(w, http.StatusOK, a.Player.Status())
+			return
+		}
 	}
 	if err := a.pauseSpotifyIfPlaying(cmd.Action); err != nil {
 		problem(w, http.StatusConflict, err)

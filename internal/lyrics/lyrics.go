@@ -141,8 +141,16 @@ func cacheKey(q Query) string {
 	return hex.EncodeToString(sum[:16])
 }
 
+// lyricsCacheTTL bounds how long a resolved lyric is reused. The disk cache
+// keeps every entry; memory only holds the most recently used ones, so a
+// long-running box does not keep each track it ever played in RAM.
+const (
+	lyricsCacheTTL        = 30 * 24 * time.Hour
+	lyricsMemoryCacheSize = 256
+)
+
 func (r *Resolver) getCache(key string) (Result, bool) {
-	const ttl = 30 * 24 * time.Hour
+	ttl := lyricsCacheTTL
 	r.mu.Lock()
 	entry, ok := r.memory[key]
 	r.mu.Unlock()
@@ -159,17 +167,37 @@ func (r *Resolver) getCache(key string) (Result, bool) {
 	if json.Unmarshal(data, &entry) != nil || time.Since(entry.FetchedAt) > ttl {
 		return Result{}, false
 	}
-	r.mu.Lock()
-	r.memory[key] = entry
-	r.mu.Unlock()
+	r.remember(key, entry)
 	return entry.Result, true
+}
+
+// remember stores entry in the bounded memory cache: expired entries go
+// first, then the oldest fetched ones.
+func (r *Resolver) remember(key string, entry cacheEntry) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.memory[key]; !ok && len(r.memory) >= lyricsMemoryCacheSize {
+		for k, e := range r.memory {
+			if time.Since(e.FetchedAt) > lyricsCacheTTL {
+				delete(r.memory, k)
+			}
+		}
+		for len(r.memory) >= lyricsMemoryCacheSize {
+			oldestKey, oldest := "", time.Time{}
+			for k, e := range r.memory {
+				if oldestKey == "" || e.FetchedAt.Before(oldest) {
+					oldestKey, oldest = k, e.FetchedAt
+				}
+			}
+			delete(r.memory, oldestKey)
+		}
+	}
+	r.memory[key] = entry
 }
 
 func (r *Resolver) putCache(key string, result Result) {
 	entry := cacheEntry{FetchedAt: time.Now().UTC(), Result: result}
-	r.mu.Lock()
-	r.memory[key] = entry
-	r.mu.Unlock()
+	r.remember(key, entry)
 	if strings.TrimSpace(r.CacheDir) == "" {
 		return
 	}

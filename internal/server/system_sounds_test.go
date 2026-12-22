@@ -53,6 +53,9 @@ func TestSystemSoundCommandUsesCentralBusAndLiveBoxVolume(t *testing.T) {
 		if !strings.Contains(args, "--volume="+strconv.Itoa(volume)) {
 			t.Fatalf("box volume %d was not preserved: %s", volume, args)
 		}
+		if !strings.Contains(args, "--audio-format=float") {
+			t.Fatalf("a WAV system sound would be silent at a low box volume: %s", args)
+		}
 	}
 }
 

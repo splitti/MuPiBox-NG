@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"log"
 	"math"
 	"os"
 	"os/exec"
@@ -42,9 +43,24 @@ const (
 	// (and a pw-link process every linkCheckBlocks) on an idle Pi.
 	demandTTL       = 4 * time.Second
 	linkCheckBlocks = 70 // ~3 s at 43 ms per block
+
+	// A capture that hangs while its links are negotiated keeps the whole
+	// audio bus waiting: the player shows "playing", but nothing is audible.
+	// Only ending the process releases the bus. A block normally arrives
+	// every 43 ms, the first one within a second after the start.
+	firstBlockTimeout = 5 * time.Second
+	nextBlockTimeout  = 3 * time.Second
+
+	// Another hanging capture would silence the bus again, so the pause
+	// before the next attempt doubles each time.
+	minStallPause = 10 * time.Second
+	maxStallPause = 5 * time.Minute
 )
 
-var errAnalyzerIdle = errors.New("audio analysis idle")
+var (
+	errAnalyzerIdle    = errors.New("audio analysis idle")
+	errAnalyzerStalled = errors.New("audio capture delivers no data")
+)
 
 var bandCenters = [...]float64{63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 8000, 10000, 12500, 14000, 16000}
 
@@ -70,6 +86,10 @@ type Analyzer struct {
 	wake      chan struct{}
 	window    [blockFrames]float64
 
+	firstBlock time.Duration // see firstBlockTimeout
+	nextBlock  time.Duration // see nextBlockTimeout
+	stallPause time.Duration // pause after the next stall; Run only
+
 	// Reused FFT workspace. Keeping this in the Analyzer avoids allocating
 	// ~32 KiB every ~43 ms on small Pis while still measuring real frequency
 	// ranges rather than isolated center-frequency probes.
@@ -80,7 +100,10 @@ type Analyzer struct {
 }
 
 func New() *Analyzer {
-	a := &Analyzer{wake: make(chan struct{}, 1)}
+	a := &Analyzer{
+		wake: make(chan struct{}, 1), firstBlock: firstBlockTimeout,
+		nextBlock: nextBlockTimeout, stallPause: minStallPause,
+	}
 	for i := range a.window {
 		a.window[i] = 0.5 - 0.5*math.Cos(2*math.Pi*float64(i)/float64(blockFrames-1))
 	}
@@ -138,16 +161,40 @@ func (a *Analyzer) Run(ctx context.Context) {
 			return
 		}
 		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, errAnalyzerIdle) {
+			pause := 800 * time.Millisecond
+			if errors.Is(err, errAnalyzerStalled) {
+				pause = a.stallPause
+				a.stallPause = min(2*a.stallPause, maxStallPause)
+				log.Printf("audio analysis: %v, ended it to free the audio bus; next attempt in %s", err, pause)
+			}
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(800 * time.Millisecond):
+			case <-time.After(pause):
 			}
 		}
 	}
 }
 
-func (a *Analyzer) runOnce(ctx context.Context) error {
+func (a *Analyzer) runOnce(parent context.Context) error {
+	// Every block rearms the timer. When it expires, the context kills the
+	// capture and a pw-link that hangs along with it.
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	var stalled atomic.Bool
+	timer := time.AfterFunc(a.firstBlock, func() {
+		stalled.Store(true)
+		cancel()
+	})
+	defer timer.Stop()
+	err := a.capture(ctx, func() { timer.Reset(a.nextBlock) })
+	if stalled.Load() && parent.Err() == nil {
+		return errAnalyzerStalled
+	}
+	return err
+}
+
+func (a *Analyzer) capture(ctx context.Context, received func()) error {
 	cmd := exec.CommandContext(ctx,
 		"pw-record",
 		"-a",
@@ -186,8 +233,12 @@ func (a *Analyzer) runOnce(ctx context.Context) error {
 			_ = cmd.Wait()
 			return errAnalyzerIdle
 		}
+		received()
 		a.processPCMBlock(buf)
 		blocks++
+		if blocks == linkCheckBlocks {
+			a.stallPause = minStallPause // this capture works
+		}
 		// Recreate explicit monitor links after a PipeWire bus restart/output
 		// switch. pw-record itself stays alive when its source node disappears,
 		// so without this check it would otherwise keep delivering silence.

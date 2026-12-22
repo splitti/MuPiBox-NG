@@ -44,6 +44,12 @@ type reply struct {
 // still cover Wi-Fi dropouts and the skip-back buttons.
 var cacheArgs = []string{"--cache-secs=300", "--demuxer-max-bytes=24MiB", "--demuxer-max-back-bytes=8MiB"}
 
+// FloatOutput makes mpv apply its volume in floating point. With 16- and
+// 24-bit sources (WAV, FLAC, CD) mpv otherwise rounds the gain to 1/256: up to
+// 12 % that is zero, so the title plays in complete silence, and the next
+// steps are uneven. Lossy formats are decoded to float anyway.
+const FloatOutput = "--audio-format=float"
+
 var opticalTrackPath = regexp.MustCompile("^cdda:///dev/(sr(?:0|[1-9][0-9]?))/track/([1-9][0-9]?)$")
 
 func (*MPV) Name() string { return "mpv" }
@@ -76,7 +82,7 @@ func (m *MPV) Load(ctx context.Context, path string, volume int) (err error) {
 		}
 	}()
 	socket := filepath.Join(m.dir, "ipc")
-	args := []string{"--no-config", "--no-video", "--no-terminal", "--input-default-bindings=no", "--input-vo-keyboard=no", "--idle=yes", "--keep-open=yes", "--pause=yes", "--volume=" + fmt.Sprint(volume), "--input-ipc-server=" + socket}
+	args := []string{"--no-config", "--no-video", "--no-terminal", "--input-default-bindings=no", "--input-vo-keyboard=no", "--idle=yes", "--keep-open=yes", "--pause=yes", "--volume=" + fmt.Sprint(volume), FloatOutput, "--input-ipc-server=" + socket}
 	args = append(args, cacheArgs...)
 	if debuglog.Enabled() {
 		// mpv's own messages (stream, demuxer, audio output) on stderr, i.e.
