@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -57,6 +58,26 @@ var probeSendspinPipewire = func(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("inspect local Sendspin audio: %w", err)
 	}
 	return pipewireSendspinStreamRunning(output)
+}
+
+// sendspinUnitCgroupEvents is the cgroup v2 status file of the Sendspin
+// service. Standby freezes that service (cmd/mupibox-system-agent/standby.go).
+var sendspinUnitCgroupEvents = "/sys/fs/cgroup/system.slice/mupibox-sendspin.service/cgroup.events"
+
+// sendspinUnitFrozen reports whether the Sendspin service is frozen. A frozen
+// player cannot play, but PipeWire keeps its open output stream in the running
+// state for as long as it stays frozen.
+var sendspinUnitFrozen = func() (bool, error) {
+	raw, err := os.ReadFile(sendspinUnitCgroupEvents)
+	if err != nil {
+		return false, err
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if key, value, ok := strings.Cut(strings.TrimSpace(line), " "); ok && key == "frozen" {
+			return value == "1", nil
+		}
+	}
+	return false, errors.New("cgroup.events has no frozen state")
 }
 
 // Recognize the actual local player state from Music Assistant as well as the
@@ -416,6 +437,13 @@ func (a *API) refreshSendspinActivity() bool {
 		ctx, cancel = context.WithTimeout(context.Background(), 1200*time.Millisecond)
 		pwRunning, pwErr = probeSendspinPipewire(ctx)
 		cancel()
+	}
+	// Standby freezes the player. Its stream stays running in the graph, but
+	// nothing can play. Without a readable freezer state the stream counts.
+	if pwErr == nil && pwRunning {
+		if frozen, err := sendspinUnitFrozen(); err == nil && frozen {
+			pwRunning = false
+		}
 	}
 
 	// Verify that an explicitly paused queue has not ended or been emptied.
