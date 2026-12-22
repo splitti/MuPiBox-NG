@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -37,13 +38,18 @@ type displayAdminStatus struct {
 	DietPiDisplay          bool                     `json:"dietpi_display_available"`
 	TouchRotationAvailable bool                     `json:"touch_rotation_available"`
 	TouchRotation          int                      `json:"touch_rotation"`
+	TouchDriverAvailable   bool                     `json:"touch_driver_available"`
+	TouchDriverEnabled     bool                     `json:"touch_driver_enabled"`
 	Connectors             []displayConnectorStatus `json:"connectors"`
 }
 
 var drmCardConnector = regexp.MustCompile(`^card[0-9]+-(.+)$`)
 
+// displayBootConfigPaths is a hook for tests.
+var displayBootConfigPaths = []string{"/boot/firmware/config.txt", "/boot/config.txt"}
+
 func currentDisplayBootConfig() (string, []string) {
-	for _, path := range []string{"/boot/firmware/config.txt", "/boot/config.txt"} {
+	for _, path := range displayBootConfigPaths {
 		raw, err := os.ReadFile(path)
 		if err == nil {
 			return path, strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
@@ -206,7 +212,7 @@ func collectDisplayAdminStatus() displayAdminStatus {
 	touchAngle, touchAvailable := touchRotationInConfig(lines)
 	return displayAdminStatus{
 		Profiles: availableDisplayProfiles(), ActiveProfile: active, ProfileManaged: managed,
-		TouchRotation: touchAngle, TouchRotationAvailable: touchAvailable,
+		TouchRotation: touchAngle, TouchRotationAvailable: touchAvailable, TouchDriverAvailable: active == waveshare43TouchProfile,
 		ProfileDSI0: dsi0, LegacyProfile: legacy, ExternalDSIConfig: externalDSI && !managed && !legacy,
 		ConfigPath: path, KMSConfigured: kms, DietPiDisplay: dietPiErr == nil,
 		Connectors: collectDisplayConnectors(),
@@ -341,6 +347,11 @@ func (a *API) registerDisplayRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/admin/display", func(w http.ResponseWriter, r *http.Request) {
 		status := collectDisplayAdminStatus()
+		if a.Store != nil {
+			if settings, ok, err := a.Store.LoadBoxSettings(); err == nil && ok {
+				status.TouchDriverEnabled = settings.Display.Waveshare43TouchDriver
+			}
+		}
 		uiRotation := a.selectedNativeUIRotation(status.Connectors, status.ActiveProfile)
 		for i := range status.Connectors {
 			if strings.HasPrefix(status.Connectors[i].ID, "DSI-") {
@@ -413,6 +424,56 @@ func (a *API) registerDisplayRoutes(mux *http.ServeMux) {
 			return
 		}
 		jsonResponse(w, http.StatusOK, map[string]any{"changed": changed, "reboot_required": changed})
+	})
+
+	// The opt-in userspace touch driver for the Waveshare 4.3" DSI panel
+	// (classic #187). Enabling requires that display profile; a failed start
+	// is undone and not saved.
+	mux.HandleFunc("PUT /api/admin/display/touch-driver", func(w http.ResponseWriter, r *http.Request) {
+		if a.Store == nil {
+			problem(w, http.StatusServiceUnavailable, errors.New("box settings unavailable"))
+			return
+		}
+		var input struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := decode(w, r, &input); err != nil {
+			problem(w, http.StatusBadRequest, err)
+			return
+		}
+		settings, exists, err := a.Store.LoadBoxSettings()
+		if err != nil || !exists {
+			problem(w, http.StatusInternalServerError, errors.New("cannot load box settings for the touch driver"))
+			return
+		}
+		if input.Enabled && collectDisplayAdminStatus().ActiveProfile != waveshare43TouchProfile {
+			problem(w, http.StatusConflict, errors.New("the touch driver is only for the Waveshare 4.3\" DSI display profile"))
+			return
+		}
+		if !input.Enabled {
+			settings.Display.Waveshare43TouchDriver = false
+			if err := a.Store.SaveBoxSettings(settings); err != nil {
+				problem(w, http.StatusInternalServerError, err)
+				return
+			}
+		}
+		changed, status, agentErr := a.applyWaveshare43Touch(r.Context(), input.Enabled)
+		if agentErr != nil {
+			if input.Enabled {
+				_, _, _ = a.applyWaveshare43Touch(context.Background(), false)
+			}
+			problem(w, http.StatusBadGateway, agentErr)
+			return
+		}
+		if input.Enabled {
+			settings.Display.Waveshare43TouchDriver = true
+			if err := a.Store.SaveBoxSettings(settings); err != nil {
+				_, _, _ = a.applyWaveshare43Touch(context.Background(), false)
+				problem(w, http.StatusInternalServerError, err)
+				return
+			}
+		}
+		jsonResponse(w, http.StatusOK, map[string]any{"changed": changed, "status": status, "enabled": input.Enabled})
 	})
 
 	// Only changes the Qt scene. Unlike /mode, this endpoint does not
@@ -527,4 +588,37 @@ func (a *API) registerDisplayRoutes(mux *http.ServeMux) {
 		}
 		jsonResponse(w, http.StatusOK, map[string]any{"changed": true, "reboot_required": true})
 	})
+}
+
+const waveshare43TouchProfile = "waveshare-4.3-dsi-800x480"
+
+// applyWaveshare43Touch hands the touch driver choice to the system agent.
+func (a *API) applyWaveshare43Touch(ctx context.Context, enabled bool) (bool, string, error) {
+	if a.Connectivity == nil {
+		return false, "", errors.New("system agent unavailable")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return a.Connectivity.SetWaveshare43Touch(ctx, enabled)
+}
+
+// syncWaveshare43Touch aligns the agent with the saved choice at start, also
+// after a backup restore. The agent starts a remembered driver on its own at
+// boot, before the UI needs touch.
+func (a *API) syncWaveshare43Touch() {
+	if a.Store == nil {
+		return
+	}
+	settings, ok, err := a.Store.LoadBoxSettings()
+	if err != nil || !ok {
+		return
+	}
+	enabled := settings.Display.Waveshare43TouchDriver
+	_, status, err := a.applyWaveshare43Touch(context.Background(), enabled)
+	switch {
+	case err != nil:
+		log.Printf("display: Waveshare 4.3 touch driver (enabled=%t) not applied: %v", enabled, err)
+	case enabled:
+		log.Printf("display: Waveshare 4.3 touch driver: %s", status)
+	}
 }

@@ -1327,6 +1327,11 @@
    <p class="hint" data-i18n="display_touch_rotation_hint">Nur die Berührungskoordinaten am Waveshare 5″ / vc4-kms-dsi-7inch umdrehen; die sichtbare Oberfläche bleibt unverändert. Neustart erforderlich.</p>
    <div class="toolbar"><button id="display-touch-rotation-apply" type="button" data-i18n="display_touch_rotation_apply">Touch-Rotation übernehmen</button></div>
   </div>
+  <div id="display-touch-driver-row" hidden>
+   <label class="toggle"><input id="display-touch-driver" type="checkbox"> <span data-i18n="display_touch_driver">Touch-Treiber für Waveshare 4,3″ DSI verwenden</span></label>
+   <p class="hint" data-i18n="display_touch_driver_hint">Nur einschalten, wenn der Touch am Waveshare 4,3″ trotz richtigem Displayprofil nicht reagiert. MuPiBox liest den Touch-Controller dann selbst statt über den Kernel-Treiber. Ausschalten stellt den Kernel-Treiber wieder her.</p>
+   <p id="display-touch-driver-status" class="hint"></p>
+  </div>
   <p id="display-dietpi-unavailable" class="warning-inline" data-i18n="display_dietpi_unavailable" hidden>dietpi-display ist auf diesem System nicht verfügbar. Profilverwaltung funktioniert weiterhin, Modus und Rotation müssen dann systemseitig konfiguriert werden.</p>
  </fieldset>
  <fieldset><legend data-i18n="power_setup_title">Stromversorgung &amp; Power</legend>

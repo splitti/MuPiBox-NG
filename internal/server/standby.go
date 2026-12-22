@@ -624,6 +624,7 @@ func (a *API) StartStandbyManager(ctx context.Context) {
 	notePowerEvent(fmt.Sprintf("backend-started uptime=%ds", uptimeSeconds()))
 	go a.applyPowerKeyMode(settings.Power.StandbyEnabled)
 	go a.recoverDisplaySignal(ctx)
+	go a.syncWaveshare43Touch()
 	go func() {
 		for ctx.Err() == nil {
 			path := ""

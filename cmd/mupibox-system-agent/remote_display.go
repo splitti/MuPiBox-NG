@@ -81,12 +81,14 @@ func uinputSetBit(fd int, nr uintptr, value int) error {
 	return ioctlRaw(fd, request, uintptr(value))
 }
 
-func newVirtualTouch(width, height int) (*virtualTouch, error) {
+// createUinputTouch creates a single-touch absolute touchscreen through
+// uinput. Qt/libinput hot-plugs it like a kernel touchscreen.
+func createUinputTouch(name string, width, height int) (*os.File, error) {
 	file, err := os.OpenFile("/dev/uinput", os.O_WRONLY|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, fmt.Errorf("open /dev/uinput: %w", err)
 	}
-	fail := func(err error) (*virtualTouch, error) {
+	fail := func(err error) (*os.File, error) {
 		_ = file.Close()
 		return nil, err
 	}
@@ -102,7 +104,7 @@ func newVirtualTouch(width, height int) (*virtualTouch, error) {
 		}
 	}
 	var dev uinputUserDev
-	copy(dev.Name[:], "MuPiBox Remote Touch")
+	copy(dev.Name[:], name)
 	dev.ID = uinputID{BusType: 0x03, Vendor: 0x4d50, Product: 0x424f, Version: 1}
 	dev.AbsMin[absX], dev.AbsMin[absY] = 0, 0
 	dev.AbsMax[absX], dev.AbsMax[absY] = int32(width-1), int32(height-1)
@@ -115,6 +117,14 @@ func newVirtualTouch(width, height int) (*virtualTouch, error) {
 	}
 	// Give udev/libinput a moment to expose the hot-plugged touchscreen to Qt.
 	time.Sleep(150 * time.Millisecond)
+	return file, nil
+}
+
+func newVirtualTouch(width, height int) (*virtualTouch, error) {
+	file, err := createUinputTouch("MuPiBox Remote Touch", width, height)
+	if err != nil {
+		return nil, err
+	}
 	return &virtualTouch{file: file}, nil
 }
 
