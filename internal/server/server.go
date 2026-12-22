@@ -590,6 +590,13 @@ type API struct {
 	ttsPreRenderCancel      context.CancelFunc
 	ttsPreRenderWG          sync.WaitGroup
 
+	// Power-off by a timer, see timer_poweroff.go.
+	timerFireMu          sync.Mutex // one at a time, with its shutdown sound
+	timerPowerMu         sync.Mutex // hand-over and cancel; guards the fields below
+	timerPowerAcceptedAt time.Time
+	sleepPoweroffGen     uint64      // a new value withdraws a pending power-off
+	sleepPoweroffFiring  atomic.Bool // the shutdown sound is playing
+
 	// RequireAdminPassword enforces the first-run password (audit
 	// FINDING-011): until an Admin password exists, the Admin API only
 	// answers the setup routes (see adminSetupRoute). The backend binary
@@ -2626,6 +2633,16 @@ func (a *API) Handler() http.Handler {
 		// endpoint, which asks for an explicit confirmation of sources other
 		// than releases.mupibox.de (audit FINDING-012).
 		v.Update = current.Update
+		// The Waveshare 4.3" touch driver runs as root in the system agent and
+		// is switched only through PUT /api/admin/display/touch-driver.
+		v.Display.Waveshare43TouchDriver = current.Display.Waveshare43TouchDriver
+		// The Qt scene rotation is set only through PUT
+		// /api/admin/display/ui-rotation. The admin settings page rebuilds the
+		// display object from its form fields without these keys, so taking
+		// them from the payload reset a chosen rotation on every save.
+		v.Display.NativeUIRotation = current.Display.NativeUIRotation
+		v.Display.NativeUIRotationConfigured = current.Display.NativeUIRotationConfigured
+		v.Display.NativeUIRotationPolicyVersion = current.Display.NativeUIRotationPolicyVersion
 		// Community theme IDs are never trusted from the settings payload.
 		// Reject absent or broken installed themes before persisting the choice.
 		if strings.Contains(v.Theme, ".") {

@@ -21,6 +21,7 @@ import (
 type pluginSDKCapability struct {
 	Method     string `json:"method"`
 	Permission string `json:"permission,omitempty"`
+	Also       string `json:"also,omitempty"` // a second permission the method needs
 	TouchOnly  bool   `json:"touchOnly,omitempty"`
 }
 
@@ -39,6 +40,10 @@ var pluginSDKCapabilities = []pluginSDKCapability{
 	{Method: "audio.music.pause", Permission: "audio"}, {Method: "audio.music.resume", Permission: "audio"},
 	{Method: "audio.music.hold", Permission: "audio"}, {Method: "audio.music.restore", Permission: "audio"},
 	{Method: "audio.music.stop", Permission: "audio"}, {Method: "audio.music.volume", Permission: "audio"},
+	{Method: "audio.recording.play", Permission: "audio", Also: "shared-assets", TouchOnly: true},
+	{Method: "audio.recording.stop", Permission: "audio", Also: "shared-assets", TouchOnly: true},
+	{Method: "audio.recording.wait", Permission: "audio", Also: "shared-assets", TouchOnly: true},
+	{Method: "audio.recording.status", Permission: "audio", Also: "shared-assets", TouchOnly: true},
 	{Method: "tts.status", Permission: "audio"}, {Method: "tts.speak", Permission: "audio"},
 	{Method: "tts.stop", Permission: "audio"}, {Method: "tts.wait", Permission: "audio"},
 	{Method: "tts.prepare", Permission: "audio"},
@@ -97,11 +102,12 @@ func pluginSDKCapabilityList(permissions []string, touchSession bool) map[string
 	}
 	methods := make([]map[string]any, 0, len(pluginSDKCapabilities))
 	for _, cap := range pluginSDKCapabilities {
+		allowed := (cap.Permission == "" || granted[cap.Permission]) && (cap.Also == "" || granted[cap.Also])
 		methods = append(methods, map[string]any{
 			"method": cap.Method, "permission": cap.Permission,
-			"granted":   cap.Permission == "" || granted[cap.Permission],
+			"granted":   allowed,
 			"touchOnly": cap.TouchOnly,
-			"available": (cap.Permission == "" || granted[cap.Permission]) && (!cap.TouchOnly || touchSession),
+			"available": allowed && (!cap.TouchOnly || touchSession),
 		})
 	}
 	return map[string]any{"apiVersion": "1", "sdkRevision": "1.2", "libraryTrackReferences": true, "touchSession": touchSession, "methods": methods}

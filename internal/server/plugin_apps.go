@@ -569,11 +569,18 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		}
 		touchCameraSessions.revokeApp(r.PathValue("id"))
 		pluginTouchTokens.revokeApp(r.PathValue("id"))
+		if err := webShares.revokeAll(r.PathValue("id")); err != nil {
+			problem(w, 500, errors.New("could not revoke the registered browsers"))
+			return
+		}
 		if err := manager.Remove(r.PathValue("id")); err != nil {
 			problem(w, 404, err)
 			return
 		}
-		webShares.revokeApp(r.PathValue("id"))
+		// Again for a browser that was paired while the app was removed.
+		if err := webShares.revokeAll(r.PathValue("id")); err != nil {
+			log.Printf("CommunityApps: cannot revoke registered browsers: %v", err)
+		}
 		if err := a.pluginTimers.clearApp(r.PathValue("id")); err != nil {
 			problem(w, 500, errors.New("could not persist timer removal"))
 			return
@@ -950,7 +957,7 @@ if(touch)window.addEventListener("mupi-timer-due",e=>{
 window.addEventListener("message",async(e)=>{
  if(e.source!==frame.contentWindow || !e.data || e.data.kind!=="mupi.invoke")return;
  const {seq,method,payload}=e.data;
-if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.capabilities","device.info","device.system","device.display","device.audio","device.metrics","library.folders","library.tracks","library.play","playback.status","playback.queue","playback.transport","playback.control","playback.seek","playback.volume","playback.select","optical.list","optical.disc","optical.play","optical.status","optical.transport","optical.seek","optical.metadata","optical.drive","storage.get","storage.set","config.get","timer.set","timer.list","timer.cancel","audio.note","audio.chord","audio.clip","audio.sample.prepare", "audio.sample.play","audio.sample.stop","audio.sample.volume","audio.music.prepare","audio.music.pause","audio.music.resume","audio.music.hold","audio.music.restore","audio.music.play","audio.music.stop","audio.music.volume","camera.list","camera.modes","camera.start","camera.preview","camera.capture","camera.stop","photos.save","photos.list","photos.get","photos.delete","photos.album.list","photos.album.page","photos.album.get","photos.album.import","shared.list","shared.read","covers.sample","coloring.list","coloring.get","tts.status","tts.speak","tts.stop","tts.wait","tts.prepare","links.list","links.open","homeassistant.list","homeassistant.command","weather.forecast","app.exit"].includes(method))return;
+if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.capabilities","device.info","device.system","device.display","device.audio","device.metrics","library.folders","library.tracks","library.play","playback.status","playback.queue","playback.transport","playback.control","playback.seek","playback.volume","playback.select","optical.list","optical.disc","optical.play","optical.status","optical.transport","optical.seek","optical.metadata","optical.drive","storage.get","storage.set","config.get","timer.set","timer.list","timer.cancel","audio.note","audio.chord","audio.clip","audio.sample.prepare", "audio.sample.play","audio.sample.stop","audio.sample.volume","audio.music.prepare","audio.music.pause","audio.music.resume","audio.music.hold","audio.music.restore","audio.music.play","audio.music.stop","audio.music.volume","camera.list","camera.modes","camera.start","camera.preview","camera.capture","camera.stop","photos.save","photos.list","photos.get","photos.delete","photos.album.list","photos.album.page","photos.album.get","photos.album.import","shared.list","shared.read","covers.sample","coloring.list","coloring.get","audio.recording.play","audio.recording.stop","audio.recording.wait","audio.recording.status","tts.status","tts.speak","tts.stop","tts.wait","tts.prepare","links.list","links.open","homeassistant.list","homeassistant.command","weather.forecast","app.exit"].includes(method))return;
  if(inFlight>=16)return;
  inFlight++;
  try{
@@ -1089,7 +1096,7 @@ window.__MUPIBOX_BRIDGE__={
    if(pending.size>32)return reject(Error("too many bridge requests"));
    const id=++seq;pending.set(id,{resolve,reject});
    window.parent.postMessage({kind:"mupi.invoke",seq:id,method,payload},"*");
-   setTimeout(()=>{if(pending.has(id)){pending.delete(id);reject(Error("bridge timeout"))}},method==="tts.speak"?50000:(method==="tts.wait"?20000:(method.startsWith("photos.")?30000:8000)));
+   setTimeout(()=>{if(pending.has(id)){pending.delete(id);reject(Error("bridge timeout"))}},method==="tts.speak"?50000:(method==="tts.wait"||method==="audio.recording.wait"?20000:(method.startsWith("photos.")?30000:8000)));
   });
  },
  subscribe:function(fn){handlers.add(fn);return()=>handlers.delete(fn)}

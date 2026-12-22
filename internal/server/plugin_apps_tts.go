@@ -81,7 +81,11 @@ func (g *pluginSpeechGate) beginKind(key string, parent context.Context, kind st
 	now := time.Now()
 	if prev := g.slots[key]; prev != nil {
 		followedByClip := kind == "clip" && prev.kind == "tts" && prev.state == "completed"
-		if prev.busy || (now.Sub(prev.started) < pluginSpeechCooldown && !followedByClip) {
+		cooldown := pluginSpeechCooldown
+		if kind == pluginRecordingKind {
+			cooldown = pluginRecordingGap
+		}
+		if prev.busy || (now.Sub(prev.started) < cooldown && !followedByClip) {
 			return nil, false
 		}
 	}
@@ -246,6 +250,7 @@ func (a *API) playPluginSpeech(key string, run *pluginSpeechSlot, path string) e
 		defer deadline.Stop()
 		ticker := time.NewTicker(pollEvery)
 		defer ticker.Stop()
+		checked := time.Now()
 		for {
 			select {
 			case <-run.ctx.Done():
@@ -255,6 +260,14 @@ func (a *API) playPluginSpeech(key string, run *pluginSpeechSlot, path string) e
 				communitySpeechGate.finish(key, run, "error")
 				return
 			case <-ticker.C:
+				// A recording can last minutes, long enough for bedtime to begin.
+				if run.kind == pluginRecordingKind && time.Since(checked) >= pluginRecordingRecheck {
+					checked = time.Now()
+					if a.StandbyActive() || a.parentalPlaybackAllowed("games") != nil {
+						communitySpeechGate.finish(key, run, "stopped")
+						return
+					}
+				}
 				run.pollMu.Lock()
 				if run.ctx.Err() != nil {
 					run.pollMu.Unlock()
@@ -263,7 +276,7 @@ func (a *API) playPluginSpeech(key string, run *pluginSpeechSlot, path string) e
 				}
 				snap, err := backend.Snapshot()
 				finished := snap.Duration > 0 && snap.Position >= snap.Duration-0.05-tailSkip
-				if run.kind == "tts" && a.Player != nil && err == nil && !snap.Ended && !finished {
+				if run.kind != "clip" && a.Player != nil && err == nil && !snap.Ended && !finished {
 					target := a.currentBoxVolume()
 					if target != volume && backend.Volume(target) == nil {
 						volume = target

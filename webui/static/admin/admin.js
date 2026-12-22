@@ -1440,7 +1440,7 @@ function fillSettings(v){
  field('standby_enabled').checked=!!v.power.standby_enabled;
  field('standby_led_percent').value=Number(v.power.standby_led_percent||0);
  field('standby_battery_shutdown_percent').value=Number(v.power.standby_battery_shutdown_percent||20);
- field('standby_long_press').checked=!v.power.standby_long_press_disabled;field('standby_usb_wifi_off').checked=!!v.power.standby_usb_wifi_off;field('standby_bluetooth_off').checked=!!v.power.standby_bluetooth_off;
+ field('standby_long_press').checked=!v.power.standby_long_press_disabled;field('standby_usb_wifi_off').checked=!!v.power.standby_usb_wifi_off;field('standby_bluetooth_off').checked=!!v.power.standby_bluetooth_off;field('standby_touch_wake').checked=!!v.power.standby_touch_wake;
  updateStandbyRows();
  refreshStandbyButton();
  field('bluetooth_enabled').checked=!!v.bluetooth?.enabled;
@@ -1856,8 +1856,8 @@ function renderParentalHistory(state){
  history.forEach(day=>{const row=document.createElement('div');const date=document.createElement('span');const d=new Date(day.date+'T12:00:00');date.textContent=Number.isNaN(d.getTime())?day.date:d.toLocaleDateString(locale||undefined,{weekday:'short',day:'2-digit',month:'2-digit'});const usage=document.createElement('strong');usage.textContent=parentalDuration(day.game_seconds)+(day.game_limit_minutes?' / '+(day.game_limit_minutes+Number(day.game_extension_minutes||0))+' min':'');row.append(date,usage);gameList.append(row)});
  root.append(gameList)
 }
-async function runParentalAction(action,minutes=0){
- try{const state=await request('/api/parental-control/action',{method:'POST',body:JSON.stringify({action,minutes})});renderParentalStatus(state);renderParentalHistory(state);message(t('parental_action_saved','Elternsteuerung aktualisiert.'))}
+async function runParentalAction(action,minutes=0,extra={}){
+ try{const state=await request('/api/parental-control/action',{method:'POST',body:JSON.stringify({action,minutes,...extra})});renderParentalStatus(state);renderParentalHistory(state);message(t('parental_action_saved','Elternsteuerung aktualisiert.'))}
  catch(error){message(error.message,true)}
 }
 async function createParentPairingCode(){
@@ -1900,7 +1900,7 @@ function toggleParentalUI(){
  document.querySelectorAll('[data-parental-camera-app]').forEach(input=>{input.disabled=!enabled});
  if(field('parental_block_output'))field('parental_block_output').disabled=!enabled;
  if(field('parental_block_offline'))field('parental_block_offline').disabled=!enabled;
- document.querySelectorAll('.parental-live-actions button,#parental-sleep-minutes,.parental-sleep-actions button').forEach(control=>{control.disabled=!enabled});
+ document.querySelectorAll('.parental-live-actions button,#parental-sleep-minutes,#parental-sleep-action,.parental-sleep-actions button').forEach(control=>{control.disabled=!enabled});
  // The parents' pairing entry is only offered once parental controls have
  // actually been saved as enabled, never for an unsaved checkbox change.
  const parentApp=$('parental-parent-app-settings');
@@ -1938,6 +1938,13 @@ function renderParentalGameUsage(state){
  root.textContent=t('parental_games_used_today','App-Zeit heute')+': '+used+
    (state?.game_limits_enabled&&limit>0?' / '+(limit+extra)+' min':'');
 }
+// The sleep timer, and a power-off timer set in Home Assistant.
+function runningSleepTimers(state){
+ const sleep=Number(state?.sleep_timer_remaining_seconds||0),off=Number(state?.poweroff_timer_remaining_seconds||0),action=state?.sleep_timer_action||'stop',timers=[];
+ if(sleep>0)timers.push({action,seconds:sleep});
+ if(off>0&&!(sleep>0&&action==='poweroff'&&Math.abs(off-sleep)<=2))timers.push({action:'poweroff',seconds:off});
+ return timers.sort((a,b)=>a.seconds-b.seconds);
+}
 function renderParentalStatus(state){
  renderParentalGameUsage(state);
  const root=$('parental-live-status');if(!root)return;
@@ -1953,6 +1960,7 @@ function renderParentalStatus(state){
   statusItem(t('parental_status_remaining','Verbleibend'),state?.daily_limit_minutes?parentalDuration(state?.remaining_seconds_today||0):'—'),
   statusItem(t('parental_status_next','Nächste Änderung'),next)
  );
+ for(const timer of runningSleepTimers(state))root.append(statusItem(t('parental_sleep_timer','Sleep timer'),t('sleep_action_'+timer.action,timer.action)+' · '+Math.ceil(timer.seconds/60)+' min'));
  if(state?.sleep_release_at){
   const release=new Date(state.sleep_release_at);
   if(!Number.isNaN(release.getTime()))root.append(statusItem(t('parental_sleep_release_at','Schlaf-Timer-Freigabe'),release.toLocaleString(locale||undefined,{weekday:'short',hour:'2-digit',minute:'2-digit'})));
@@ -2245,12 +2253,20 @@ async function loadTouchSleepSettings(){
  try {
   const state=await request('/api/admin/parental/touch-sleep');
   $('touch-sleep-enabled').checked=!!state.enabled;
+  $('touch-sleep-default-action').value=state.default_action||'stop';
+  $('touch-sleep-remember').checked=!!state.remember_action;
+  $('touch-sleep-fade').checked=state.fade_out!==false;
+  // Offer only what this box can do. A saved default stays visible.
+  const possible=state.actions||['stop'];
+  for(const option of $('parental-sleep-action').options)option.disabled=option.hidden=!possible.includes(option.value);
+  for(const option of $('touch-sleep-default-action').options)option.disabled=option.hidden=!possible.includes(option.value)&&option.value!==state.default_action;
+  if($('parental-sleep-action').selectedOptions[0]?.disabled)$('parental-sleep-action').value='stop';
   $('touch-sleep-status').textContent=state.pin_required?t('touch_sleep_pin_on','PIN active'):t('touch_sleep_pin_off','No PIN configured');
  } catch(error) { $('touch-sleep-status').textContent=error.message }
 }
 $('touch-sleep-save').addEventListener('click',async()=>{
  const input=$('touch-sleep-pin'),clear=$('touch-sleep-clear');
- const data={enabled:$('touch-sleep-enabled').checked};
+ const data={enabled:$('touch-sleep-enabled').checked,default_action:$('touch-sleep-default-action').value,remember_action:$('touch-sleep-remember').checked,fade_out:$('touch-sleep-fade').checked};
  if(clear.checked)data.pin='';else if(input.value)data.pin=input.value;
  input.value='';
  try{await request('/api/admin/parental/touch-sleep',{method:'POST',body:JSON.stringify(data)});clear.checked=false;await loadTouchSleepSettings()}
@@ -2951,7 +2967,7 @@ max_volume:Number(field('max_volume').value),volume_step_percent:Number(field('v
  illumination:{configured:true,follow_display_idle:field('illumination_follow_display_idle').checked,follow_night:field('illumination_follow_night').checked,active_brightness:Number(field('illumination_active_brightness').value||0),idle_brightness:Number(field('illumination_idle_brightness').value||0)},
  content_display:{...(settings?.content_display||{}),mode:field('content_display_mode').value,search_enabled:field('content_search_enabled').checked,overrides:{...(settings?.content_display?.overrides||{})}},
  player:{...(settings?.player||{}),local_album_tap_mode:field('player_local_album_tap_mode')?.value||settings?.player?.local_album_tap_mode||'direct',local_album_tap_overrides:JSON.parse(field('player_local_album_tap_overrides')?.value||JSON.stringify(settings?.player?.local_album_tap_overrides||{})),mode:field('player_mode').value,mini_player_size:field('mini_player_size').value,cover_launch_animation:field('player_cover_launch_animation').value,source_badges:field('player_source_badges').value,listening_badges:field('player_listening_badges').value,resume_positions:field('player_resume_positions').value,startup_resume:field('player_startup_resume').value,seek_buttons:field('player_seek_buttons').value,seek_step_seconds:Number(field('player_seek_step').value||10),visualizer_style:field('player_visualizer_style').value,visualizer_intensity:field('player_visualizer_intensity').value,visualizer_placement:field('player_visualizer_placement').value,karaoke_enabled:field('karaoke_enabled').checked,karaoke_source:field('karaoke_source').value,karaoke_display:field('karaoke_display').value,karaoke_show_previous:field('karaoke_show_previous').checked,karaoke_show_next:field('karaoke_show_next').checked,karaoke_cache:field('karaoke_cache').checked},
- power:{standby_enabled:field('standby_enabled').checked,standby_led_percent:Number(field('standby_led_percent').value),standby_battery_shutdown_percent:Number(field('standby_battery_shutdown_percent').value),standby_long_press_disabled:!field('standby_long_press').checked,standby_usb_wifi_off:field('standby_usb_wifi_off').checked,standby_bluetooth_off:field('standby_bluetooth_off').checked},
+ power:{standby_enabled:field('standby_enabled').checked,standby_led_percent:Number(field('standby_led_percent').value),standby_battery_shutdown_percent:Number(field('standby_battery_shutdown_percent').value),standby_long_press_disabled:!field('standby_long_press').checked,standby_usb_wifi_off:field('standby_usb_wifi_off').checked,standby_bluetooth_off:field('standby_bluetooth_off').checked,standby_touch_wake:field('standby_touch_wake').checked},
  wifi:{...(settings?.wifi||{})},
  bluetooth:{...(settings?.bluetooth||{}),enabled:field('bluetooth_enabled').checked},
  tts:{...(settings?.tts||{})},
@@ -6395,7 +6411,7 @@ $('parental-game-extend-15').addEventListener('click',()=>runParentalAction('ext
 $('parental-game-extend-30').addEventListener('click',()=>runParentalAction('extend_games_today',30));
 $('parental-game-reset').addEventListener('click',()=>runParentalAction('reset_games_today'));
 $('parental-override-30').addEventListener('click',()=>runParentalAction('allow_override',30));
-$('parental-sleep-start').addEventListener('click',()=>runParentalAction('sleep_timer',Number($('parental-sleep-minutes').value||60)));
+$('parental-sleep-start').addEventListener('click',()=>runParentalAction('sleep_timer',Number($('parental-sleep-minutes').value||60),{sleep_action:$('parental-sleep-action').value}));
 $('parental-sleep-cancel').addEventListener('click',()=>runParentalAction('cancel_sleep_timer'));
 $('parental-parent-pairing').addEventListener('click',createParentPairingCode);
 $('parental-open-security').addEventListener('click',()=>navigateAdmin('box','security'));
@@ -8686,7 +8702,7 @@ function updateStandbyRows(){
  $('standby-battery-row').hidden=!mupihat;
  $('standby-long-press-row').hidden=false;
  $('standby-mupihat-note').hidden=!(mupihat||standbyHardwarePowerOff);
- ['standby_led_percent','standby_battery_shutdown_percent','standby_long_press','standby_usb_wifi_off','standby_bluetooth_off'].forEach(name=>{field(name).disabled=!enabled});
+ ['standby_led_percent','standby_battery_shutdown_percent','standby_long_press','standby_usb_wifi_off','standby_bluetooth_off','standby_touch_wake'].forEach(name=>{field(name).disabled=!enabled});
 }
 async function refreshStandbyButton(){
  try{
@@ -9047,6 +9063,8 @@ function renderDisplayStatus(){
  $('display-profile-reboot').hidden=true;
  $('display-touch-rotation-row').hidden=!displayStatus.touch_rotation_available;
  $('display-touch-rotation').value=String(displayStatus.touch_rotation||0);
+ $('display-touch-driver-row').hidden=!(displayStatus.touch_driver_available||displayStatus.touch_driver_enabled);
+ $('display-touch-driver').checked=!!displayStatus.touch_driver_enabled;
  $('display-dietpi-unavailable').hidden=!!displayStatus.dietpi_display_available;
  renderDisplayProfileDetail();
  renderDisplayConnectorControls()
@@ -9102,6 +9120,15 @@ async function saveTouchRotation(){
  }catch(error){message(error.message,true)}finally{button.disabled=false}
 }
 $('display-touch-rotation-apply').onclick=saveTouchRotation;
+async function saveTouchDriver(){
+ const box=$('display-touch-driver');const enabled=box.checked;box.disabled=true;
+ try{
+  const result=await request('/api/admin/display/touch-driver',{method:'PUT',body:JSON.stringify({enabled})});
+  $('display-touch-driver-status').textContent=result.status||'';
+  message(enabled?t('display_touch_driver_on','Touch-Treiber für Waveshare 4,3″ ist eingeschaltet.'):t('display_touch_driver_off','Touch-Treiber ausgeschaltet, der Kernel-Treiber ist wieder aktiv.'));
+ }catch(error){box.checked=!enabled;message(error.message,true)}finally{box.disabled=false}
+}
+$('display-touch-driver').onchange=saveTouchDriver;
 $('display-profile').addEventListener('change',renderDisplayProfileDetail);
 $('display-connector').addEventListener('change',renderDisplayConnectorControls);
 $('display-profile-apply').onclick=saveDisplayProfile;

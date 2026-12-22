@@ -541,7 +541,7 @@
    <div class="profile-grid"><label><span data-i18n="start_sound_select">Startsound</span><select name="start_sound_id"></select></label><div class="toolbar"><button id="preview-start-sound" type="button" data-i18n="sound_preview">▶ Vorschau</button><button id="restore-start-sound" type="button" data-i18n="sound_restore_default">Standard</button></div></div>
    <label class="toggle"><input name="shutdown_sound_enabled" type="checkbox"> <span data-i18n="shutdown_sound">Shutdownsound</span></label>
    <div class="profile-grid"><label><span data-i18n="shutdown_sound_select">Shutdownsound</span><select name="shutdown_sound_id"></select></label><div class="toolbar"><button id="preview-shutdown-sound" type="button" data-i18n="sound_preview">▶ Vorschau</button><button id="restore-shutdown-sound" type="button" data-i18n="sound_restore_default">Standard</button></div></div>
-   <p class="hint" data-i18n="shutdown_sound_delay_hint">Ist ein Shutdownsound aktiviert, wartet die MuPiBox beim Herunterfahren oder Neustart bis der Ton vollständig abgespielt wurde. Dadurch dauert der Vorgang etwas länger. Ohne Shutdownsound bleibt das schnelle Herunterfahren bzw. Neustarten unverändert.</p>
+   <p class="hint" data-i18n="shutdown_sound_delay_hint">Ist ein Shutdownsound aktiviert, wartet die MuPiBox beim Herunterfahren oder Neustart bis der Ton vollständig abgespielt wurde. Dadurch dauert der Vorgang etwas länger. Ohne Shutdownsound bleibt das schnelle Herunterfahren bzw. Neustarten unverändert. Der Shutdownsound ist nie lauter als die Einschaltlautstärke.</p>
    <p id="system-sound-license" class="hint"></p>
    <div class="system-sound-custom">
     <h4 data-i18n="system_sound_custom_title">Eigene Sounds</h4>
@@ -728,6 +728,8 @@
   <label><span data-i18n="standby_led_percent">Tasten-LED im Standby %</span><input name="standby_led_percent" type="number" min="0" max="100"></label>
   <label id="standby-battery-row"><span data-i18n="standby_battery_shutdown">Im Standby trotzdem ausschalten unter % Akku</span><input name="standby_battery_shutdown_percent" type="number" min="5" max="95"></label>
   <label id="standby-long-press-row" class="toggle"><input name="standby_long_press" type="checkbox"> <span data-i18n="standby_long_press">Taste 2 Sekunden halten schaltet aus</span></label>
+  <label class="toggle"><input name="standby_touch_wake" type="checkbox"> <span data-i18n="standby_touch_wake">Im Standby durch Tippen auf das Display aufwecken</span></label>
+  <small data-i18n="standby_touch_wake_hint">Zusätzlich zur Ein/Aus-Taste weckt ein Tipp auf das Display die Box. Der weckende Tipp löst in der Oberfläche nichts aus. Die Ein/Aus-Taste bleibt nötig und funktioniert wie bisher.</small>
   <label class="toggle"><input name="standby_bluetooth_off" type="checkbox"> <span data-i18n="standby_bluetooth_off">Bluetooth nur im Standby ausschalten</span></label>
   <small data-i18n="standby_bluetooth_off_hint">Bluetooth-Funk wird im Standby abgeschaltet und beim Aufwachen ohne Neustart in den vorherigen Zustand zurückversetzt. Gekoppelte Controller bleiben gespeichert, können die Box im Standby aber nicht per Bluetooth aufwecken.</small>
   <label class="toggle"><input name="standby_usb_wifi_off" type="checkbox"> <span data-i18n="standby_usb_wifi_off">USB-WLAN-Stick im Standby abschalten</span></label>
@@ -1325,6 +1327,11 @@
    <p class="hint" data-i18n="display_touch_rotation_hint">Nur die Berührungskoordinaten am Waveshare 5″ / vc4-kms-dsi-7inch umdrehen; die sichtbare Oberfläche bleibt unverändert. Neustart erforderlich.</p>
    <div class="toolbar"><button id="display-touch-rotation-apply" type="button" data-i18n="display_touch_rotation_apply">Touch-Rotation übernehmen</button></div>
   </div>
+  <div id="display-touch-driver-row" hidden>
+   <label class="toggle"><input id="display-touch-driver" type="checkbox"> <span data-i18n="display_touch_driver">Touch-Treiber für Waveshare 4,3″ DSI verwenden</span></label>
+   <p class="hint" data-i18n="display_touch_driver_hint">Nur einschalten, wenn der Touch am Waveshare 4,3″ trotz richtigem Displayprofil nicht reagiert. MuPiBox liest den Touch-Controller dann selbst statt über den Kernel-Treiber. Ausschalten stellt den Kernel-Treiber wieder her.</p>
+   <p id="display-touch-driver-status" class="hint"></p>
+  </div>
   <p id="display-dietpi-unavailable" class="warning-inline" data-i18n="display_dietpi_unavailable" hidden>dietpi-display ist auf diesem System nicht verfügbar. Profilverwaltung funktioniert weiterhin, Modus und Rotation müssen dann systemseitig konfiguriert werden.</p>
  </fieldset>
  <fieldset><legend data-i18n="power_setup_title">Stromversorgung &amp; Power</legend>
@@ -1920,13 +1927,18 @@
    <label class="toggle"><input id="touch-sleep-enabled" type="checkbox"><span data-i18n="touch_sleep_enabled">Sleep timer on display</span></label>
    <label><span data-i18n="touch_sleep_pin">New parental PIN (4 digits)</span><input id="touch-sleep-pin" type="password" maxlength="4" inputmode="numeric" autocomplete="new-password"></label>
    <label class="toggle"><input id="touch-sleep-clear" type="checkbox"><span data-i18n="touch_sleep_clear">Remove PIN protection</span></label>
+   <label><span data-i18n="touch_sleep_default_action">Default action on the display</span><select id="touch-sleep-default-action"><option value="stop" data-i18n="sleep_action_stop">Stop playback</option><option value="standby" data-i18n="sleep_action_standby">Standby</option><option value="poweroff" data-i18n="sleep_action_poweroff">Shut down</option></select></label>
+   <label class="toggle"><input id="touch-sleep-remember" type="checkbox"><span data-i18n="touch_sleep_remember">Remember the last action chosen on the display</span></label>
+   <label class="toggle"><input id="touch-sleep-fade" type="checkbox" checked><span data-i18n="touch_sleep_fade">Fade out during the last 30 seconds</span></label>
    <button id="touch-sleep-save" type="button" data-i18n="touch_sleep_save">Save display timer settings</button>
    <span id="touch-sleep-status" aria-live="polite"></span>
   </div>
   <div class="row-grid parental-time-grid">
    <label><span data-i18n="parental_sleep_timer">Schlaf-Timer</span><select id="parental-sleep-minutes"><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60" selected>60 min</option><option value="90">90 min</option><option value="120">120 min</option></select></label>
+   <label><span data-i18n="sleep_action">At the end</span><select id="parental-sleep-action"><option value="stop" data-i18n="sleep_action_stop">Stop playback</option><option value="standby" data-i18n="sleep_action_standby">Standby</option><option value="poweroff" data-i18n="sleep_action_poweroff">Shut down</option></select></label>
    <div class="toolbar parental-sleep-actions"><button id="parental-sleep-start" type="button" data-i18n="parental_sleep_start">Timer starten</button><button id="parental-sleep-cancel" type="button" data-i18n="parental_sleep_cancel">Timer beenden</button></div>
   </div>
+  <p class="hint" data-i18n="sleep_action_hint">Playback always stops and stays locked until it is released. Standby and shutdown come on top. Standby needs a button that can wake the box. Cancelling also ends a shutdown timer set in Home Assistant. The shutdown when idle is a separate setting.</p>
   <div class="row-grid parental-time-grid">
     <label><span data-i18n="parental_sleep_release_mode">Freigabe nach Schlaf-Timer</span><select name="parental_sleep_release_mode"><option value="manual" data-i18n="parental_sleep_release_manual">Manuell</option><option value="duration" data-i18n="parental_sleep_release_duration">Nach Stunden</option><option value="clock" data-i18n="parental_sleep_release_clock">Zu einer Uhrzeit</option><option value="weekday" data-i18n="parental_sleep_release_weekday">Nach Wochentag</option></select></label>
    </div>

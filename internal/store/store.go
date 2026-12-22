@@ -94,6 +94,11 @@ type PowerSettings struct {
 	// StandbyBluetoothOff temporarily blocks Bluetooth radio only during standby.
 	// The previous radio state is restored on wake.
 	StandbyBluetoothOff bool `json:"standby_bluetooth_off"`
+	// StandbyTouchWake lets a tap on the touchscreen wake the box from
+	// standby in addition to the power button. Off by default: standby keeps
+	// touch grabbed and only the button wakes it. Standby still requires a
+	// physical power button either way.
+	StandbyTouchWake bool `json:"standby_touch_wake"`
 }
 
 // DefaultStandbyBatteryShutdownPercent applies when no threshold was stored.
@@ -276,6 +281,10 @@ type DisplaySettings struct {
 	// factory-default automatic orientation on a portrait-native DSI panel.
 	NativeUIRotation           int  `json:"native_ui_rotation,omitempty"`
 	NativeUIRotationConfigured bool `json:"native_ui_rotation_configured,omitempty"`
+	// Waveshare43TouchDriver runs the opt-in userspace touch driver for the
+	// Waveshare 4.3" DSI panel in the system agent. Only PUT
+	// /api/admin/display/touch-driver changes it.
+	Waveshare43TouchDriver bool `json:"waveshare43_touch_driver,omitempty"`
 	// PolicyVersion=0 preserves the legacy Waveshare 5-inch 180° bypass on
 	// existing installations. Since v2, a newly confirmed display rotation
 	// explicitly applies to the Qt scene, including 180° on Waveshare 5-inch.
@@ -4385,6 +4394,12 @@ func (s *Store) SaveSpotifyAuthorizedAt(at time.Time) error {
 type TouchSleepConfig struct {
 	Enabled bool   `json:"enabled"`
 	PINHash string `json:"pin_hash,omitempty"`
+	// DefaultAction and LastAction are "stop", "standby" or "poweroff";
+	// empty means stop. LastAction counts only while RememberAction is on.
+	DefaultAction  string `json:"default_action,omitempty"`
+	RememberAction bool   `json:"remember_action,omitempty"`
+	LastAction     string `json:"last_action,omitempty"`
+	NoFade         bool   `json:"no_fade,omitempty"` // stop without the 30 s fade
 }
 
 func (s *Store) LoadTouchSleepConfig() (TouchSleepConfig, error) {

@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/url"
-	"path/filepath"
 )
 
 func (v ProviderSettings) SpotifyAllowed() bool {
@@ -28,16 +26,11 @@ func (s *Store) SpotifyAllowed() bool {
 // SpotifyAllowedOnDisk is used by systemd before starting either Connect
 // backend. It opens the existing database read-only without running migrations.
 func SpotifyAllowedOnDisk(ctx context.Context, path string) (bool, error) {
-	absolute, err := filepath.Abs(path)
+	uri, err := sqliteFileURI(path, "mode=ro&_busy_timeout=1000")
 	if err != nil {
 		return false, err
 	}
-	path = filepath.ToSlash(absolute)
-	if filepath.VolumeName(absolute) != "" && path[0] != '/' {
-		path = "/" + path
-	}
-	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_busy_timeout=1000"}
-	db, err := sql.Open("sqlite3", uri.String())
+	db, err := sql.Open("sqlite3", uri)
 	if err != nil {
 		return false, err
 	}

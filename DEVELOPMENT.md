@@ -51,10 +51,35 @@ node --check webui/static/admin/admin.js
 ```
 
 The compile-only test command checks all packages; it does not execute the
-test suite. Some additional tests require runtime packaging scripts, Linux
-services, real hardware or external provider access. Those are not
-validated by the initial source CI. Use synthetic data, not production
-devices or accounts, in development and tests.
+test suite. CI runs two workflows:
+
+- **Source CI / Source checks** (every push and pull request) adds the focused Go
+  regressions, the updater, rollback and boot recovery packages, the
+  packaging and migration tests in `cmd/mupibox`, i18n, and every Node,
+  Python and shell/Python syntax check through
+  `.github/scripts/run-test-files.sh node|python|syntax`. The script runs one
+  process per file, picks up new test files on its own and fails if any file
+  fails.
+- **Full tests / Full test suite** (pull requests, `develop`, `main`) runs
+  `go test ./...`, `go test -race ./...` and the Node test files on Node 22;
+  the fast job uses Node 24.
+
+Run the same locally:
+
+```sh
+TMPDIR=/tmp go test -count=1 ./...          # short TMPDIR: Unix socket tests
+TMPDIR=/tmp go test -race -count=1 ./...
+bash .github/scripts/run-test-files.sh node
+bash .github/scripts/run-test-files.sh python
+bash .github/scripts/run-test-files.sh syntax
+python3 -B scripts/check-i18n.py
+```
+
+The QML test files (`ui/qtquick/tests/tst_*.qml`) need a Qt 6 test runner
+and are not part of CI. Some additional tests require runtime packaging
+scripts, Linux services, real hardware or external provider access. Those
+are not validated by source CI. Use synthetic data, not production devices
+or accounts, in development and tests.
 
 ## Spotify activation
 
@@ -122,6 +147,53 @@ is enabled. The public initial password and Dropbear settings are retained
 for compatibility. See [SECURITY.md](SECURITY.md). Do not use the installation
 scripts on a production device for development testing.
 
+### Update recovery state (`internal/updater`)
+
+An update keeps `/opt/mupibox-release/state/pending.json` until a real boot confirms the
+candidate or a rollback is verified. The rules the tests pin down:
+
+- The backup is proven before anything is activated. `backup-manifest.json`
+  holds the size and SHA-256 of every file, taken while copying, and the
+  database copy has to pass an SQLite integrity check. A missing, damaged or
+  uncheckable database stops the update; the box keeps its release and data.
+  Only a first installation may go on without a database.
+- The updater and boot confirmation contain no SQLite. They ask a release's
+  backend, `bin/mupibox -check-database <file>`: exit 0 and
+  `database integrity: ok`, exit 3 for a damaged database, anything else means
+  "not determined". The file is never changed.
+- A rollback first compares the backup with its manifest and checks the free
+  space. Missing or changed content ends the cycle in `recovery_failed`, and
+  the candidate stays active with its own data. A read error or a full card
+  proves nothing about the content: nothing is changed, and the next boot tries
+  again (three attempts).
+- Backups of earlier releases have no manifest. Their database must pass the
+  integrity check at rollback time. If no installed release can run it, the
+  rollback still happens, but ends as `rolled_back_unverified`.
+- The phase moves to `rollback_in_progress` before any service is stopped.
+  The backup is never restored while a stop is unconfirmed: a failed stop job
+  is accepted only if every unit is `inactive` or `failed`.
+- After the restore, the database, its SQLite sidecars and the system config
+  are compared with the backup, and `restored_at` is recorded. Later attempts
+  never restore again; they health-check the previous release and close the
+  cycle as `rolled_back`, `rolled_back_unhealthy` or `rolled_back_unverified`.
+  Only the first one counts as a clean rollback in the admin page and the logs.
+- The live update always runs the updater of the installed release, while boot
+  confirmation comes from the candidate. A change to the live updater therefore
+  takes effect one update later than a change to boot confirmation.
+- A live rollback closes the cycle only when the previous release passes its
+  health check. A listener or optional service that did not come back is
+  reported in the status error, not treated as a failed rollback.
+- Boot rollbacks are bounded by three attempts. A failed attempt reboots; the
+  last one ends in `recovery_failed` and starts the services again.
+- `mupibox-boot-confirm.service` allows the 120 s run plus a 30 s reserve, so
+  a run that reaches its own deadline still records its result and requests
+  the reboot.
+
+Results are written to `/opt/mupibox-release/state/last-boot-confirm.json` and logged as
+`boot-confirm: result=...`. All of this is covered by simulated tests only;
+power loss, slow SD cards and real systemd stop behavior still need checking
+on a recoverable test device.
+
 
 ## Community app browser pairing
 
@@ -141,6 +213,44 @@ The authenticated preview remains unchanged. Access to the general box media,
 camera, Home Assistant and touchscreen-only resources requires its respective
 existing runner. The browser never receives an Admin or touch session. Pair
 over a trusted network, using the box's HTTPS address where configured.
+
+For a device that stays in place, such as a wall tablet, the administrator can
+tick "Register this browser permanently" before showing the code. The
+time-limited session stays the default. A registration
+
+- covers one app and the folders approved at that moment. If the app declares
+  other folders later, reading them needs a new registration;
+- survives closing the browser and restarting the box. Closing the app does not
+  end it, and while the app is disabled it opens nothing;
+- ends when it is revoked in the catalog, when the app is removed, or after
+  180 days without use. At most 16 browsers can be registered for all apps
+  together;
+- is stored in `web-devices.json` in the Community App directory, with the
+  SHA-256 of its key only. The file is not part of a backup, because restoring
+  one would bring revoked browsers back. The day of the last use is written at
+  most once a day.
+
+Anyone who can use a registered browser can open the app. Register only
+devices of the household. After replacing the SD card, or restoring a backup on
+another box, pair the devices again.
+
+## Recordings in community apps
+
+`audio.recording.play`, `.stop`, `.wait` and `.status` let an app on the touch
+display play what a parent recorded on the app's Admin page. Both permissions
+`audio` and `shared-assets` are required.
+
+- Only `.ogg` and `.webm` files in the approved folders of the same app are
+  played. The host checks the file and plays a private copy, because the folder
+  is writable over SMB.
+- Recordings and speech output share one slot per app session. A second start
+  is answered with 429. Music pauses and continues afterwards, unless somebody
+  changed the playback or parental control has locked it meanwhile.
+- Every start returns a `request_id`. `wait` blocks for up to 15 seconds and
+  reports the end exactly as `completed`, `stopped` or `error`. `stop` with an
+  ID ends only that recording.
+- A recording ends with the app session, in standby, when parental control
+  locks the box, and after three minutes at the latest.
 
 ## Development and release separation
 
@@ -254,6 +364,41 @@ launch can interrupt the current app/playback, as with RFID app launch.
 Physical touchscreen and alarm-audio acceptance is still required.
 
 Touch web sessions may renew an expired token within a bounded 24-hour grace period, only from the same-origin trusted runner. A server rejection before dispatch permits a single retry; revoked or unknown sessions and other errors never replay a write. Native sessions retain their original lifetime.
+## Sleep timer actions and timed power-off
+
+The sleep timer always stops playback and locks it until the configured
+release. On top of that it can send the box into standby or switch it off. The
+action is chosen on the touch display (with the timer PIN, if one is set) or in
+an authenticated Admin session (`sleep_action` of
+`POST /api/parental-control/action`). Parent apps, MQTT and chat bots start the
+timer without an action; it then only stops playback, as before.
+
+There is one sleep timer, run by the parental control monitor, and one Home
+Assistant power-off timer. `internal/server/timer_poweroff.go` holds their
+common rules:
+
+- The earlier deadline wins and ends the other timer's power-off. The box gets
+  one shutdown sound and the system agent one request.
+- A new sleep timer replaces the running one together with its action.
+- Cancelling on the display, in Admin or from Home Assistant ends every timed
+  power-off, also while the shutdown sound plays. A cancel from Home Assistant
+  keeps the sleep timer's stop and lock. After the system agent has accepted
+  the power-off, a cancel answers 409.
+- A power-off that fails is dropped, never repeated.
+- The power button, a critical battery and the idle shutdown are not timers and
+  wait for none of this.
+
+The display and Home Assistant both show the next timed power-off. A countdown
+runs on the boot clock, so setting the wall clock does not shorten or extend
+it. A backend restart keeps the action for up to five minutes past the
+deadline. After a restart of the box only the stop and the lock remain.
+
+Standby is offered only if something can end it: the power button in standby
+mode, or the rotary encoder's push button with the action "standby". Both are
+checked in `standbyWakeSources` as they run, not only as they are configured.
+RFID cards do not wake the box today and therefore do not count. A new way to
+wake the box belongs into that function.
+
 ## Portable named-profile archive (schema 1)
 
 The password-protected Admin can export an inactive profile and restore into a new inactive profile, atomically in the existing SQLite schema. The JSON file is limited to 16 MiB and contains private listening and profile data: store it securely. It excludes credentials, PIN hashes, cached artwork, media files, shared provider positions and unscoped records. A previously PIN-protected profile requires a new PIN; account-wide Audible mode defaults to private on restore. Spotify checkpoints for the source's currently connected account are anonymized and may map to the target account only with explicit consent. Local media IDs are derived from relative paths, NAS IDs also include the source ID; matching destination media and restrictions must be configured first. Podcast feed references are hashed and mapped only against the existing target navigation, never fetched from imported URLs. Unsupported or unmapped source references are counted and shown before export; missing target references block restore rather than silently dropping data. URL-based tile restrictions block export pending a safe mapping. Full-box backups, application data and media content are unchanged.
@@ -322,3 +467,24 @@ policy. The software ceiling is not a calibrated sound-pressure limit.
 Simulated contact and routing tests do not replace physical acceptance on a
 supported Raspberry Pi with a real, verified switched jack. The public user
 documentation and screenshots must match the released Admin UI.
+
+## Waveshare 4.3-inch DSI userspace touch driver (classic #187)
+
+On some Waveshare 4.3" DSI panels the FT5x06-compatible controller answers the
+kernel `edt_ft5x06` header read with `00 ff ff`, so touch stays dead although
+the `waveshare-4.3-dsi-800x480` profile is correct. Admin → Display offers an
+opt-in driver for that profile only (`display.waveshare43_touch_driver`, off by
+default, changed only through `PUT /api/admin/display/touch-driver`). The
+system agent then unbinds the kernel driver from the one controller at 0x38,
+reads register 0x02 (touch count) and the first touch record at 0x03 with a
+combined I2C transaction and a 2 ms gap, and feeds a single-touch uinput
+device named "MuPiBox Waveshare 4.3 Touch". It polls every 20 ms when idle,
+10 ms while a finger is down and 60 ms in standby; read errors release a
+pressed contact and back off up to 2 s. Turning the option off stops polling
+and binds the kernel driver again. The agent remembers the choice in
+`/var/lib/mupibox-touch-driver` so the driver starts at boot before the UI;
+the backend re-applies the saved setting at every start.
+
+The chip behaviour comes from one reporter's hardware analysis. Tests use a
+simulated chip and sysfs only; CPU use and touch behaviour on a real panel
+are not measured yet and require confirmation on the affected hardware.

@@ -1,4 +1,9 @@
 name: Source CI
+# The fast gate for every push and pull request ("Source checks" is a
+# required check for develop). The complete Go suite, the race detector and
+# Node 22 run in full-tests.yml, so this workflow, which the CLA gate follows
+# through workflow_run, finishes as quickly as before. Every step fails the
+# job on the first failing command or test file.
 on:
   pull_request:
   push:
@@ -22,7 +27,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
       - name: Verify Go dependencies
@@ -50,19 +55,14 @@ jobs:
           node --check webui/static/admin/admin.js
           node --check webui/static/app.js
           node --check webapp/app.js
-          node webui/tests/test_admin_navigation.js
-          node webui/tests/test_admin_global_search.js
-          node webui/tests/test_admin_route_scroll.js
-          node --test webui/tests/test_admin_bug_report_details.js webui/tests/test_plugin_shared_bridge.js webui/tests/test_plugin_catalog.js
-          node --test ui/qtquick/tests/community-home.test.cjs ui/qtquick/tests/test_plugin_card_art.js ui/qtquick/tests/test_plugin_webview_scale.js
           python3 -c 'import json,pathlib; files=list(pathlib.Path("webui/static/admin/locales").glob("*.json")); assert files; [json.loads(p.read_text()) for p in files]'
       - name: Translation coverage and localized media regression
         run: |
           python3 -B scripts/check-i18n.py
           go test ./internal/server -run 'TestLocalizedMediaCounts|TestLocalizedLocalLibraryPresentation' -count=1
-      - name: Shell syntax
+      - name: Shell and Python syntax
         run: |
-          bash -n scripts/build-source.sh
+          bash .github/scripts/run-test-files.sh syntax
           python3 -B scripts/package-device-test.py --help
           python3 -B scripts/runtime-build-receipt.py --help
           python3 -B scripts/verify-device-package.py --help
@@ -70,12 +70,14 @@ jobs:
         run: |
           go test ./internal/server -run 'TestProfileCreateRenameAreNotUpserts|TestPluginHostTemplateEscapesManifestValues|TestAppManagementPage|TestCommunitySecurityTab|TestPluginTouchLocalSession|TestBrowserTerminalOriginAndSizeChecks' -count=1
           go test ./internal/pluginapps ./internal/themepacks -count=1
-      - name: Updater archive regression tests
-        run: go test ./internal/updater -run 'TestExtractTarGz|TestEngine' -count=1
+      - name: Updater, rollback and boot recovery tests
+        run: go test -count=1 ./internal/updater ./cmd/mupibox-updater ./cmd/mupibox-boot-confirm
+      - name: Packaging, unit file and migration tests
+        env:
+          CGO_ENABLED: '1'
+        run: go test -count=1 ./cmd/mupibox
       - name: Migration packaging tests
         run: |
-          python3 -B scripts/tests/test_package_device_test.py
-          python3 -B scripts/tests/test_fresh_install_archive.py
           for script in scripts/install-from-release.sh scripts/build-base-image.sh scripts/install-shell-profile.sh scripts/dietpi-autoinstall.sh scripts/build-qt-guest-runner.sh; do bash -n "$script"; done
           for profile in generic-lan generic-wifi waveshare-5-dsi-lan waveshare-5-dsi-wifi waveshare-4.3-dsi-lan waveshare-4.3-dsi-wifi; do bash scripts/build-base-image.sh --check --profile "$profile"; done
       - name: WLAN roaming guard and realtime audio tests
@@ -84,3 +86,13 @@ jobs:
           python3 -B scripts/tests/test_audio_realtime.py
       - name: CLA gate unit tests
         run: python3 -B .github/scripts/test_cla_gate.py
+      # The broad per-file runners come last, so that a stale UI or script test
+      # does not hide the result of the targeted gates above. They need no Go
+      # step and also run after an earlier failure, so one run reports every
+      # failing file; the job still fails.
+      - name: Script, packaging and CLA gate tests (all Python test files)
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/run-test-files.sh python
+      - name: Touch UI, web admin and script tests (all Node test files)
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/run-test-files.sh node

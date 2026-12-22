@@ -1,0 +1,46 @@
+name: Full tests
+# The slow part of CI, split from Source CI: every Go test, the race
+# detector and the Node test files on the older supported Node release (Source
+# CI uses Node 24). Runs for pull requests, pushes to develop and main, and on
+# demand; plain pushes to feature and fix branches are covered by their pull
+# request. Every step fails the job on the first failing command or test file.
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: full-tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  full-tests:
+    name: Full test suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Verify Go dependencies
+        run: go mod download && go mod verify
+      - name: All Go tests
+        env:
+          CGO_ENABLED: '1'
+        run: go test -count=1 -timeout=600s ./...
+      - name: Race detector, all packages
+        env:
+          CGO_ENABLED: '1'
+        run: go test -race -count=1 -timeout=1500s ./...
+      # Needs no Go step, so it also reports after a Go or race failure.
+      - name: All Node test files on Node 22
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/run-test-files.sh node

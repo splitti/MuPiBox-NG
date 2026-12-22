@@ -98,6 +98,21 @@ func (m *Manager) ApplyDietPiDisplay(ctx context.Context, connector, mode string
 
 // ApplyTouchRotation changes only the DSI touchscreen axis inversion in the
 // device-tree overlay. It never rotates the rendered picture.
+// SetWaveshare43Touch switches the opt-in userspace touch driver for the
+// Waveshare 4.3" DSI panel; the agent remembers the choice for the next boot
+// and reports what it did.
+func (m *Manager) SetWaveshare43Touch(ctx context.Context, enabled bool) (bool, string, error) {
+	result, err := m.agentCall(ctx, struct {
+		Action  string `json:"action"`
+		Enabled bool   `json:"enabled"`
+	}{Action: "waveshare43-touch", Enabled: enabled}, 25*time.Second)
+	var data struct {
+		Status string `json:"status"`
+	}
+	_ = json.Unmarshal([]byte(result.Data), &data)
+	return result.Changed, data.Status, err
+}
+
 func (m *Manager) ApplyTouchRotation(ctx context.Context, angle int) (bool, error) {
 	dialer := net.Dialer{}
 	conn, err := dialer.DialContext(ctx, "unix", m.agentSocket())
