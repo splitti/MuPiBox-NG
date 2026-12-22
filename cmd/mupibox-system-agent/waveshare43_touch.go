@@ -351,8 +351,18 @@ func ws43KernelDriverBound(client string) bool {
 	return err == nil && filepath.Base(target) == filepath.Base(ws43KernelDriverDir)
 }
 
+// ws43WriteDriverControl writes to the driver's bind or unbind file. Like
+// every sysfs control file it must exist already; it is never created.
 func ws43WriteDriverControl(file, client string) error {
-	return os.WriteFile(filepath.Join(ws43KernelDriverDir, file), []byte(client), 0o200)
+	f, err := os.OpenFile(filepath.Join(ws43KernelDriverDir, file), os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(client)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return err
 }
 
 func ws43ProfileActive() bool {
