@@ -257,6 +257,16 @@ func startsTouch(buf []byte) bool {
 	return typ == evKey && code == btnTouch && value == 1 || typ == evAbs && code == absMTTrackingID && value >= 0
 }
 
+// endsTouch reports whether one struct input_event ends a touch: BTN_TOUCH
+// released, or a multitouch contact lifted.
+func endsTouch(buf []byte) bool {
+	size := len(buf)
+	typ := binary.NativeEndian.Uint16(buf[size-8:])
+	code := binary.NativeEndian.Uint16(buf[size-6:])
+	value := int32(binary.NativeEndian.Uint32(buf[size-4:]))
+	return typ == evKey && code == btnTouch && value == 0 || typ == evAbs && code == absMTTrackingID && value < 0
+}
+
 // watchTouchForWake wakes the display on the first event of a touchscreen
 // while the UI is stopped (nothing else reads it then), and on a new touch
 // while the UI is being stopped.

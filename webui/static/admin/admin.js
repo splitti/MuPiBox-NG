@@ -1440,7 +1440,7 @@ function fillSettings(v){
  field('standby_enabled').checked=!!v.power.standby_enabled;
  field('standby_led_percent').value=Number(v.power.standby_led_percent||0);
  field('standby_battery_shutdown_percent').value=Number(v.power.standby_battery_shutdown_percent||20);
- field('standby_long_press').checked=!v.power.standby_long_press_disabled;field('standby_usb_wifi_off').checked=!!v.power.standby_usb_wifi_off;field('standby_bluetooth_off').checked=!!v.power.standby_bluetooth_off;
+ field('standby_long_press').checked=!v.power.standby_long_press_disabled;field('standby_usb_wifi_off').checked=!!v.power.standby_usb_wifi_off;field('standby_bluetooth_off').checked=!!v.power.standby_bluetooth_off;field('standby_touch_wake').checked=!!v.power.standby_touch_wake;
  updateStandbyRows();
  refreshStandbyButton();
  field('bluetooth_enabled').checked=!!v.bluetooth?.enabled;
@@ -2951,7 +2951,7 @@ max_volume:Number(field('max_volume').value),volume_step_percent:Number(field('v
  illumination:{configured:true,follow_display_idle:field('illumination_follow_display_idle').checked,follow_night:field('illumination_follow_night').checked,active_brightness:Number(field('illumination_active_brightness').value||0),idle_brightness:Number(field('illumination_idle_brightness').value||0)},
  content_display:{...(settings?.content_display||{}),mode:field('content_display_mode').value,search_enabled:field('content_search_enabled').checked,overrides:{...(settings?.content_display?.overrides||{})}},
  player:{...(settings?.player||{}),local_album_tap_mode:field('player_local_album_tap_mode')?.value||settings?.player?.local_album_tap_mode||'direct',local_album_tap_overrides:JSON.parse(field('player_local_album_tap_overrides')?.value||JSON.stringify(settings?.player?.local_album_tap_overrides||{})),mode:field('player_mode').value,mini_player_size:field('mini_player_size').value,cover_launch_animation:field('player_cover_launch_animation').value,source_badges:field('player_source_badges').value,listening_badges:field('player_listening_badges').value,resume_positions:field('player_resume_positions').value,startup_resume:field('player_startup_resume').value,seek_buttons:field('player_seek_buttons').value,seek_step_seconds:Number(field('player_seek_step').value||10),visualizer_style:field('player_visualizer_style').value,visualizer_intensity:field('player_visualizer_intensity').value,visualizer_placement:field('player_visualizer_placement').value,karaoke_enabled:field('karaoke_enabled').checked,karaoke_source:field('karaoke_source').value,karaoke_display:field('karaoke_display').value,karaoke_show_previous:field('karaoke_show_previous').checked,karaoke_show_next:field('karaoke_show_next').checked,karaoke_cache:field('karaoke_cache').checked},
- power:{standby_enabled:field('standby_enabled').checked,standby_led_percent:Number(field('standby_led_percent').value),standby_battery_shutdown_percent:Number(field('standby_battery_shutdown_percent').value),standby_long_press_disabled:!field('standby_long_press').checked,standby_usb_wifi_off:field('standby_usb_wifi_off').checked,standby_bluetooth_off:field('standby_bluetooth_off').checked},
+ power:{standby_enabled:field('standby_enabled').checked,standby_led_percent:Number(field('standby_led_percent').value),standby_battery_shutdown_percent:Number(field('standby_battery_shutdown_percent').value),standby_long_press_disabled:!field('standby_long_press').checked,standby_usb_wifi_off:field('standby_usb_wifi_off').checked,standby_bluetooth_off:field('standby_bluetooth_off').checked,standby_touch_wake:field('standby_touch_wake').checked},
  wifi:{...(settings?.wifi||{})},
  bluetooth:{...(settings?.bluetooth||{}),enabled:field('bluetooth_enabled').checked},
  tts:{...(settings?.tts||{})},
@@ -8686,7 +8686,7 @@ function updateStandbyRows(){
  $('standby-battery-row').hidden=!mupihat;
  $('standby-long-press-row').hidden=false;
  $('standby-mupihat-note').hidden=!(mupihat||standbyHardwarePowerOff);
- ['standby_led_percent','standby_battery_shutdown_percent','standby_long_press','standby_usb_wifi_off','standby_bluetooth_off'].forEach(name=>{field(name).disabled=!enabled});
+ ['standby_led_percent','standby_battery_shutdown_percent','standby_long_press','standby_usb_wifi_off','standby_bluetooth_off','standby_touch_wake'].forEach(name=>{field(name).disabled=!enabled});
 }
 async function refreshStandbyButton(){
  try{

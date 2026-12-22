@@ -267,10 +267,14 @@ func (a *API) enterStandbyIf(reason string, guard func() bool) error {
 			log.Printf("standby: touch %q not disabled: %v", device.Name, err)
 			continue
 		}
-		// Idle- and button-triggered standby both suppress touch input.
-		// Do not start a reader that can wake the box on a touchscreen event.
-		log.Printf("standby: touch grabbed name=%q event=%s", device.Name, device.Event)
+		// Idle- and button-triggered standby both suppress touch input. Only
+		// power.standby_touch_wake reads the grabbed device, so the waking
+		// tap never reaches the frozen UI.
+		log.Printf("standby: touch grabbed name=%q event=%s touch_wake=%t", device.Name, device.Event, settings.Power.StandbyTouchWake)
 		a.standby.touch = append(a.standby.touch, file)
+		if settings.Power.StandbyTouchWake {
+			go a.watchStandbyTouchWake(file, now, standbyTouchWakeSettle, standbyTouchWakeLift)
+		}
 	}
 	_, _ = a.SetLEDBrightness(settings.Power.StandbyLEDPercent)
 	var hostErr error
@@ -292,9 +296,15 @@ func (a *API) enterStandbyIf(reason string, guard func() bool) error {
 
 // ExitStandby restores the box; the UI is thawed and woken.
 func (a *API) ExitStandby(reason string) error {
+	return a.exitStandby(reason, time.Time{})
+}
+
+// exitStandby leaves standby; a non-zero since only leaves the standby that
+// began then, so a late touch cannot end a newer standby.
+func (a *API) exitStandby(reason string, since time.Time) error {
 	a.standby.mu.Lock()
 	defer a.standby.mu.Unlock()
-	if !a.standby.active {
+	if !a.standby.active || !since.IsZero() && !a.standby.since.Equal(since) {
 		return nil
 	}
 	// Checks were rare during standby; have a current result when the UI
@@ -354,6 +364,65 @@ func (a *API) ExitStandby(reason string) error {
 		log.Printf("standby: host side incomplete: %v", hostErr)
 	}
 	return hostErr
+}
+
+var (
+	// standbyTouchWakeSettle ignores touches that begin right after the
+	// touchscreen was grabbed.
+	standbyTouchWakeSettle = time.Second
+	// standbyTouchWakeLift bounds the wait for the waking finger to lift.
+	standbyTouchWakeLift = 2 * time.Second
+)
+
+// watchStandbyTouchWake reads a touchscreen that standby holds grabbed (only
+// with power.standby_touch_wake). The grab keeps every event from the frozen
+// UI, so the whole waking tap stays here: a new touch arms the wake and the
+// box wakes when the finger lifts, or after standbyTouchWakeLift. A finger
+// that was already on the glass does not start a new touch. ExitStandby
+// closes the file, which ends the read; it uses no timer while waiting.
+func (a *API) watchStandbyTouchWake(file *os.File, since time.Time, settle, lift time.Duration) {
+	armedAt := time.Now()
+	buf := make([]byte, inputEventSize())
+	touching := false
+	for {
+		if _, err := ioReadFull(file, buf); err != nil {
+			if touching && errors.Is(err, os.ErrDeadlineExceeded) {
+				a.wakeStandbyByTouch(since)
+			}
+			return
+		}
+		switch {
+		case !touching && startsTouch(buf):
+			if time.Since(armedAt) < settle {
+				continue
+			}
+			touching = true
+			if err := file.SetReadDeadline(time.Now().Add(lift)); err != nil {
+				a.wakeStandbyByTouch(since)
+				return
+			}
+		case touching && endsTouch(buf):
+			a.wakeStandbyByTouch(since)
+			return
+		}
+	}
+}
+
+// wakeStandbyByTouch leaves the standby that began at since, if touch wake is
+// still enabled. It counts as a toggle for the power button debounce.
+func (a *API) wakeStandbyByTouch(since time.Time) {
+	if !a.standbySettings().Power.StandbyTouchWake {
+		return
+	}
+	a.standby.mu.Lock()
+	current := a.standby.active && a.standby.since.Equal(since)
+	if current {
+		a.standby.lastToggle = time.Now()
+	}
+	a.standby.mu.Unlock()
+	if current {
+		_ = a.exitStandby("touch", since)
+	}
 }
 
 func (a *API) toggleStandby(reason string) {

@@ -3005,6 +3005,8 @@
  "battery_state_note": "Verbrauch und Laufzeit erscheinen erst nach mindestens 30 Minuten Akkubetrieb im jeweiligen Zustand.",
  "standby_bluetooth_off": "Bluetooth nur im Standby ausschalten",
  "standby_bluetooth_off_hint": "Der Bluetooth-Funk wird im Standby deaktiviert und beim Aufwachen ohne Neustart wie zuvor eingeschaltet. Gekoppelte Controller bleiben gespeichert, können die Box aber nicht aus dem Standby aufwecken.",
+ "standby_touch_wake": "Im Standby durch Tippen auf das Display aufwecken",
+ "standby_touch_wake_hint": "Zusätzlich zur Ein/Aus-Taste weckt ein Tipp auf das Display die Box. Der weckende Tipp löst in der Oberfläche nichts aus. Die Ein/Aus-Taste bleibt nötig und funktioniert wie bisher.",
  "standby_usb_wifi_off": "USB-WLAN-Stick im Standby abschalten",
  "standby_usb_wifi_off_hint": "Spart etwa 0,5 W. Im Standby ist die Box dann über WLAN nicht erreichbar (App, Home Assistant), und nach dem Aufwachen dauert die WLAN-Verbindung 10–20 Sekunden. Das eingebaute WLAN des Pi bleibt unberührt.",
   "rfid_target_audible_book": "Audible-Hörbuch",

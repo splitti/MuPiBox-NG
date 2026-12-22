@@ -2999,6 +2999,8 @@
  "battery_state_note": "Consumo e autonomia compaiono dopo almeno 30 minuti a batteria in uno stato.",
  "standby_bluetooth_off": "Disattiva Bluetooth solo in standby",
  "standby_bluetooth_off_hint": "Il Bluetooth viene spento in standby e ripristinato al risveglio senza riavvio. I controller associati restano memorizzati ma non possono riattivare la box via Bluetooth.",
+ "standby_touch_wake": "Riattivare dallo standby toccando lo schermo",
+ "standby_touch_wake_hint": "Oltre al pulsante di accensione, un tocco sullo schermo riattiva il box. Quel tocco non attiva nulla nell’interfaccia. Il pulsante di accensione resta necessario e funziona come prima.",
  "standby_usb_wifi_off": "Spegnere la chiavetta Wi-Fi USB in standby",
  "standby_usb_wifi_off_hint": "Risparmia circa 0,5 W. In standby il box non è raggiungibile via Wi-Fi (app, Home Assistant) e, al risveglio, la connessione Wi-Fi richiede 10–20 secondi. Il Wi-Fi integrato del Pi non viene toccato.",
   "rfid_target_audible_book": "Audiolibro Audible",

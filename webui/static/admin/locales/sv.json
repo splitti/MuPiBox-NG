@@ -3026,6 +3026,8 @@
  "battery_state_note": "Förbrukning och drifttid visas efter minst 30 minuter på batteri i ett läge.",
  "standby_bluetooth_off": "Stäng av Bluetooth endast i standby",
  "standby_bluetooth_off_hint": "Bluetooth stängs av i standby och återställs till tidigare läge vid uppvakning utan omstart. Parkopplade handkontroller sparas men kan inte väcka boxen via Bluetooth.",
+ "standby_touch_wake": "Väck från standby genom att trycka på skärmen",
+ "standby_touch_wake_hint": "Utöver strömknappen väcker en tryckning på skärmen boxen. Den tryckningen gör ingenting i gränssnittet. Strömknappen behövs fortfarande och fungerar som tidigare.",
  "standby_usb_wifi_off": "Stäng av USB-wifi-stickan i standby",
  "standby_usb_wifi_off_hint": "Sparar cirka 0,5 W. I standby kan boxen då inte nås via wifi (app, Home Assistant), och efter uppvaknandet tar wifi-anslutningen 10–20 sekunder. Pi:ns inbyggda wifi påverkas inte.",
   "rfid_target_audible_book": "Audible-ljudbok",

@@ -2999,6 +2999,8 @@
  "battery_state_note": "La consommation et l'autonomie apparaissent après au moins 30 minutes sur batterie dans un état.",
  "standby_bluetooth_off": "Désactiver le Bluetooth uniquement en veille",
  "standby_bluetooth_off_hint": "Le Bluetooth est coupé en veille puis retrouve son état initial au réveil, sans redémarrage. Les manettes appairées restent enregistrées mais ne peuvent pas réveiller la box en Bluetooth.",
+ "standby_touch_wake": "Sortir de veille en touchant l’écran",
+ "standby_touch_wake_hint": "En plus du bouton marche/arrêt, une pression sur l’écran réveille la box. Cette pression ne déclenche rien dans l’interface. Le bouton marche/arrêt reste nécessaire et fonctionne comme avant.",
  "standby_usb_wifi_off": "Éteindre la clé Wi-Fi USB en veille",
  "standby_usb_wifi_off_hint": "Économise environ 0,5 W. En veille, le boîtier n'est alors plus joignable en Wi-Fi (appli, Home Assistant) et, au réveil, la connexion Wi-Fi prend 10 à 20 secondes. Le Wi-Fi intégré du Pi n'est pas concerné.",
   "rfid_target_audible_book": "Livre audio Audible",
