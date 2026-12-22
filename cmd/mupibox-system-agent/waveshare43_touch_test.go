@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -217,12 +218,29 @@ func ws43Sysfs(t *testing.T, chip string, bound bool) (devices, driver string) {
 	if err := os.WriteFile(filepath.Join(client, "name"), []byte(chip+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// The kernel provides bind and unbind; the driver never creates them.
+	// Readable here, so that the tests also run without root (CI).
+	for _, control := range []string{"bind", "unbind"} {
+		if err := os.WriteFile(filepath.Join(driver, control), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if bound {
 		if err := os.Symlink(driver, filepath.Join(client, "driver")); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return devices, driver
+}
+
+// ws43Written returns what the driver wrote to the bind or unbind file.
+func ws43Written(t *testing.T, driver, control string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(driver, control))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }
 
 func ws43TestHooks(t *testing.T, profile bool, devices, driver string) (*fakeWS43Bus, *fakeWS43Out) {
@@ -252,8 +270,8 @@ func TestWS43EnableUnbindsTheKernelDriverAndDisableBindsItAgain(t *testing.T) {
 	if err != nil || !changed || status != "running on 10-0038" {
 		t.Fatalf("enable: changed=%v status=%q err=%v", changed, status, err)
 	}
-	if raw, err := os.ReadFile(filepath.Join(driver, "unbind")); err != nil || string(raw) != "10-0038" {
-		t.Fatalf("kernel driver not unbound: %q %v", raw, err)
+	if got := ws43Written(t, driver, "unbind"); got != "10-0038" {
+		t.Fatalf("kernel driver not unbound: %q", got)
 	}
 	if _, err := os.Stat(ws43StatePath); err != nil {
 		t.Fatalf("choice not remembered for the next boot: %v", err)
@@ -267,8 +285,8 @@ func TestWS43EnableUnbindsTheKernelDriverAndDisableBindsItAgain(t *testing.T) {
 	if err != nil || !changed || status != "off" {
 		t.Fatalf("disable: changed=%v status=%q err=%v", changed, status, err)
 	}
-	if raw, err := os.ReadFile(filepath.Join(driver, "bind")); err != nil || string(raw) != "10-0038" {
-		t.Fatalf("kernel driver not bound again: %q %v", raw, err)
+	if got := ws43Written(t, driver, "bind"); got != "10-0038" {
+		t.Fatalf("kernel driver not bound again: %q", got)
 	}
 	if _, err := os.Stat(ws43StatePath); !os.IsNotExist(err) {
 		t.Fatalf("choice still remembered after disable: %v", err)
@@ -288,8 +306,8 @@ func TestWS43StaysInactiveForOtherDisplayProfiles(t *testing.T) {
 	if err != nil || status != "inactive: display profile is not "+ws43TouchProfile {
 		t.Fatalf("status=%q err=%v", status, err)
 	}
-	if _, err := os.Stat(filepath.Join(driver, "unbind")); !os.IsNotExist(err) {
-		t.Fatal("the kernel driver must stay bound for other display profiles")
+	if got := ws43Written(t, driver, "unbind"); got != "" {
+		t.Fatalf("the kernel driver must stay bound for other display profiles: unbind %q", got)
 	}
 }
 
@@ -300,8 +318,28 @@ func TestWS43RefusesUnknownOrAmbiguousControllers(t *testing.T) {
 	if err == nil || status == "" || status[:6] != "error:" {
 		t.Fatalf("a non-FT5x06 controller must not be taken over: status=%q err=%v", status, err)
 	}
+	if got := ws43Written(t, driver, "unbind"); got != "" {
+		t.Fatalf("unbind written for an unknown controller: %q", got)
+	}
+}
+
+// A missing unbind file (driver directory gone) is an error; the driver must
+// not create a regular file in its place and must not start polling.
+func TestWS43NeverCreatesAMissingDriverControlFile(t *testing.T) {
+	devices, driver := ws43Sysfs(t, "generic ft5x06 (00)", true)
+	ws43TestHooks(t, true, devices, driver)
+	if err := os.Remove(filepath.Join(driver, "unbind")); err != nil {
+		t.Fatal(err)
+	}
+	status, err := ws43.start(0)
+	if err == nil || !strings.HasPrefix(status, "error: unbind kernel driver:") {
+		t.Fatalf("status=%q err=%v", status, err)
+	}
 	if _, err := os.Stat(filepath.Join(driver, "unbind")); !os.IsNotExist(err) {
-		t.Fatal("unbind written for an unknown controller")
+		t.Fatalf("unbind was created: %v", err)
+	}
+	if ws43.stop() != "off" {
+		t.Fatal("driver must not run after a failed unbind")
 	}
 }
 
@@ -310,8 +348,8 @@ func TestWS43BootStartOnlyWhenEnabledBefore(t *testing.T) {
 	ws43TestHooks(t, true, devices, driver)
 	startWaveshare43TouchOnBoot()
 	time.Sleep(50 * time.Millisecond)
-	if _, err := os.Stat(filepath.Join(driver, "unbind")); !os.IsNotExist(err) {
-		t.Fatal("boot start without a remembered choice")
+	if got := ws43Written(t, driver, "unbind"); got != "" {
+		t.Fatalf("boot start without a remembered choice: unbind %q", got)
 	}
 	if err := os.MkdirAll(filepath.Dir(ws43StatePath), 0o700); err != nil {
 		t.Fatal(err)
@@ -321,8 +359,8 @@ func TestWS43BootStartOnlyWhenEnabledBefore(t *testing.T) {
 	}
 	startWaveshare43TouchOnBoot()
 	waitFor(t, "boot start", func() bool {
-		_, err := os.Stat(filepath.Join(driver, "unbind"))
-		return err == nil
+		raw, err := os.ReadFile(filepath.Join(driver, "unbind"))
+		return err == nil && string(raw) == "10-0038"
 	})
 }
 
