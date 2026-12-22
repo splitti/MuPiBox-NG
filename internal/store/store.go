@@ -276,6 +276,10 @@ type DisplaySettings struct {
 	// factory-default automatic orientation on a portrait-native DSI panel.
 	NativeUIRotation           int  `json:"native_ui_rotation,omitempty"`
 	NativeUIRotationConfigured bool `json:"native_ui_rotation_configured,omitempty"`
+	// Waveshare43TouchDriver runs the opt-in userspace touch driver for the
+	// Waveshare 4.3" DSI panel in the system agent. Only PUT
+	// /api/admin/display/touch-driver changes it.
+	Waveshare43TouchDriver bool `json:"waveshare43_touch_driver,omitempty"`
 	// PolicyVersion=0 preserves the legacy Waveshare 5-inch 180° bypass on
 	// existing installations. Since v2, a newly confirmed display rotation
 	// explicitly applies to the Qt scene, including 180° on Waveshare 5-inch.

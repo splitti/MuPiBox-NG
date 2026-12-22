@@ -464,6 +464,7 @@ func setDisplaySignal(ctx context.Context, on bool) error {
 }
 
 func setStandbyHost(ctx context.Context, req standbyHostRequest) error {
+	ws43StandbyActive.Store(req.Active)
 	var errs []string
 	note := func(step string, err error) {
 		if err != nil {
