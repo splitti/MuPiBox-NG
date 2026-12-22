@@ -2491,7 +2491,7 @@
  "button_sound_select": "Sonido del botón",
  "start_sound_select": "Sonido de inicio",
  "shutdown_sound_select": "Sonido de apagado",
- "shutdown_sound_delay_hint": "Cuando hay un sonido de apagado activado, MuPiBox espera a que termine antes de completar el apagado o reinicio. Por ello, el proceso tarda un poco más. Sin sonido de apagado, el apagado y reinicio rápidos no cambian.",
+ "shutdown_sound_delay_hint": "Cuando hay un sonido de apagado activado, MuPiBox espera a que termine antes de completar el apagado o reinicio. Por ello, el proceso tarda un poco más. Sin sonido de apagado, el apagado y reinicio rápidos no cambian. El sonido de apagado nunca suena más fuerte que el volumen de inicio.",
  "sound_preview": "▶ Vista previa",
  "system_sound_custom_title": "Sonidos personalizados",
  "system_sound_custom_hint": "Sube archivos WAV, MP3, OGG o FLAC de hasta 12 MB para botón de encendido, inicio o apagado. Los sonidos de advertencia de batería se gestionan directamente en la sección de advertencia de batería.",

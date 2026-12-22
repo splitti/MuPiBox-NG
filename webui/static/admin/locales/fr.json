@@ -2491,7 +2491,7 @@
  "button_sound_select": "Son des boutons",
  "start_sound_select": "Son de démarrage",
  "shutdown_sound_select": "Son d'arrêt",
- "shutdown_sound_delay_hint": "Lorsqu’un son d’arrêt est activé, MuPiBox attend sa lecture complète avant de terminer l’arrêt ou le redémarrage. L’opération prend donc un peu plus de temps. Sans son d’arrêt, l’arrêt et le redémarrage rapides restent inchangés.",
+ "shutdown_sound_delay_hint": "Lorsqu’un son d’arrêt est activé, MuPiBox attend sa lecture complète avant de terminer l’arrêt ou le redémarrage. L’opération prend donc un peu plus de temps. Sans son d’arrêt, l’arrêt et le redémarrage rapides restent inchangés. Le son d’arrêt n’est jamais plus fort que le volume de démarrage.",
  "sound_preview": "▶ Aperçu",
  "system_sound_custom_title": "Sons personnalisés",
  "system_sound_custom_hint": "Téléchargez des fichiers WAV, MP3, OGG ou FLAC jusqu'à 12 Mo pour le bouton d'alimentation, le démarrage ou l'arrêt. Les sons d’avertissement de batterie sont gérés directement dans la section d’avertissement de batterie.",
