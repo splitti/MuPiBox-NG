@@ -80,6 +80,14 @@ func updateLogResult(lines []string) string {
 	result := "unknown"
 	for _, line := range lines {
 		switch {
+		// Recovery results whose names contain an older one come first.
+		case strings.Contains(line, "result=rolled_back_unhealthy"), strings.Contains(line, "result=rolled_back_unverified"),
+			strings.Contains(line, "result=marker_unreadable"), strings.Contains(line, "result=rollback_waiting"):
+			result = "failed"
+		case strings.Contains(line, "result=rollback_retry_scheduled"), strings.Contains(line, "result=rollback_scheduled"):
+			result = "retry"
+		case strings.Contains(line, "result=rollback_restored"):
+			result = "running"
 		case strings.Contains(line, "result=confirmed"):
 			result = "confirmed"
 		case strings.Contains(line, "result=rolled_back"):

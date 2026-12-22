@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // maxArtifactBytes bounds a single download -- generous for a Pi-class
@@ -21,6 +22,15 @@ import (
 // misconfigured/compromised manifest can't make the engine stream an
 // arbitrarily large response onto a small root filesystem.
 const maxArtifactBytes int64 = 512 << 20 // 512 MiB
+
+// downloadStallTimeout aborts an HTTP download that delivers no byte for
+// this long, including a server that never sends response headers. A
+// stalled connection otherwise holds the update, and the touchscreen UI
+// that is already stopped for it, until the 20-minute install context
+// expires. Slow but progressing downloads are unaffected.
+var downloadStallTimeout = 60 * time.Second
+
+var errDownloadStalled = errors.New("download stalled")
 
 // ProgressFunc reports copied and total bytes. total is 0 when the source
 // does not expose a trustworthy size; callers must then show an
@@ -44,7 +54,7 @@ func DownloadWithProgress(ctx context.Context, sourceURL, destPath string, progr
 	}
 	defer out.Close()
 
-	copySource := func(src io.Reader, total int64) error {
+	copySource := func(src io.Reader, total int64, onData func()) error {
 		if total > maxArtifactBytes {
 			return fmt.Errorf("artifact exceeds %d byte limit", maxArtifactBytes)
 		}
@@ -56,6 +66,9 @@ func DownloadWithProgress(ctx context.Context, sourceURL, destPath string, progr
 		for {
 			n, readErr := src.Read(buf)
 			if n > 0 {
+				if onData != nil {
+					onData()
+				}
 				copied += int64(n)
 				if copied > maxArtifactBytes {
 					return fmt.Errorf("artifact exceeds %d byte limit", maxArtifactBytes)
@@ -86,7 +99,20 @@ func DownloadWithProgress(ctx context.Context, sourceURL, destPath string, progr
 		if info, statErr := src.Stat(); statErr == nil {
 			total = info.Size()
 		}
-		return copySource(src, total)
+		return copySource(src, total, nil)
+	}
+
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stall := time.AfterFunc(downloadStallTimeout, func() {
+		cancel(fmt.Errorf("%w: no data received for %s", errDownloadStalled, downloadStallTimeout))
+	})
+	defer stall.Stop()
+	stalledCause := func(err error) error {
+		if err != nil && errors.Is(context.Cause(ctx), errDownloadStalled) {
+			return context.Cause(ctx)
+		}
+		return err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
@@ -95,7 +121,7 @@ func DownloadWithProgress(ctx context.Context, sourceURL, destPath string, progr
 	}
 	resp, err := (&http.Client{}).Do(req)
 	if err != nil {
-		return err
+		return stalledCause(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -105,7 +131,7 @@ func DownloadWithProgress(ctx context.Context, sourceURL, destPath string, progr
 	if total < 0 {
 		total = 0
 	}
-	return copySource(resp.Body, total)
+	return stalledCause(copySource(resp.Body, total, func() { stall.Reset(downloadStallTimeout) }))
 }
 
 // VerifySHA256 hashes the file at path and compares it against the
