@@ -84,6 +84,10 @@ audio_backend: alsa
 audio_device: %s
 zeroconf_enabled: true
 zeroconf_backend: builtin
+# Playback ends with the chosen album, playlist or show. go-librespot would
+# otherwise start Spotify autoplay when the context runs out (also when next
+# is pressed on the last track) and play titles nobody selected for the box.
+disable_autoplay: true
 credentials:
   type: zeroconf
   zeroconf:
