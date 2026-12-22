@@ -2626,6 +2626,13 @@ func (a *API) Handler() http.Handler {
 		// endpoint, which asks for an explicit confirmation of sources other
 		// than releases.mupibox.de (audit FINDING-012).
 		v.Update = current.Update
+		// The Qt scene rotation is set only through PUT
+		// /api/admin/display/ui-rotation. The admin settings page rebuilds the
+		// display object from its form fields without these keys, so taking
+		// them from the payload reset a chosen rotation on every save.
+		v.Display.NativeUIRotation = current.Display.NativeUIRotation
+		v.Display.NativeUIRotationConfigured = current.Display.NativeUIRotationConfigured
+		v.Display.NativeUIRotationPolicyVersion = current.Display.NativeUIRotationPolicyVersion
 		// Community theme IDs are never trusted from the settings payload.
 		// Reject absent or broken installed themes before persisting the choice.
 		if strings.Contains(v.Theme, ".") {
