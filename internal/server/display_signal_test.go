@@ -96,10 +96,20 @@ func TestDisplaySignalStaysWhenKeptOrSwitchedOnAgain(t *testing.T) {
 	if got := strings.Join(agentActions(requests, 200*time.Millisecond), ","); got != "display-backlight" {
 		t.Fatalf("kept: %s", got)
 	}
+	// The settle waits for the test instead of the clock, so "on" arrives
+	// within it on every run (it used to be a 20 ms race against the test).
 	b, requests2 := displaySignalTestAPI(t, false)
+	settle := gateDisplaySignalSettle(b)
 	uiBacklight(t, b, "off")
+	// The reservation is taken before the answer, so the "on" below always
+	// finds it, however late the background work starts.
+	if !b.displaySignalOff() {
+		t.Fatal("the switch-off must hold its reservation when the request is answered")
+	}
 	uiBacklight(t, b, "on")
-	if got := strings.Join(agentActions(requests2, 300*time.Millisecond), ","); got != "display-backlight,display-backlight" {
+	settle <- struct{}{}
+	b.backgroundWG.Wait()
+	if got := strings.Join(drainAgentActions(requests2), ","); got != "display-backlight,display-backlight" {
 		t.Fatalf("on again: %s", got)
 	}
 	if b.displaySignalOff() {
@@ -108,8 +118,177 @@ func TestDisplaySignalStaysWhenKeptOrSwitchedOnAgain(t *testing.T) {
 	// Regression: after one quick wake another Display-Off must still
 	// switch the hardware signal off rather than silently no-op.
 	uiBacklight(t, b, "off")
-	if got := strings.Join(agentActions(requests2, 300*time.Millisecond), ","); got != "display-backlight,display-signal off" {
+	settle <- struct{}{}
+	b.backgroundWG.Wait()
+	if got := strings.Join(drainAgentActions(requests2), ","); got != "display-backlight,display-signal off" {
 		t.Fatalf("second off: %s", got)
+	}
+}
+
+// An "on" from the UI that reaches the backend only after the switch-off has
+// finished (the agent stopped the UI) must wake the display again; before,
+// it only bumped the generation and the display stayed dark.
+func TestDisplayOnAfterAFinishedSwitchOffWakesTheDisplay(t *testing.T) {
+	a, requests := displaySignalTestAPI(t, false)
+	settle := gateDisplaySignalSettle(a)
+	uiBacklight(t, a, "off")
+	settle <- struct{}{}
+	a.backgroundWG.Wait()
+	if got := strings.Join(drainAgentActions(requests), ","); got != "display-backlight,display-signal off" {
+		t.Fatalf("off: %s", got)
+	}
+	if !a.displaySignalOff() {
+		t.Fatal("the switch-off did not finish")
+	}
+	uiBacklight(t, a, "on")
+	a.backgroundWG.Wait()
+	if got := strings.Join(drainAgentActions(requests), ","); got != "display-backlight,display-signal on,display-backlight" {
+		t.Fatalf("on after the switch-off: %s", got)
+	}
+	if a.displaySignalOff() {
+		t.Fatal("the display must be on again")
+	}
+	// A second "on" does nothing more.
+	uiBacklight(t, a, "on")
+	a.backgroundWG.Wait()
+	if got := strings.Join(drainAgentActions(requests), ","); got != "display-backlight" {
+		t.Fatalf("second on: %s", got)
+	}
+}
+
+// Off -> On -> Off within the settle: the second Off takes the place of the
+// cancelled one instead of being ignored because of its reservation.
+func TestQuickOffOnOffStillSwitchesTheSignalOff(t *testing.T) {
+	a, requests := displaySignalTestAPI(t, false)
+	settle := gateDisplaySignalSettle(a)
+	uiBacklight(t, a, "off")
+	uiBacklight(t, a, "on")
+	uiBacklight(t, a, "off")
+	for i := 1; i <= 2; i++ {
+		select {
+		case settle <- struct{}{}:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("switch-off %d never started", i)
+		}
+	}
+	a.backgroundWG.Wait()
+	if got := strings.Join(drainAgentActions(requests), ","); got != "display-backlight,display-backlight,display-backlight,display-signal off" {
+		t.Fatalf("off, on, off: %s", got)
+	}
+	if !a.displaySignalOff() {
+		t.Fatal("the display must be off after the last Off")
+	}
+}
+
+// An Off while a wake is still with the agent must not take over the
+// reservation: the wake's success would clear it, and the signal would go
+// off with no touch watch left to wake it. Afterwards Off works normally.
+func TestAnOffDuringAWakeDoesNotTakeOver(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "agent.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	release := make(chan struct{})
+	actions := make(chan string, 32)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				var req map[string]any
+				_ = json.NewDecoder(conn).Decode(&req)
+				action, _ := req["action"].(string)
+				if action == "display-signal" {
+					if on, _ := req["enabled"].(bool); on {
+						action += " on"
+					} else {
+						action += " off"
+					}
+				}
+				actions <- action
+				if action == "display-signal on" {
+					<-release // the agent is still starting the UI
+				}
+				_ = json.NewEncoder(conn).Encode(map[string]any{"ok": true, "data": "{}"})
+			}()
+		}
+	}()
+	a, _ := displaySignalTestAPI(t, false)
+	a.Connectivity = &connectivity.Manager{AgentSocket: socket}
+	settle := gateDisplaySignalSettle(a)
+	uiBacklight(t, a, "off")
+	woke := make(chan struct{})
+	go func() { a.wakeDisplaySignal("touch"); close(woke) }()
+	for got := ""; got != "display-signal on"; {
+		select {
+		case got = <-actions:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the wake never reached the agent")
+		}
+	}
+	a.displaySignal.mu.Lock()
+	before := a.displaySignal.offGen
+	a.displaySignal.mu.Unlock()
+	uiBacklight(t, a, "off")
+	a.displaySignal.mu.Lock()
+	after := a.displaySignal.offGen
+	a.displaySignal.mu.Unlock()
+	if after != before {
+		t.Fatal("an Off during a running wake took over the reservation")
+	}
+	close(release)
+	<-woke
+	settle <- struct{}{} // the first switch-off gives up
+	a.backgroundWG.Wait()
+	if a.displaySignalOff() {
+		t.Fatal("the wake must have switched the display on")
+	}
+	for len(actions) > 0 {
+		if got := <-actions; got == "display-signal off" {
+			t.Fatal("the signal must not go off during or after the wake")
+		}
+	}
+	uiBacklight(t, a, "off")
+	settle <- struct{}{}
+	a.backgroundWG.Wait()
+	if !a.displaySignalOff() {
+		t.Fatal("a later Off must work again")
+	}
+}
+
+// gateDisplaySignalSettle makes every switch-off wait for one send on the
+// returned channel instead of the settle time.
+func gateDisplaySignalSettle(a *API) chan<- struct{} {
+	gate := make(chan struct{})
+	a.displaySignal.sleep = func(time.Duration) { <-gate }
+	return gate
+}
+
+// drainAgentActions returns the agent requests that have already arrived.
+// After backgroundWG.Wait() that is all of them: the fake agent records a
+// request before it answers.
+func drainAgentActions(requests chan map[string]any) []string {
+	var out []string
+	for {
+		select {
+		case req := <-requests:
+			action, _ := req["action"].(string)
+			if action == "display-signal" {
+				if on, _ := req["enabled"].(bool); on {
+					action += " on"
+				} else {
+					action += " off"
+				}
+			}
+			out = append(out, action)
+		default:
+			return out
+		}
 	}
 }
 
