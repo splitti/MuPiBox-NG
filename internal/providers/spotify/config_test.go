@@ -27,6 +27,7 @@ func TestWriteConfigProducesExpectedFields(t *testing.T) {
 		"persist_credentials: true",
 		"port: 3678",
 		"address: 127.0.0.1",
+		"disable_autoplay: true",
 	} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("config.yml missing %q, got:\n%s", want, content)
