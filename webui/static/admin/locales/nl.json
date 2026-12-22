@@ -2487,7 +2487,7 @@
  "button_sound_select": "Knopgeluid",
  "start_sound_select": "Opstartgeluid",
  "shutdown_sound_select": "Uitschakelgeluid",
- "shutdown_sound_delay_hint": "Als een uitschakelgeluid is ingeschakeld, wacht MuPiBox tot het geluid volledig is afgespeeld voordat afsluiten of opnieuw opstarten wordt voltooid. Daardoor duurt de handeling iets langer. Zonder uitschakelgeluid blijven snel afsluiten en opnieuw opstarten ongewijzigd.",
+ "shutdown_sound_delay_hint": "Als een uitschakelgeluid is ingeschakeld, wacht MuPiBox tot het geluid volledig is afgespeeld voordat afsluiten of opnieuw opstarten wordt voltooid. Daardoor duurt de handeling iets langer. Zonder uitschakelgeluid blijven snel afsluiten en opnieuw opstarten ongewijzigd. Het uitschakelgeluid is nooit luider dan het opstartvolume.",
  "sound_preview": "▶ Voorbeeld",
  "system_sound_custom_title": "Aangepaste geluiden",
  "system_sound_custom_hint": "Upload WAV-, MP3-, OGG- of FLAC-bestanden tot 12 MB voor aan/uit-knop, opstarten of afsluiten. Batterijwaarschuwingsgeluiden worden rechtstreeks beheerd in het batterijwaarschuwingsgedeelte.",

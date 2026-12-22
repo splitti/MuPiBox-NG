@@ -2487,7 +2487,7 @@
  "button_sound_select": "Tastensound",
  "start_sound_select": "Startsound auswählen",
  "shutdown_sound_select": "Shutdownsound auswählen",
- "shutdown_sound_delay_hint": "Ist ein Shutdownsound aktiviert, wartet die MuPiBox beim Herunterfahren oder Neustart bis der Ton vollständig abgespielt wurde. Dadurch dauert der Vorgang etwas länger. Ohne Shutdownsound bleibt das schnelle Herunterfahren bzw. Neustarten unverändert.",
+ "shutdown_sound_delay_hint": "Ist ein Shutdownsound aktiviert, wartet die MuPiBox beim Herunterfahren oder Neustart bis der Ton vollständig abgespielt wurde. Dadurch dauert der Vorgang etwas länger. Ohne Shutdownsound bleibt das schnelle Herunterfahren bzw. Neustarten unverändert. Der Shutdownsound ist nie lauter als die Einschaltlautstärke.",
  "sound_preview": "▶ Vorschau",
  "system_sound_custom_title": "Eigene Sounds",
  "system_sound_custom_hint": "WAV, MP3, OGG oder FLAC bis 12 MB für Powerbutton, Startup oder Shutdown hochladen. Akkuwarntöne werden direkt im Bereich Akkuwarnungen verwaltet.",

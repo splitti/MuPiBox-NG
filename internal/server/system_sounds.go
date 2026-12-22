@@ -517,7 +517,11 @@ func (a *API) playConfiguredSystemSoundBlocking(kind string, timeout time.Durati
 	if kind == "shutdown" {
 		log.Printf("MUPIBOX_SHUTDOWN_SOUND_START id=%s", asset.ID)
 	}
-	if err := a.systemSoundPlayer().launch(ctx, asset, a.currentBoxVolume(), true, "pipewire/mupibox_audio_bus", kind == "shutdown"); err != nil {
+	volume := a.currentBoxVolume()
+	if kind == "shutdown" {
+		volume = a.shutdownSoundVolume()
+	}
+	if err := a.systemSoundPlayer().launch(ctx, asset, volume, true, "pipewire/mupibox_audio_bus", kind == "shutdown"); err != nil {
 		if kind == "shutdown" && ctx.Err() != nil {
 			// A clip that outlives its bound was killed on purpose. It still
 			// counts as played: retrying would only delay the power transition
@@ -562,7 +566,7 @@ func (a *API) PlayLongPressShutdownSoundOnceBlocking(timeout time.Duration) erro
 		played := false
 		if cueErr == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			cueErr = a.systemSoundPlayer().launch(ctx, cue, a.currentBoxVolume(), true, "pipewire/mupibox_audio_bus", true)
+			cueErr = a.systemSoundPlayer().launch(ctx, cue, a.shutdownSoundVolume(), true, "pipewire/mupibox_audio_bus", true)
 			cancel()
 			played = cueErr == nil
 		}
@@ -581,6 +585,21 @@ func (a *API) PlayLongPressShutdownSoundOnceBlocking(timeout time.Duration) erro
 		}
 		return played, cueErr
 	})
+}
+
+// shutdownSoundVolume plays the shutdown sound no louder than the startup
+// sound: at the box volume, capped at the configured startup volume. A child
+// who listened at the maximum no longer gets a loud shutdown clip, and a
+// quieter current volume still wins (classic #72).
+func (a *API) shutdownSoundVolume() int {
+	volume := a.currentBoxVolume()
+	if a == nil || a.Store == nil {
+		return volume
+	}
+	if settings, ok, err := a.Store.LoadBoxSettings(); err == nil && ok && settings.Audio.StartupVolume > 0 && settings.Audio.StartupVolume < volume {
+		return settings.Audio.StartupVolume
+	}
+	return volume
 }
 
 func (a *API) withShutdownSoundGuard(play func() (bool, error)) error {

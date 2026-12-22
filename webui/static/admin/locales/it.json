@@ -2487,7 +2487,7 @@
  "button_sound_select": "Suono dei pulsanti",
  "start_sound_select": "Suono di avvio",
  "shutdown_sound_select": "Suono di spegnimento",
- "shutdown_sound_delay_hint": "Quando è attivo un suono di spegnimento, MuPiBox attende che termini prima di completare lo spegnimento o il riavvio. L’operazione richiede quindi un po’ più di tempo. Senza suono di spegnimento, spegnimento e riavvio rapidi restano invariati.",
+ "shutdown_sound_delay_hint": "Quando è attivo un suono di spegnimento, MuPiBox attende che termini prima di completare lo spegnimento o il riavvio. L’operazione richiede quindi un po’ più di tempo. Senza suono di spegnimento, spegnimento e riavvio rapidi restano invariati. Il suono di spegnimento non è mai più alto del volume di avvio.",
  "sound_preview": "▶ Anteprima",
  "system_sound_custom_title": "Suoni personalizzati",
  "system_sound_custom_hint": "Carica file WAV, MP3, OGG o FLAC fino a 12 MB per il pulsante di accensione, l'avvio o lo spegnimento. I suoni di avviso batteria sono gestiti direttamente nella sezione avvisi batteria.",

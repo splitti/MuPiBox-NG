@@ -2514,7 +2514,7 @@
  "button_sound_select": "Knappljud",
  "start_sound_select": "Startljud",
  "shutdown_sound_select": "Avstängningsljud",
- "shutdown_sound_delay_hint": "När ett avstängningsljud är aktiverat väntar MuPiBox tills ljudet har spelats färdigt innan avstängning eller omstart slutförs. Därför tar åtgärden lite längre tid. Utan avstängningsljud är snabb avstängning och omstart oförändrade.",
+ "shutdown_sound_delay_hint": "När ett avstängningsljud är aktiverat väntar MuPiBox tills ljudet har spelats färdigt innan avstängning eller omstart slutförs. Därför tar åtgärden lite längre tid. Utan avstängningsljud är snabb avstängning och omstart oförändrade. Avstängningsljudet är aldrig högre än startvolymen.",
  "sound_preview": "▶ Förhandsgranska",
  "system_sound_custom_title": "Anpassade ljud",
  "system_sound_custom_hint": "Ladda upp WAV-, MP3-, OGG- eller FLAC-filer upp till 12 MB för strömknapp, start eller avstängning. Batterivarningsljud hanteras direkt i batterivarningssektionen.",

@@ -2487,7 +2487,7 @@
  "button_sound_select": "Button sound",
  "start_sound_select": "Startup sound",
  "shutdown_sound_select": "Shutdown sound",
- "shutdown_sound_delay_hint": "When a shutdown sound is enabled, MuPiBox waits for it to finish before completing shutdown or restart. This makes the power transition take a little longer. With no shutdown sound enabled, fast shutdown and restart remain unchanged.",
+ "shutdown_sound_delay_hint": "When a shutdown sound is enabled, MuPiBox waits for it to finish before completing shutdown or restart. This makes the power transition take a little longer. With no shutdown sound enabled, fast shutdown and restart remain unchanged. The shutdown sound is never louder than the startup volume.",
  "sound_preview": "▶ Preview",
  "system_sound_custom_title": "Custom sounds",
  "system_sound_custom_hint": "Upload WAV, MP3, OGG or FLAC files up to 12 MB for power button, startup or shutdown. Battery warning sounds are managed directly in the battery warning section.",
