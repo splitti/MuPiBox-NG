@@ -4385,6 +4385,12 @@ func (s *Store) SaveSpotifyAuthorizedAt(at time.Time) error {
 type TouchSleepConfig struct {
 	Enabled bool   `json:"enabled"`
 	PINHash string `json:"pin_hash,omitempty"`
+	// DefaultAction and LastAction are "stop", "standby" or "poweroff";
+	// empty means stop. LastAction counts only while RememberAction is on.
+	DefaultAction  string `json:"default_action,omitempty"`
+	RememberAction bool   `json:"remember_action,omitempty"`
+	LastAction     string `json:"last_action,omitempty"`
+	NoFade         bool   `json:"no_fade,omitempty"` // stop without the 30 s fade
 }
 
 func (s *Store) LoadTouchSleepConfig() (TouchSleepConfig, error) {

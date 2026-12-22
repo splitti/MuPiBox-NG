@@ -98,6 +98,15 @@ func (a *API) haSetPoweroffTimer(minutes int, now time.Time) (haPoweroffTimerSta
 		state.BootID = bootID
 		state.BootClockEndNs = int64(bootNow + time.Duration(minutes)*time.Minute)
 	}
+	a.timerPowerMu.Lock()
+	defer a.timerPowerMu.Unlock()
+	if a.timerPoweroffAcceptedLocked() {
+		return haPoweroffTimerStatus{}, errTimerPoweroffTooLate
+	}
+	if minutes == 0 {
+		// The sleep timer keeps its stop and lock, see timer_poweroff.go.
+		a.dropSleepTimerPoweroffLocked()
+	}
 	a.haPoweroffTimerMu.Lock()
 	if minutes > 0 {
 		// Revision prevents a replaced timer with an identical RFC3339
@@ -115,7 +124,7 @@ func (a *API) haSetPoweroffTimer(minutes int, now time.Time) (haPoweroffTimerSta
 	if err != nil {
 		return haPoweroffTimerStatus{}, err
 	}
-	return a.haPoweroffTimerStatusAt(now)
+	return a.nextTimerPoweroffAt(now)
 }
 
 // haPoweroffTimerCatchUp bounds how late a deadline that elapsed while the
@@ -249,38 +258,20 @@ func (a *API) fireHAPoweroffTimer(expectedEnd, expectedRevision string) {
 		a.haPoweroffTimerFiring = false
 		a.haPoweroffTimerMu.Unlock()
 	}()
-	if a.Connectivity == nil {
-		log.Printf("HA poweroff timer: system agent unavailable; discarding the expired timer")
-		a.discardExpiredHAPoweroffTimer(expectedEnd, expectedRevision)
-		return
+	err := a.timerPoweroff(true, func() bool {
+		a.haPoweroffTimerMu.Lock()
+		defer a.haPoweroffTimerMu.Unlock()
+		state, err := a.Store.LoadPoweroffTimer()
+		return err == nil && state.EndsAt == expectedEnd && state.Revision == expectedRevision
+	})
+	if err == nil || errors.Is(err, errTimerPoweroffWithdrawn) {
+		return // an accepted power-off has cleared the timer
 	}
-	if err := a.PlayShutdownSoundOnceBlocking(25 * time.Second); err != nil {
-		log.Printf("HA poweroff timer: shutdown sound failed: %v", err)
-	}
-	a.haPoweroffTimerMu.Lock()
-	defer a.haPoweroffTimerMu.Unlock()
-	state, err := a.Store.LoadPoweroffTimer()
-	if err != nil || state.EndsAt != expectedEnd || state.Revision != expectedRevision {
-		a.resetShutdownSoundGuard()
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	if err := a.schedulePowerWithReason(ctx, "poweroff", "timer"); err != nil {
-		// Keeping the expired deadline made the monitor fire again every
-		// few seconds, replaying the shutdown sound without end. Drop it;
-		// /state then reports the timer as inactive and HA can re-arm it.
-		log.Printf("HA poweroff timer: cannot schedule poweroff, discarding the timer: %v", err)
-		a.resetShutdownSoundGuard()
-		if err := a.Store.SavePoweroffTimer(store.PoweroffTimerState{}); err != nil {
-			log.Printf("HA poweroff timer: cannot clear failed timer: %v", err)
-		}
-		return
-	}
-	// Do not repeat the completed countdown after the next boot.
-	if err := a.Store.SavePoweroffTimer(store.PoweroffTimerState{}); err != nil {
-		log.Printf("HA poweroff timer: cannot clear completed timer: %v", err)
-	}
+	// Keeping the expired deadline made the monitor fire again every few
+	// seconds, replaying the shutdown sound without end. Drop it; /state then
+	// reports the timer as inactive and HA can re-arm it.
+	log.Printf("HA poweroff timer: cannot schedule poweroff, discarding the timer: %v", err)
+	a.discardExpiredHAPoweroffTimer(expectedEnd, expectedRevision)
 }
 
 // discardExpiredHAPoweroffTimer clears the timer unless it was replaced
@@ -318,6 +309,10 @@ func (a *API) smartHomeSleepTimer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status, err := a.haSetPoweroffTimer(*input.Minutes, time.Now())
+	if errors.Is(err, errTimerPoweroffTooLate) {
+		haV1Error(w, http.StatusConflict, "power_off_in_progress", "The box is already switching off")
+		return
+	}
 	if err != nil {
 		haV1Error(w, http.StatusServiceUnavailable, "temporarily_unavailable", "Cannot persist poweroff timer")
 		return

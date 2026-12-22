@@ -1920,13 +1920,18 @@
    <label class="toggle"><input id="touch-sleep-enabled" type="checkbox"><span data-i18n="touch_sleep_enabled">Sleep timer on display</span></label>
    <label><span data-i18n="touch_sleep_pin">New parental PIN (4 digits)</span><input id="touch-sleep-pin" type="password" maxlength="4" inputmode="numeric" autocomplete="new-password"></label>
    <label class="toggle"><input id="touch-sleep-clear" type="checkbox"><span data-i18n="touch_sleep_clear">Remove PIN protection</span></label>
+   <label><span data-i18n="touch_sleep_default_action">Default action on the display</span><select id="touch-sleep-default-action"><option value="stop" data-i18n="sleep_action_stop">Stop playback</option><option value="standby" data-i18n="sleep_action_standby">Standby</option><option value="poweroff" data-i18n="sleep_action_poweroff">Shut down</option></select></label>
+   <label class="toggle"><input id="touch-sleep-remember" type="checkbox"><span data-i18n="touch_sleep_remember">Remember the last action chosen on the display</span></label>
+   <label class="toggle"><input id="touch-sleep-fade" type="checkbox" checked><span data-i18n="touch_sleep_fade">Fade out during the last 30 seconds</span></label>
    <button id="touch-sleep-save" type="button" data-i18n="touch_sleep_save">Save display timer settings</button>
    <span id="touch-sleep-status" aria-live="polite"></span>
   </div>
   <div class="row-grid parental-time-grid">
    <label><span data-i18n="parental_sleep_timer">Schlaf-Timer</span><select id="parental-sleep-minutes"><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60" selected>60 min</option><option value="90">90 min</option><option value="120">120 min</option></select></label>
+   <label><span data-i18n="sleep_action">At the end</span><select id="parental-sleep-action"><option value="stop" data-i18n="sleep_action_stop">Stop playback</option><option value="standby" data-i18n="sleep_action_standby">Standby</option><option value="poweroff" data-i18n="sleep_action_poweroff">Shut down</option></select></label>
    <div class="toolbar parental-sleep-actions"><button id="parental-sleep-start" type="button" data-i18n="parental_sleep_start">Timer starten</button><button id="parental-sleep-cancel" type="button" data-i18n="parental_sleep_cancel">Timer beenden</button></div>
   </div>
+  <p class="hint" data-i18n="sleep_action_hint">Playback always stops and stays locked until it is released. Standby and shutdown come on top. Standby needs a button that can wake the box. Cancelling also ends a shutdown timer set in Home Assistant. The shutdown when idle is a separate setting.</p>
   <div class="row-grid parental-time-grid">
     <label><span data-i18n="parental_sleep_release_mode">Freigabe nach Schlaf-Timer</span><select name="parental_sleep_release_mode"><option value="manual" data-i18n="parental_sleep_release_manual">Manuell</option><option value="duration" data-i18n="parental_sleep_release_duration">Nach Stunden</option><option value="clock" data-i18n="parental_sleep_release_clock">Zu einer Uhrzeit</option><option value="weekday" data-i18n="parental_sleep_release_weekday">Nach Wochentag</option></select></label>
    </div>

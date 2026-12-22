@@ -1856,8 +1856,8 @@ function renderParentalHistory(state){
  history.forEach(day=>{const row=document.createElement('div');const date=document.createElement('span');const d=new Date(day.date+'T12:00:00');date.textContent=Number.isNaN(d.getTime())?day.date:d.toLocaleDateString(locale||undefined,{weekday:'short',day:'2-digit',month:'2-digit'});const usage=document.createElement('strong');usage.textContent=parentalDuration(day.game_seconds)+(day.game_limit_minutes?' / '+(day.game_limit_minutes+Number(day.game_extension_minutes||0))+' min':'');row.append(date,usage);gameList.append(row)});
  root.append(gameList)
 }
-async function runParentalAction(action,minutes=0){
- try{const state=await request('/api/parental-control/action',{method:'POST',body:JSON.stringify({action,minutes})});renderParentalStatus(state);renderParentalHistory(state);message(t('parental_action_saved','Elternsteuerung aktualisiert.'))}
+async function runParentalAction(action,minutes=0,extra={}){
+ try{const state=await request('/api/parental-control/action',{method:'POST',body:JSON.stringify({action,minutes,...extra})});renderParentalStatus(state);renderParentalHistory(state);message(t('parental_action_saved','Elternsteuerung aktualisiert.'))}
  catch(error){message(error.message,true)}
 }
 async function createParentPairingCode(){
@@ -1900,7 +1900,7 @@ function toggleParentalUI(){
  document.querySelectorAll('[data-parental-camera-app]').forEach(input=>{input.disabled=!enabled});
  if(field('parental_block_output'))field('parental_block_output').disabled=!enabled;
  if(field('parental_block_offline'))field('parental_block_offline').disabled=!enabled;
- document.querySelectorAll('.parental-live-actions button,#parental-sleep-minutes,.parental-sleep-actions button').forEach(control=>{control.disabled=!enabled});
+ document.querySelectorAll('.parental-live-actions button,#parental-sleep-minutes,#parental-sleep-action,.parental-sleep-actions button').forEach(control=>{control.disabled=!enabled});
  // The parents' pairing entry is only offered once parental controls have
  // actually been saved as enabled, never for an unsaved checkbox change.
  const parentApp=$('parental-parent-app-settings');
@@ -1938,6 +1938,13 @@ function renderParentalGameUsage(state){
  root.textContent=t('parental_games_used_today','App-Zeit heute')+': '+used+
    (state?.game_limits_enabled&&limit>0?' / '+(limit+extra)+' min':'');
 }
+// The sleep timer, and a power-off timer set in Home Assistant.
+function runningSleepTimers(state){
+ const sleep=Number(state?.sleep_timer_remaining_seconds||0),off=Number(state?.poweroff_timer_remaining_seconds||0),action=state?.sleep_timer_action||'stop',timers=[];
+ if(sleep>0)timers.push({action,seconds:sleep});
+ if(off>0&&!(sleep>0&&action==='poweroff'&&Math.abs(off-sleep)<=2))timers.push({action:'poweroff',seconds:off});
+ return timers.sort((a,b)=>a.seconds-b.seconds);
+}
 function renderParentalStatus(state){
  renderParentalGameUsage(state);
  const root=$('parental-live-status');if(!root)return;
@@ -1953,6 +1960,7 @@ function renderParentalStatus(state){
   statusItem(t('parental_status_remaining','Verbleibend'),state?.daily_limit_minutes?parentalDuration(state?.remaining_seconds_today||0):'—'),
   statusItem(t('parental_status_next','Nächste Änderung'),next)
  );
+ for(const timer of runningSleepTimers(state))root.append(statusItem(t('parental_sleep_timer','Sleep timer'),t('sleep_action_'+timer.action,timer.action)+' · '+Math.ceil(timer.seconds/60)+' min'));
  if(state?.sleep_release_at){
   const release=new Date(state.sleep_release_at);
   if(!Number.isNaN(release.getTime()))root.append(statusItem(t('parental_sleep_release_at','Schlaf-Timer-Freigabe'),release.toLocaleString(locale||undefined,{weekday:'short',hour:'2-digit',minute:'2-digit'})));
@@ -2245,12 +2253,20 @@ async function loadTouchSleepSettings(){
  try {
   const state=await request('/api/admin/parental/touch-sleep');
   $('touch-sleep-enabled').checked=!!state.enabled;
+  $('touch-sleep-default-action').value=state.default_action||'stop';
+  $('touch-sleep-remember').checked=!!state.remember_action;
+  $('touch-sleep-fade').checked=state.fade_out!==false;
+  // Offer only what this box can do. A saved default stays visible.
+  const possible=state.actions||['stop'];
+  for(const option of $('parental-sleep-action').options)option.disabled=option.hidden=!possible.includes(option.value);
+  for(const option of $('touch-sleep-default-action').options)option.disabled=option.hidden=!possible.includes(option.value)&&option.value!==state.default_action;
+  if($('parental-sleep-action').selectedOptions[0]?.disabled)$('parental-sleep-action').value='stop';
   $('touch-sleep-status').textContent=state.pin_required?t('touch_sleep_pin_on','PIN active'):t('touch_sleep_pin_off','No PIN configured');
  } catch(error) { $('touch-sleep-status').textContent=error.message }
 }
 $('touch-sleep-save').addEventListener('click',async()=>{
  const input=$('touch-sleep-pin'),clear=$('touch-sleep-clear');
- const data={enabled:$('touch-sleep-enabled').checked};
+ const data={enabled:$('touch-sleep-enabled').checked,default_action:$('touch-sleep-default-action').value,remember_action:$('touch-sleep-remember').checked,fade_out:$('touch-sleep-fade').checked};
  if(clear.checked)data.pin='';else if(input.value)data.pin=input.value;
  input.value='';
  try{await request('/api/admin/parental/touch-sleep',{method:'POST',body:JSON.stringify(data)});clear.checked=false;await loadTouchSleepSettings()}
@@ -6395,7 +6411,7 @@ $('parental-game-extend-15').addEventListener('click',()=>runParentalAction('ext
 $('parental-game-extend-30').addEventListener('click',()=>runParentalAction('extend_games_today',30));
 $('parental-game-reset').addEventListener('click',()=>runParentalAction('reset_games_today'));
 $('parental-override-30').addEventListener('click',()=>runParentalAction('allow_override',30));
-$('parental-sleep-start').addEventListener('click',()=>runParentalAction('sleep_timer',Number($('parental-sleep-minutes').value||60)));
+$('parental-sleep-start').addEventListener('click',()=>runParentalAction('sleep_timer',Number($('parental-sleep-minutes').value||60),{sleep_action:$('parental-sleep-action').value}));
 $('parental-sleep-cancel').addEventListener('click',()=>runParentalAction('cancel_sleep_timer'));
 $('parental-parent-pairing').addEventListener('click',createParentPairingCode);
 $('parental-open-security').addEventListener('click',()=>navigateAdmin('box','security'));

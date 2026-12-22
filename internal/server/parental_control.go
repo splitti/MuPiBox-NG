@@ -61,6 +61,8 @@ type ParentalControlStatus struct {
 	SleepTimerEndsAt                 string           `json:"sleep_timer_ends_at,omitempty"`
 	SleepReleaseAt                   string           `json:"sleep_release_at,omitempty"`
 	SleepTimerRemaining              int64            `json:"sleep_timer_remaining_seconds"`
+	SleepTimerAction                 string           `json:"sleep_timer_action,omitempty"`
+	PoweroffTimerRemaining           int64            `json:"poweroff_timer_remaining_seconds,omitempty"`
 	FadeOutSeconds                   int              `json:"fade_out_seconds"`
 }
 
@@ -389,6 +391,7 @@ func (a *API) parentalRuntimeSnapshot() store.ParentalRuntimeState {
 	a.parentalRuntimeMu.Lock()
 	defer a.parentalRuntimeMu.Unlock()
 	snapshot := parentalRuntimeClone(a.loadParentalRuntimeLocked())
+	a.alignSleepTimer(&snapshot)
 	// Card awards are immutable journal entries, not writes into the
 	// periodically flushed parental.runtime JSON. Enrich only this clone;
 	// mutating the cached runtime would double-credit on subsequent reads.
@@ -542,6 +545,9 @@ func parentalPolicyStatus(settings store.ParentalControlSettings, runtime store.
 		if sleepAt.After(now) {
 			status.SleepTimerEndsAt = runtime.SleepTimerEndsAt
 			status.SleepTimerRemaining = int64(math.Ceil(sleepAt.Sub(now).Seconds()))
+			if status.SleepTimerAction = runtime.SleepTimerAction; status.SleepTimerAction == "" {
+				status.SleepTimerAction = sleepActionStop
+			}
 		} else if parentalSleepLocked(runtime, now) {
 			status.SleepTimerEndsAt = runtime.SleepTimerEndsAt
 		}
@@ -571,7 +577,7 @@ func parentalPolicyStatus(settings store.ParentalControlSettings, runtime store.
 }
 
 func (a *API) parentalStatusAt(now time.Time) ParentalControlStatus {
-	return a.touchSleepStatus(parentalPolicyStatus(a.parentalSettings(), a.parentalRuntimeSnapshot(), now))
+	return a.touchSleepStatus(parentalPolicyStatus(a.parentalSettings(), a.parentalRuntimeSnapshot(), now), now)
 }
 
 func (a *API) parentalParentStatusAt(now time.Time) ParentalParentStatus {
@@ -947,6 +953,7 @@ func parentalSecondsUntilLock(status ParentalControlStatus, settings store.Paren
 func (a *API) normalizeParentalRuntimeNow(now time.Time) bool {
 	changed := false
 	a.mutateParentalRuntime(false, func(runtime *store.ParentalRuntimeState) {
+		changed = a.alignSleepTimer(runtime)
 		if runtime.QuietNow && runtime.QuietUntil != "" {
 			if until, err := time.Parse(time.RFC3339, runtime.QuietUntil); err == nil && !until.After(now) {
 				runtime.QuietNow = false
@@ -1006,6 +1013,11 @@ func (a *API) StartParentalControlMonitor(ctx context.Context) {
 
 		tick := func(now time.Time) {
 			settings := a.parentalSettings()
+			if action, gen := a.takeSleepTimerAction(now); action != "" {
+				// Runs after this step has paused playback and put the
+				// volume back.
+				defer func() { go a.runSleepTimerAction(action, gen) }()
+			}
 			a.normalizeParentalRuntimeNow(now)
 			elapsed := now.Sub(lastTick)
 			lastTick = now
@@ -1049,7 +1061,7 @@ func (a *API) StartParentalControlMonitor(ctx context.Context) {
 			remaining := parentalSecondsUntilLock(status, settings, runtime, now)
 			fadeSeconds := int64(settings.FadeOutSeconds)
 			if status.SleepTimerRemaining > 0 && remaining == status.SleepTimerRemaining {
-				fadeSeconds = 30
+				fadeSeconds = a.sleepTimerFade()
 			}
 			if fadeSeconds <= 0 || remaining < 0 || remaining > fadeSeconds {
 				if fadeActive {
@@ -1088,9 +1100,10 @@ func (a *API) parentActionAuthorized(r *http.Request) bool {
 	if a == nil || r == nil {
 		return false
 	}
-	if a.appBearerHasScope(r, "parent") {
-		return true
-	}
+	return a.appBearerHasScope(r, "parent") || a.adminSession(r)
+}
+
+func (a *API) adminSession(r *http.Request) bool {
 	_, protected, err := a.adminPasswordHash()
 	return err == nil && protected && a.adminAuthenticated(r)
 }
@@ -1129,6 +1142,7 @@ func (a *API) smartHomeParentAction(w http.ResponseWriter, r *http.Request) {
 		Action       string                      `json:"action"`
 		Minutes      int                         `json:"minutes,omitempty"`
 		SleepRelease *store.SleepReleaseSettings `json:"sleep_release,omitempty"`
+		SleepAction  string                      `json:"sleep_action,omitempty"` // empty: stop
 	}
 	if err := decode(w, r, &request); err != nil {
 		problem(w, http.StatusBadRequest, err)
@@ -1155,12 +1169,22 @@ func (a *API) smartHomeParentAction(w http.ResponseWriter, r *http.Request) {
 		})
 		a.enforceParentalControl(r.Context())
 	case "resume_now":
-		a.mutateParentalRuntime(true, func(runtime *store.ParentalRuntimeState) {
-			runtime.QuietNow = false
-			runtime.QuietUntil = ""
-			runtime.SleepTimerEndsAt = ""
-			runtime.SleepReleaseAt = ""
-		})
+		a.timerPowerMu.Lock()
+		accepted := a.timerPoweroffAcceptedLocked()
+		if !accepted {
+			a.withdrawSleepPoweroffLocked()
+			a.mutateParentalRuntime(true, func(runtime *store.ParentalRuntimeState) {
+				runtime.QuietNow = false
+				runtime.QuietUntil = ""
+				runtime.SleepTimerEndsAt = ""
+				runtime.SleepReleaseAt = ""
+			})
+		}
+		a.timerPowerMu.Unlock()
+		if accepted {
+			problem(w, http.StatusConflict, errTimerPoweroffTooLate)
+			return
+		}
 	case "extend_today":
 		if request.Minutes < 1 || request.Minutes > 240 {
 			problem(w, http.StatusBadRequest, errors.New("minutes must be 1..240"))
@@ -1189,8 +1213,18 @@ func (a *API) smartHomeParentAction(w http.ResponseWriter, r *http.Request) {
 			runtime.AllowUntil = ""
 		})
 	case "sleep_timer", "cancel_sleep_timer":
-		if err := a.changeParentalSleepTimer(request.Action, request.Minutes, request.SleepRelease, now, false); err != nil {
-			problem(w, http.StatusBadRequest, err)
+		// Apps, MQTT and chat bots may only stop playback with the timer, as
+		// before. Standby and power-off need the display or an admin session.
+		if request.SleepAction != "" && request.SleepAction != sleepActionStop && !a.adminSession(r) {
+			problem(w, http.StatusForbidden, errors.New("this sleep timer action needs an administrator"))
+			return
+		}
+		if err := a.changeParentalSleepTimer(request.Action, request.Minutes, request.SleepRelease, request.SleepAction, now, false); err != nil {
+			status := http.StatusBadRequest
+			if errors.Is(err, errTimerPoweroffTooLate) {
+				status = http.StatusConflict
+			}
+			problem(w, status, err)
 			return
 		}
 	case "reset_today":
