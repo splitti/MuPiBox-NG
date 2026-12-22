@@ -167,24 +167,6 @@ camera, Home Assistant and touchscreen-only resources requires its respective
 existing runner. The browser never receives an Admin or touch session. Pair
 over a trusted network, using the box's HTTPS address where configured.
 
-## Recordings in community apps
-
-`audio.recording.play`, `.stop`, `.wait` and `.status` let an app on the touch
-display play what a parent recorded on the app's Admin page. Both permissions
-`audio` and `shared-assets` are required.
-
-- Only `.ogg` and `.webm` files in the approved folders of the same app are
-  played. The host checks the file and plays a private copy, because the folder
-  is writable over SMB.
-- Recordings and speech output share one slot per app session. A second start
-  is answered with 429. Music pauses and continues afterwards, unless somebody
-  changed the playback or parental control has locked it meanwhile.
-- Every start returns a `request_id`. `wait` blocks for up to 15 seconds and
-  reports the end exactly as `completed`, `stopped` or `error`. `stop` with an
-  ID ends only that recording.
-- A recording ends with the app session, in standby, when parental control
-  locks the box, and after three minutes at the latest.
-
 For a device that stays in place, such as a wall tablet, the administrator can
 tick "Register this browser permanently" before showing the code. The
 time-limited session stays the default. A registration
@@ -204,6 +186,24 @@ time-limited session stays the default. A registration
 Anyone who can use a registered browser can open the app. Register only
 devices of the household. After replacing the SD card, or restoring a backup on
 another box, pair the devices again.
+
+## Recordings in community apps
+
+`audio.recording.play`, `.stop`, `.wait` and `.status` let an app on the touch
+display play what a parent recorded on the app's Admin page. Both permissions
+`audio` and `shared-assets` are required.
+
+- Only `.ogg` and `.webm` files in the approved folders of the same app are
+  played. The host checks the file and plays a private copy, because the folder
+  is writable over SMB.
+- Recordings and speech output share one slot per app session. A second start
+  is answered with 429. Music pauses and continues afterwards, unless somebody
+  changed the playback or parental control has locked it meanwhile.
+- Every start returns a `request_id`. `wait` blocks for up to 15 seconds and
+  reports the end exactly as `completed`, `stopped` or `error`. `stop` with an
+  ID ends only that recording.
+- A recording ends with the app session, in standby, when parental control
+  locks the box, and after three minutes at the latest.
 
 ## Development and release separation
 
