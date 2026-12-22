@@ -2636,6 +2636,13 @@ func (a *API) Handler() http.Handler {
 		// The Waveshare 4.3" touch driver runs as root in the system agent and
 		// is switched only through PUT /api/admin/display/touch-driver.
 		v.Display.Waveshare43TouchDriver = current.Display.Waveshare43TouchDriver
+		// The Qt scene rotation is set only through PUT
+		// /api/admin/display/ui-rotation. The admin settings page rebuilds the
+		// display object from its form fields without these keys, so taking
+		// them from the payload reset a chosen rotation on every save.
+		v.Display.NativeUIRotation = current.Display.NativeUIRotation
+		v.Display.NativeUIRotationConfigured = current.Display.NativeUIRotationConfigured
+		v.Display.NativeUIRotationPolicyVersion = current.Display.NativeUIRotationPolicyVersion
 		// Community theme IDs are never trusted from the settings payload.
 		// Reject absent or broken installed themes before persisting the choice.
 		if strings.Contains(v.Theme, ".") {
