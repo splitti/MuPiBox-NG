@@ -75,9 +75,11 @@ func (a *API) registerDisplayPowerRoutes(mux *http.ServeMux) {
 			if input.IdlePlaying != nil {
 				playing = *input.IdlePlaying
 			}
-			a.runBackground(func(context.Context) { a.switchDisplaySignalOff(playing) })
-		} else {
-			a.keepDisplaySignal()
+			if finish := a.beginDisplaySignalOff(playing); finish != nil {
+				a.runBackground(func(context.Context) { finish() })
+			}
+		} else if a.keepDisplaySignal() {
+			a.runBackground(func(context.Context) { a.wakeDisplaySignal("display on") })
 		}
 		jsonResponse(w, http.StatusOK, status)
 	})
