@@ -2626,6 +2626,9 @@ func (a *API) Handler() http.Handler {
 		// endpoint, which asks for an explicit confirmation of sources other
 		// than releases.mupibox.de (audit FINDING-012).
 		v.Update = current.Update
+		// The Waveshare 4.3" touch driver runs as root in the system agent and
+		// is switched only through PUT /api/admin/display/touch-driver.
+		v.Display.Waveshare43TouchDriver = current.Display.Waveshare43TouchDriver
 		// Community theme IDs are never trusted from the settings payload.
 		// Reject absent or broken installed themes before persisting the choice.
 		if strings.Contains(v.Theme, ".") {

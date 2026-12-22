@@ -322,3 +322,24 @@ policy. The software ceiling is not a calibrated sound-pressure limit.
 Simulated contact and routing tests do not replace physical acceptance on a
 supported Raspberry Pi with a real, verified switched jack. The public user
 documentation and screenshots must match the released Admin UI.
+
+## Waveshare 4.3-inch DSI userspace touch driver (classic #187)
+
+On some Waveshare 4.3" DSI panels the FT5x06-compatible controller answers the
+kernel `edt_ft5x06` header read with `00 ff ff`, so touch stays dead although
+the `waveshare-4.3-dsi-800x480` profile is correct. Admin → Display offers an
+opt-in driver for that profile only (`display.waveshare43_touch_driver`, off by
+default, changed only through `PUT /api/admin/display/touch-driver`). The
+system agent then unbinds the kernel driver from the one controller at 0x38,
+reads register 0x02 (touch count) and the first touch record at 0x03 with a
+combined I2C transaction and a 2 ms gap, and feeds a single-touch uinput
+device named "MuPiBox Waveshare 4.3 Touch". It polls every 20 ms when idle,
+10 ms while a finger is down and 60 ms in standby; read errors release a
+pressed contact and back off up to 2 s. Turning the option off stops polling
+and binds the kernel driver again. The agent remembers the choice in
+`/var/lib/mupibox-touch-driver` so the driver starts at boot before the UI;
+the backend re-applies the saved setting at every start.
+
+The chip behaviour comes from one reporter's hardware analysis. Tests use a
+simulated chip and sysfs only; CPU use and touch behaviour on a real panel
+are not measured yet and require confirmation on the affected hardware.

@@ -16,8 +16,9 @@ RestartSec=2
 RuntimeDirectory=mupibox-system-agent mupibox-qt
 RuntimeDirectoryPreserve=restart
 RuntimeDirectoryMode=0770
-# Keep a tiny recovery snapshot across unexpected reboots during standby.
-StateDirectory=mupibox-standby-bluetooth mupibox-wireguard
+# Keep a tiny recovery snapshot across unexpected reboots during standby,
+# and the opt-in Waveshare 4.3" userspace touch driver choice.
+StateDirectory=mupibox-standby-bluetooth mupibox-wireguard mupibox-touch-driver
 StateDirectoryMode=0700
 UMask=0007
 NoNewPrivileges=true

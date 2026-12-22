@@ -9047,6 +9047,8 @@ function renderDisplayStatus(){
  $('display-profile-reboot').hidden=true;
  $('display-touch-rotation-row').hidden=!displayStatus.touch_rotation_available;
  $('display-touch-rotation').value=String(displayStatus.touch_rotation||0);
+ $('display-touch-driver-row').hidden=!(displayStatus.touch_driver_available||displayStatus.touch_driver_enabled);
+ $('display-touch-driver').checked=!!displayStatus.touch_driver_enabled;
  $('display-dietpi-unavailable').hidden=!!displayStatus.dietpi_display_available;
  renderDisplayProfileDetail();
  renderDisplayConnectorControls()
@@ -9102,6 +9104,15 @@ async function saveTouchRotation(){
  }catch(error){message(error.message,true)}finally{button.disabled=false}
 }
 $('display-touch-rotation-apply').onclick=saveTouchRotation;
+async function saveTouchDriver(){
+ const box=$('display-touch-driver');const enabled=box.checked;box.disabled=true;
+ try{
+  const result=await request('/api/admin/display/touch-driver',{method:'PUT',body:JSON.stringify({enabled})});
+  $('display-touch-driver-status').textContent=result.status||'';
+  message(enabled?t('display_touch_driver_on','Touch-Treiber für Waveshare 4,3″ ist eingeschaltet.'):t('display_touch_driver_off','Touch-Treiber ausgeschaltet, der Kernel-Treiber ist wieder aktiv.'));
+ }catch(error){box.checked=!enabled;message(error.message,true)}finally{box.disabled=false}
+}
+$('display-touch-driver').onchange=saveTouchDriver;
 $('display-profile').addEventListener('change',renderDisplayProfileDetail);
 $('display-connector').addEventListener('change',renderDisplayConnectorControls);
 $('display-profile-apply').onclick=saveDisplayProfile;

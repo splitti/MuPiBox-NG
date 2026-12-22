@@ -2217,6 +2217,12 @@ func handle(connection net.Conn) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		err = restartSoloistService(ctx)
 		cancel()
+	case "waveshare43-touch":
+		var status string
+		changed, status, err = setWaveshare43Touch(input.Enabled)
+		if raw, marshalErr := json.Marshal(map[string]string{"status": status}); marshalErr == nil {
+			dataJSON = string(raw)
+		}
 	case "power-key-mode":
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		changed, err = setPowerKeyMode(ctx, input.Enabled)
@@ -2290,6 +2296,8 @@ func run() error {
 		return err
 	}
 	recoverStandbyBluetoothOnStart()
+	startWaveshare43TouchOnBoot()
+	defer ws43.stop()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	wgDone := make(chan struct{})
