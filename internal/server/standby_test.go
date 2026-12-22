@@ -145,6 +145,10 @@ func standbyTestAPI(t *testing.T, mutate func(*store.BoxSettings)) (*API, *fakeT
 
 func TestShortPressTogglesStandbyAndDisablesTouch(t *testing.T) {
 	api, grab := standbyTestAPI(t, nil)
+	// Short presses only. Each press and release syncs the power event log to
+	// disk; on a slow disk that alone can exceed the 60 ms test threshold and
+	// turn the press into a long press. standbyTestAPI restores the value.
+	standbyLongPress = 5 * time.Second
 	api.handlePowerButton(true)
 	api.handlePowerButton(false)
 	if !api.StandbyActive() {
