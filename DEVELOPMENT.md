@@ -142,6 +142,26 @@ camera, Home Assistant and touchscreen-only resources requires its respective
 existing runner. The browser never receives an Admin or touch session. Pair
 over a trusted network, using the box's HTTPS address where configured.
 
+For a device that stays in place, such as a wall tablet, the administrator can
+tick "Register this browser permanently" before showing the code. The
+time-limited session stays the default. A registration
+
+- covers one app and the folders approved at that moment. If the app declares
+  other folders later, reading them needs a new registration;
+- survives closing the browser and restarting the box. Closing the app does not
+  end it, and while the app is disabled it opens nothing;
+- ends when it is revoked in the catalog, when the app is removed, or after
+  180 days without use. At most 16 browsers can be registered for all apps
+  together;
+- is stored in `web-devices.json` in the Community App directory, with the
+  SHA-256 of its key only. The file is not part of a backup, because restoring
+  one would bring revoked browsers back. The day of the last use is written at
+  most once a day.
+
+Anyone who can use a registered browser can open the app. Register only
+devices of the household. After replacing the SD card, or restoring a backup on
+another box, pair the devices again.
+
 ## Development and release separation
 
 The main and develop branches contain the reviewed product source.
