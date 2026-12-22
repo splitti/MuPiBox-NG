@@ -8,8 +8,10 @@ import (
 	"errors"
 	"html/template"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -31,12 +33,17 @@ type pluginShareGrant struct {
 	expires     time.Time
 	invite      bool
 	assetsScope string
+	device      bool   // the invitation registers a browser
+	label       string // its name in Admin
 }
 
 type pluginWebShares struct {
-	mu     sync.Mutex
-	grants map[[sha256.Size]byte]pluginShareGrant
+	mu      sync.Mutex
+	grants  map[[sha256.Size]byte]pluginShareGrant
+	devices *pluginWebDevices
 }
+
+var errInvalidShareCode = errors.New("invalid or expired app access code")
 
 func newPluginShareToken() (string, error) {
 	var token [32]byte
@@ -51,6 +58,11 @@ func shareTokenKey(token string) [sha256.Size]byte {
 }
 
 func (s *pluginWebShares) addInvite(id, token string, now time.Time, scope string) bool {
+	return s.addGrant(token, now, pluginShareGrant{appID: id, assetsScope: scope})
+}
+
+func (s *pluginWebShares) addGrant(token string, now time.Time, invitation pluginShareGrant) bool {
+	id := invitation.appID
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for key, grant := range s.grants {
@@ -61,34 +73,52 @@ func (s *pluginWebShares) addInvite(id, token string, now time.Time, scope strin
 	if len(s.grants) >= pluginShareLimit {
 		return false
 	}
-	s.grants[shareTokenKey(token)] = pluginShareGrant{appID: id, expires: now.Add(pluginShareInviteTTL), invite: true, assetsScope: scope}
+	invitation.invite, invitation.expires = true, now.Add(pluginShareInviteTTL)
+	s.grants[shareTokenKey(token)] = invitation
 	return true
 }
 
-func (s *pluginWebShares) redeem(id, invite, session string, now time.Time) bool {
+// redeem turns an invitation into a session, or into a registered browser if
+// the admin asked for one. Each invitation works once. The lock covers the
+// registration too, so revokeAll sees the result or prevents it.
+func (s *pluginWebShares) redeem(id, invite, session string, https bool, now time.Time) (pluginShareGrant, error) {
 	if len(invite) != 64 {
-		return false
+		return pluginShareGrant{}, errInvalidShareCode
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := shareTokenKey(invite)
 	grant := s.grants[key]
 	if !grant.invite || grant.appID != id || !now.Before(grant.expires) {
-		return false
+		return pluginShareGrant{}, errInvalidShareCode
 	}
 	delete(s.grants, key)
+	if grant.device {
+		return grant, s.devices.register(id, grant.label, grant.assetsScope, session, https, now)
+	}
 	s.grants[shareTokenKey(session)] = pluginShareGrant{appID: id, expires: now.Add(pluginShareSessionTTL), assetsScope: grant.assetsScope}
-	return true
+	return grant, nil
 }
 
 func (s *pluginWebShares) sessionValid(id, token string, now time.Time) bool {
+	_, ok := s.sessionScope(id, token, now)
+	return ok
+}
+
+// sessionScope returns the folders approved for a paired or registered
+// browser, and whether it may open the app at all.
+func (s *pluginWebShares) sessionScope(id, token string, now time.Time) (string, bool) {
 	if len(token) != 64 {
-		return false
+		return "", false
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	grant := s.grants[shareTokenKey(token)]
-	return grant.appID == id && !grant.invite && now.Before(grant.expires)
+	s.mu.Unlock()
+	if grant.appID == id && !grant.invite && now.Before(grant.expires) {
+		return grant.assetsScope, true
+	}
+	device, ok := s.devices.find(id, token, now)
+	return device.Scope, ok
 }
 
 // Bind web access to the exact currently approved directory set. A changed
@@ -108,17 +138,12 @@ func pluginShareAssetsScope(manager *pluginapps.Manager, id string) string {
 }
 
 func (s *pluginWebShares) assetsAllowed(id, token, scope string, now time.Time) []string {
-	if len(token) != 64 || scope == "" {
-		return nil
-	}
-	s.mu.Lock()
-	grant := s.grants[shareTokenKey(token)]
-	s.mu.Unlock()
-	if grant.appID != id || grant.invite || !now.Before(grant.expires) || grant.assetsScope != scope {
+	approved, ok := s.sessionScope(id, token, now)
+	if !ok || scope == "" || approved != scope {
 		return nil
 	}
 	var directories []string
-	if json.Unmarshal([]byte(grant.assetsScope), &directories) != nil {
+	if json.Unmarshal([]byte(approved), &directories) != nil {
 		return nil
 	}
 	return directories
@@ -127,11 +152,24 @@ func (s *pluginWebShares) assetsAllowed(id, token, scope string, now time.Time) 
 func (s *pluginWebShares) revokeApp(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.revokeAppLocked(id)
+}
+
+func (s *pluginWebShares) revokeAppLocked(id string) {
 	for key, grant := range s.grants {
 		if grant.appID == id {
 			delete(s.grants, key)
 		}
 	}
+}
+
+// revokeAll also ends the registrations of browsers for this app.
+func (s *pluginWebShares) revokeAll(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.revokeAppLocked(id)
+	_, err := s.devices.remove(id, "")
+	return err
 }
 
 func (s *pluginWebShares) closeSession(id, token string) {
@@ -197,7 +235,12 @@ try{
 })();`
 
 func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *pluginapps.Manager) *pluginWebShares {
-	shares := &pluginWebShares{grants: make(map[[sha256.Size]byte]pluginShareGrant)}
+	shares := &pluginWebShares{grants: make(map[[sha256.Size]byte]pluginShareGrant),
+		devices: &pluginWebDevices{path: filepath.Join(manager.Root, pluginWebDevicesFile)}}
+	setCookie := func(w http.ResponseWriter, id, session string, https bool, lifetime time.Duration) {
+		http.SetCookie(w, &http.Cookie{Name: pluginShareCookie, Value: session, Path: pluginSharePath(id),
+			MaxAge: int(lifetime.Seconds()), HttpOnly: true, Secure: https, SameSite: http.SameSiteStrictMode})
+	}
 	allowedApp := func(w http.ResponseWriter, id string) (pluginapps.App, bool) {
 		app, err := manager.Lookup(id)
 		if err != nil || !app.Enabled || app.Runtime != "web" || !a.communityAppsEnabled() {
@@ -221,6 +264,10 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 			problem(w, 403, errors.New("community app session expired or revoked"))
 			return false
 		}
+		// The browser's cookie must not end before the registration does.
+		if device, ok := shares.devices.find(id, cookie.Value, time.Now()); ok && shares.devices.used(device.ID, time.Now()) {
+			setCookie(w, id, cookie.Value, device.HTTPS, pluginWebDeviceIdle)
+		}
 		return true
 	}
 	requireOrigin := func(w http.ResponseWriter, r *http.Request) bool {
@@ -241,10 +288,12 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 		}
 		origin, _ := pluginShareOrigin(r)
 		var input struct {
-			IncludeSharedAssets bool `json:"includeSharedAssets"`
+			IncludeSharedAssets bool   `json:"includeSharedAssets"`
+			Permanent           bool   `json:"permanent"` // register the browser
+			Label               string `json:"label"`
 		}
 		if r.ContentLength != 0 {
-			r.Body = http.MaxBytesReader(w, r.Body, 256)
+			r.Body = http.MaxBytesReader(w, r.Body, 512)
 			if err := decode(w, r, &input); err != nil {
 				problem(w, 400, errors.New("invalid web share options"))
 				return
@@ -255,6 +304,20 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 			scope = pluginShareAssetsScope(manager, id)
 			if scope == "" {
 				problem(w, 403, errors.New("no approved shared directories"))
+				return
+			}
+		}
+		label, err := cleanWebDeviceLabel(input.Label)
+		if err != nil {
+			problem(w, 400, err)
+			return
+		}
+		if input.Permanent {
+			if err := shares.devices.room(time.Now()); errors.Is(err, errTooManyWebDevices) {
+				problem(w, 409, err)
+				return
+			} else if err != nil {
+				problem(w, 500, errors.New("registered browsers unavailable"))
 				return
 			}
 		}
@@ -269,7 +332,7 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 			problem(w, 400, errors.New("could not encode app URL"))
 			return
 		}
-		if !shares.addInvite(id, token, time.Now(), scope) {
+		if !shares.addGrant(token, time.Now(), pluginShareGrant{appID: id, assetsScope: scope, device: input.Permanent, label: label}) {
 			problem(w, 429, errors.New("too many active community app shares"))
 			return
 		}
@@ -280,7 +343,38 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 		if !a.requireAdminProtected(w, r) || !requireOrigin(w, r) {
 			return
 		}
-		shares.revokeApp(r.PathValue("id"))
+		if err := shares.revokeAll(r.PathValue("id")); err != nil {
+			problem(w, 500, errors.New("could not revoke the registered browsers"))
+			return
+		}
+		w.WriteHeader(204)
+	})
+	mux.HandleFunc("GET /api/admin/plugin-apps/{id}/web-devices", func(w http.ResponseWriter, r *http.Request) {
+		pluginShareHeaders(w)
+		if !a.requireAdminProtected(w, r) {
+			return
+		}
+		devices, total, err := shares.devices.view(r.PathValue("id"), time.Now())
+		if err != nil {
+			problem(w, 500, errors.New("registered browsers unavailable"))
+			return
+		}
+		jsonResponse(w, 200, map[string]any{"devices": devices, "registered": total, "limit": pluginWebDeviceLimit})
+	})
+	mux.HandleFunc("DELETE /api/admin/plugin-apps/{id}/web-devices/{device}", func(w http.ResponseWriter, r *http.Request) {
+		pluginShareHeaders(w)
+		if !a.requireAdminProtected(w, r) || !requireOrigin(w, r) {
+			return
+		}
+		found, err := shares.devices.remove(r.PathValue("id"), r.PathValue("device"))
+		if err != nil {
+			problem(w, 500, errors.New("could not revoke the registered browser"))
+			return
+		}
+		if !found {
+			problem(w, 404, errors.New("registered browser not found"))
+			return
+		}
 		w.WriteHeader(204)
 	})
 	mux.HandleFunc("GET /plugin-apps/share/{id}/join", func(w http.ResponseWriter, r *http.Request) {
@@ -311,12 +405,25 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 			problem(w, 500, errors.New("could not create app session"))
 			return
 		}
-		if !shares.redeem(id, input.Code, session, time.Now()) {
-			problem(w, 403, errors.New("invalid or expired app access code"))
+		https := strings.HasPrefix(origin, "https://")
+		grant, err := shares.redeem(id, input.Code, session, https, time.Now())
+		switch {
+		case errors.Is(err, errInvalidShareCode):
+			problem(w, 403, err)
+			return
+		case errors.Is(err, errTooManyWebDevices):
+			problem(w, 409, err)
+			return
+		case err != nil:
+			log.Printf("CommunityApps: cannot register a browser: %v", err)
+			problem(w, 500, errors.New("could not register the browser"))
 			return
 		}
-		http.SetCookie(w, &http.Cookie{Name: pluginShareCookie, Value: session, Path: pluginSharePath(id),
-			MaxAge: int(pluginShareSessionTTL.Seconds()), HttpOnly: true, Secure: strings.HasPrefix(origin, "https://"), SameSite: http.SameSiteStrictMode})
+		lifetime := pluginShareSessionTTL
+		if grant.device {
+			lifetime = pluginWebDeviceIdle
+		}
+		setCookie(w, id, session, https, lifetime)
 		w.WriteHeader(204)
 	})
 	mux.HandleFunc("GET /plugin-apps/share/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -375,6 +482,10 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 		}
 		id := r.PathValue("id")
 		if cookie, err := r.Cookie(pluginShareCookie); err == nil {
+			if _, registered := shares.devices.find(id, cookie.Value, time.Now()); registered {
+				w.WriteHeader(204) // leaving the app does not end a registration
+				return
+			}
 			shares.closeSession(id, cookie.Value)
 		}
 		http.SetCookie(w, &http.Cookie{Name: pluginShareCookie, Path: pluginSharePath(id), MaxAge: -1,

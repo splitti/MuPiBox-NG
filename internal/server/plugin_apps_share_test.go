@@ -204,12 +204,12 @@ func TestPluginWebShareGrantExpiryAndScope(t *testing.T) {
 	if !shares.addInvite("community.first", invite, now, "") {
 		t.Fatal("failed to issue invite")
 	}
-	if shares.redeem("community.second", invite, session, now) ||
-		shares.redeem("community.first", invite, session, now.Add(pluginShareInviteTTL)) {
+	if redeemed(shares, "community.second", invite, session, now) ||
+		redeemed(shares, "community.first", invite, session, now.Add(pluginShareInviteTTL)) {
 		t.Fatal("different app or expired code was accepted")
 	}
-	if !shares.redeem("community.first", invite, session, now) ||
-		shares.redeem("community.first", invite, session, now) {
+	if !redeemed(shares, "community.first", invite, session, now) ||
+		redeemed(shares, "community.first", invite, session, now) {
 		t.Fatal("code did not redeem exactly once")
 	}
 	if !shares.sessionValid("community.first", session, now) ||
@@ -228,7 +228,7 @@ func TestPluginWebShareAssetsScope(t *testing.T) {
 	now := time.Now()
 	invite, session := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	scope := `["books"]`
-	if !shares.addInvite("community.first", invite, now, scope) || !shares.redeem("community.first", invite, session, now) {
+	if !shares.addInvite("community.first", invite, now, scope) || !redeemed(shares, "community.first", invite, session, now) {
 		t.Fatal("pairing failed")
 	}
 	if len(shares.assetsAllowed("community.first", session, scope, now)) != 1 {
@@ -242,4 +242,9 @@ func TestPluginWebShareAssetsScope(t *testing.T) {
 	if len(shares.assetsAllowed("community.first", session, scope, now.Add(pluginShareSessionTTL))) != 0 {
 		t.Fatal("expired scope accepted")
 	}
+}
+
+func redeemed(shares *pluginWebShares, id, invite, session string, now time.Time) bool {
+	_, err := shares.redeem(id, invite, session, true, now)
+	return err == nil
 }

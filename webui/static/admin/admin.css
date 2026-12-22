@@ -1958,6 +1958,9 @@ html:not([data-admin-expert="1"]) [data-admin-expert-only="true"]{display:none!i
  border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);
 }
 .plugin-app-management[open]>summary::after,.plugin-app-management .plugin-app-presentation[open]>summary::after{transform:rotate(45deg)}
+.plugin-app-web-device{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line)}
+.plugin-app-web-device:last-child{border-bottom:0}
+.plugin-app-web-device>div{flex:1 1 220px;min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}
 .plugin-app-management summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:5px}
 .plugin-app-management>.plugin-app-presentation{
  margin-top:10px;min-width:0;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)
