@@ -235,6 +235,12 @@ func decodeSDKPlayback(payload json.RawMessage, dst any) error {
 
 func (a *API) handlePluginSDKPlayback(w http.ResponseWriter, r *http.Request, method string, payload json.RawMessage) {
 	ctx := r.Context()
+	if method == "playback.control" {
+		if _, err := a.awaitMusicAssistantStart(ctx); err != nil {
+			problem(w, 409, err)
+			return
+		}
+	}
 	now := a.nowPlaying()
 	var err error
 	invalid := func() { problem(w, 400, errors.New("invalid playback payload")) }
@@ -351,7 +357,7 @@ func (a *API) handlePluginSDKPlayback(w http.ResponseWriter, r *http.Request, me
 			problem(w, 409, errors.New("player unavailable"))
 			return
 		}
-		if now.Source == "music-assistant" {
+		if a.volumeFollowsMusicAssistant() {
 			_, err = a.setSendspinBoxVolume(ctx, *input.Value, input.Relative)
 		} else {
 			action := "volume"

@@ -19,9 +19,24 @@ WorkingDirectory=/var/lib/mupibox-ng
 Restart=on-failure
 # SIGHUP was considered a clean stop and left the Box backend offline.
 RestartForceExitStatus=SIGHUP
+# A short outage restarts after 3 s as before. A failure that persists
+# (unreadable config or database, broken release) backs off to one attempt
+# every 30 s instead of a full start, library scan included, every 3 s.
+# The default start limit (5 starts in 10 s) can never trip at these
+# delays, so the backend keeps retrying instead of staying down.
+# systemd counts automatic restarts until the next explicit start (update,
+# admin restart, reboot), also across healthy runs: after five of them
+# without one, a later single crash also waits 30 s.
 RestartSec=3
+RestartSteps=5
+RestartMaxDelaySec=30
 TimeoutStopSec=20
 StateDirectory=mupibox-ng
+# /run/mupibox-ng/ui-ready tells boot services ordered after the UI that it
+# is up (scripts/wait-ui-ready.sh). Preserved across backend restarts;
+# /run is empty again after every boot, so the marker is never stale.
+RuntimeDirectory=mupibox-ng
+RuntimeDirectoryPreserve=yes
 UMask=0077
 NoNewPrivileges=true
 # wpa_cli creates its reply socket below /tmp. wpa_supplicant runs outside

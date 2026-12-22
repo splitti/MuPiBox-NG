@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"mupibox/internal/audio"
 )
 
 // systemSoundDir is a variable so tests can point it at a temporary directory.
@@ -375,6 +377,7 @@ func systemSoundCommandForDevice(ctx context.Context, path string, volume int, d
 		"--input-default-bindings=no",
 		"--really-quiet",
 		"--audio-device="+device,
+		audio.FloatOutput,
 		fmt.Sprintf("--volume=%d", volume),
 		"--", path,
 	)

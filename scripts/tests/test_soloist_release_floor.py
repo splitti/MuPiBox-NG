@@ -14,7 +14,7 @@ NEWER = FLOOR + 86400
 
 
 class SoloistReleaseFloor(unittest.TestCase):
-    def run_update(self, installed, *, active=False, playback='paused', mode='auto', available=FLOOR):
+    def run_update(self, installed, *, active=False, playback='paused', mode='auto', available=FLOOR, consent=True):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             bin_dir = root / 'bin'
@@ -37,13 +37,18 @@ class SoloistReleaseFloor(unittest.TestCase):
                 tar.add(download, arcname='soloist')
             executable(bin_dir / 'curl', 'echo download >> "$CALLS"; for arg do last="$arg"; done; cp "$ARCHIVE" "$last"')
             executable(bin_dir / 'systemctl', 'echo "$*" >> "$CALLS"; if [ "$1" = is-active ]; then [ "$ACTIVE" = 1 ]; else exit 0; fi')
+            # The script asks the backend for persisted Spotify consent (#40).
+            backend = root / 'mupibox'
+            executable(backend, 'echo "consent $*" >> "$CALLS"; [ "$CONSENT" = 1 ]')
             # Keep all state private and avoid requiring the appliance user in CI.
-            script = (ROOT / 'scripts/update-soloist.sh').read_text().replace('/usr/local/lib/mupibox-ng/soloist', str(target)).replace('/var/lib/mupibox-ng/spotify', str(state)).replace('/run/mupibox-soloist-update.lock', str(root / 'lock')).replace('install -d -m 0750 -o mupibox -g mupibox', 'install -d -m 0750').replace('now="$(date -u +%s)"', f'now="{FLOOR + 86400}"')
+            script = (ROOT / 'scripts/update-soloist.sh').read_text().replace('/opt/mupibox-release/current/bin/mupibox', str(backend)).replace('/usr/local/lib/mupibox-ng/soloist', str(target)).replace('/var/lib/mupibox-ng/spotify', str(state)).replace('/run/mupibox-soloist-update.lock', str(root / 'lock')).replace('install -d -m 0750 -o mupibox -g mupibox', 'install -d -m 0750').replace('now="$(date -u +%s)"', f'now="{FLOOR + 86400}"')
             path = root / 'update.sh'
             path.write_text(script)
-            env = dict(os.environ, PATH=str(bin_dir) + ':' + os.environ['PATH'], CALLS=str(calls), ARCHIVE=str(archive), ACTIVE='1' if active else '0')
+            env = dict(os.environ, PATH=str(bin_dir) + ':' + os.environ['PATH'], CALLS=str(calls), ARCHIVE=str(archive), ACTIVE='1' if active else '0', CONSENT='1' if consent else '0')
             subprocess.run(['bash', str(path), mode], env=env, check=True, capture_output=True, text=True, timeout=15)
-            return json.loads((state / 'soloist-update-status.json').read_text()), calls.read_text(), subprocess.check_output([target, '--version'], text=True)
+            status_file = state / 'soloist-update-status.json'
+            status = json.loads(status_file.read_text()) if status_file.exists() else None
+            return status, calls.read_text(), subprocess.check_output([target, '--version'], text=True)
 
     def test_old_build_updates_before_expiry_window(self):
         status, calls, version = self.run_update(OLD)
@@ -65,6 +70,16 @@ class SoloistReleaseFloor(unittest.TestCase):
         self.assertNotIn('download', calls)
         self.assertNotIn('stop ', calls)
         self.assertIn(str(OLD), version)
+
+    def test_without_consent_nothing_is_checked_or_installed(self):
+        for mode in ('auto', 'force'):
+            with self.subTest(mode=mode):
+                status, calls, version = self.run_update(OLD, mode=mode, consent=False)
+                self.assertIsNone(status)
+                self.assertIn('-check-spotify', calls)
+                self.assertNotIn('download', calls)
+                self.assertNotIn('stop ', calls)
+                self.assertIn(str(OLD), version)
 
     def test_force_never_downgrades(self):
         status, calls, version = self.run_update(NEWER, mode='force')

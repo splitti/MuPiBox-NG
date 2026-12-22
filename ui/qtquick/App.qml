@@ -512,6 +512,12 @@ Item {
     property int displayFadeOutMs: 1800
     property int displayFadeInMs: 260
     property bool displayBacklightHardwareAvailable: false
+    // No panel answers and no other output is connected. Only decorations
+    // depend on this, so a wrong guess never leaves the screen black, and the
+    // first touch proves that somebody is looking at it.
+    property bool displayPanelSilent: false
+    property bool displayTouched: false
+    readonly property bool displayPanelMissing: displayPanelSilent && !displayTouched
     // Standby: the backend asks for a black screen before it freezes the UI
     // (displays without a backlight device would keep the last frame lit).
     property bool standbyBlack: false
@@ -1634,6 +1640,17 @@ Item {
         running: root.wifiPanelVisible
         onTriggered: root.refreshWifiAssociation()
     }
+
+    // New networks appear without a tap on the reload button. The radio scan
+    // is much more expensive than the status query above, so it runs rarely
+    // and only while the list is what the user looks at.
+    property bool wifiQuietScanPending: false
+    Timer {
+        interval: 15000
+        repeat: true
+        running: root.wifiPanelVisible && !root.wifiBusy && root.wifiSelectedSSID === ""
+        onTriggered: root.refreshWifiNetworks(wifiNetworkList)
+    }
     property string wifiSelectedSSID: ""
     property string wifiSelectedSecurity: ""
     property string wifiSelectedInterface: ""
@@ -1949,6 +1966,12 @@ Item {
         root.interpTick // establish binding dependency on the 100ms tick
         var clock = root.sendspinDisplayed ? root.sendspinProgressClock : (root.showSpotifyBar ? root.spotifyProgressClock : root.localProgressClock)
         return ProgressClock.positionAt(clock, Date.now(), root.currentDurationSeconds())
+    }
+
+    // Bars move in half pixels. A seven minute title moves the bar by less
+    // than a tenth of a pixel per tick, and every change redraws the screen.
+    function progressPixels(total) {
+        return Math.round(2 * total * root.progressRatio(root.interpolatedPositionSeconds(), root.currentDurationSeconds())) / 2
     }
 
     // Spotify content browsing (Phase 3B): a generic drill-down stack, e.g.
@@ -2267,6 +2290,17 @@ Item {
             return false
         }
     }
+    // Errors of Music Assistant that a person can act on; "" for all others.
+    function musicResponseError(xhr) {
+        try {
+            var code = JSON.parse(xhr.responseText).code
+            if (code === "music_reference_outdated") return root.trUi("playback.title_outdated")
+            if (code === "music_autoplay_refused") return root.trUi("playback.autoplay_refused")
+        } catch (error) {
+            // Not every failure has a JSON reply.
+        }
+        return ""
+    }
 
     function playContentTarget(target) {
         if (root.pending || !target || !target.type) return
@@ -2312,7 +2346,7 @@ Item {
         }, function(status, xhr) {
             root.pending = false
             root.cancelCoverLaunch()
-            root.showMessage(root.nasPlaybackError(xhr) ? root.trUi("playback.nas_unavailable") : (status === 403 ? root.trUi("playback.parental_locked") : root.trUi("playback.failed")))
+            root.showMessage(root.nasPlaybackError(xhr) ? root.trUi("playback.nas_unavailable") : root.musicResponseError(xhr) || (status === 403 ? root.trUi("playback.parental_locked") : root.trUi("playback.failed")), root.musicResponseError(xhr) ? 10000 : 6000)
         }, target.type === "spotify-album" ? 48000 : (target.type === "spotify-playlist" ? 60000 : undefined))
     }
 
@@ -2391,10 +2425,10 @@ Item {
                 root.cancelCoverLaunch()
                 root.showMessage(target.provider === "music-assistant" ? root.trUi("playback.music_assistant_started") : root.trUi("playback.started"))
             }
-        }, function() {
+        }, function(status, xhr) {
             root.pending = false
             root.cancelCoverLaunch()
-            root.showMessage(target.provider === "music-assistant" ? root.trUi("playback.music_assistant_failed") : root.trUi("playback.failed"))
+            root.showMessage(root.musicResponseError(xhr) || (target.provider === "music-assistant" ? root.trUi("playback.music_assistant_failed") : root.trUi("playback.failed")), root.musicResponseError(xhr) ? 10000 : 6000)
         })
     }
     function resolveHomeSpotifyAlbum(target) {
@@ -3624,6 +3658,37 @@ Item {
         }, 35000)
     }
 
+    // Rescan in the background: no busy state, no error, and the list keeps
+    // its scroll position. The result is dropped when the user has started
+    // something else in the meantime.
+    function refreshWifiNetworks(list) {
+        function idle() {
+            return root.wifiPanelVisible && !root.wifiBusy && root.wifiSelectedSSID === "" && !list.moving
+        }
+        if (root.wifiQuietScanPending || !idle()) return
+        var epoch = root.wifiScanEpoch
+        root.wifiQuietScanPending = true
+        root.requestJson("GET", "/api/connectivity/wifi?interface=auto", null, function(data) {
+            root.wifiQuietScanPending = false
+            var networks = data && data.networks ? data.networks : []
+            // An empty answer right after a full list is a failed scan.
+            if (epoch !== root.wifiScanEpoch || !idle() || networks.length === 0) return
+            root.wifiSavedSSIDs = data.saved_ssids ? data.saved_ssids : []
+            root.wifiScannedInterface = String(data.interface || "")
+            root.replaceWifiNetworks(list, networks)
+        }, function() {
+            root.wifiQuietScanPending = false
+        }, 35000)
+    }
+
+    // A new model moves a ListView back to its top.
+    function replaceWifiNetworks(list, networks) {
+        var top = list.contentY
+        root.wifiNetworks = networks
+        list.forceLayout()
+        list.contentY = Math.max(0, Math.min(top, list.contentHeight - list.height))
+    }
+
     // Keep the connection marker live without triggering another radio scan.
     function refreshWifiAssociation() {
         if (!wifiPanelVisible || wifiBusy || wifiStatusPending || wifiScannedInterface === "") return
@@ -3830,13 +3895,23 @@ Item {
             "idle_playing": root.backendPlaying
         }, function(data) {
             root.displayBacklightHardwareAvailable = !!(data && data.hardware_available)
+            root.displayPanelSilent = false
             finish(true)
-        }, function() {
+        }, function(status, xhr) {
             // A software-black overlay remains the safe fallback on displays
             // without a Linux backlight class device or while the agent is down.
             root.displayBacklightHardwareAvailable = false
+            root.displayPanelSilent = root.panelReportedMissing(xhr)
             finish(false)
         }, 1200)
+    }
+
+    function panelReportedMissing(xhr) {
+        try {
+            return JSON.parse(xhr.responseText).panel_missing === true
+        } catch (error) {
+            return false // timeout, backend gone: assume a display
+        }
     }
 
     function targetIlluminationBrightness() {
@@ -3868,6 +3943,7 @@ Item {
     // full-screen wake overlays handle (and swallow) that first touch, so
     // nothing is done here; only a dimmed display is woken directly.
     function noteTouchActivity() {
+        root.displayTouched = true
         if (root.displayIdleActive) {
             if (root.displaySleepState === "dimmed") root.wakeDisplay()
             return
@@ -6017,6 +6093,10 @@ Item {
                           ? root.apiBase + "/api/background/custom?r=" + root.appBackgroundRevision
                           : ""))
             fillMode: Image.PreserveAspectCrop
+            // Decode at the size shown, like the cover images: an uploaded
+            // background may be 7680x4320, about 127 MiB as decoded RGBA.
+            sourceSize.width: width
+            sourceSize.height: height
             asynchronous: true
             cache: root.appBackgroundSource === "library" || root.appBackgroundSource === "theme"
             opacity: root.appBackgroundSource === "theme" ? root.visualValue("background", "opacity", 1) : 1
@@ -9669,13 +9749,13 @@ Item {
                             height: parent.height
                             radius: parent.radius
                             color: root.playerProgressFillColor
-                            width: parent.width * root.progressRatio(root.interpolatedPositionSeconds(), root.currentDurationSeconds())
+                            width: root.progressPixels(parent.width)
                         }
                         Rectangle {
                             width: 14; height: 14; radius: root.radiusFactor * 7
                             anchors.verticalCenter: parent.verticalCenter
                             x: Math.max(0, Math.min(parent.width - width,
-                               parent.width * root.progressRatio(root.interpolatedPositionSeconds(), root.currentDurationSeconds()) - width / 2))
+                               root.progressPixels(parent.width) - width / 2))
                             color: root.playerProgressThumbColor
                             border.width: 1; border.color: root.playerColor
                         }
@@ -10112,6 +10192,8 @@ Item {
                 Text { visible: root.wifiBusy; anchors.centerIn: parent; text: root.trUi("wifi.scanning"); color: wifiPanel.wifiMuted; font.pixelSize: root.systemSize(20); font.family: wifiPanel.wifiFont }
                 Text { visible: !root.wifiBusy && root.wifiNetworks.length === 0; anchors.centerIn: parent; text: root.trUi("wifi.no_networks"); color: wifiPanel.wifiMuted; font.pixelSize: root.systemSize(17); font.family: wifiPanel.wifiFont }
                 ListView {
+                    id: wifiNetworkList
+                    objectName: "wifi-network-list"
                     anchors.fill: parent; anchors.margins: 8; clip: true; spacing: 5; model: root.wifiNetworks
                     delegate: Rectangle {
                         property var networkData: modelData
@@ -10681,13 +10763,13 @@ Item {
                             height: parent.height
                             radius: parent.radius
                             color: root.playerProgressFillColor
-                            width: parent.width * root.progressRatio(root.interpolatedPositionSeconds(), root.currentDurationSeconds())
+                            width: root.progressPixels(parent.width)
                         }
                         Rectangle {
                             width: root.playerSize(22); height: width; radius: root.radiusFactor * width / 2
                             anchors.verticalCenter: parent.verticalCenter
                             x: Math.max(0, Math.min(parent.width - width,
-                               parent.width * root.progressRatio(root.interpolatedPositionSeconds(), root.currentDurationSeconds()) - width / 2))
+                               root.progressPixels(parent.width) - width / 2))
                             color: root.playerProgressThumbColor
                             border.width: 2
                             border.color: root.playerColor
@@ -11326,13 +11408,13 @@ Item {
                         Rectangle {
                             height: parent.height; radius: parent.radius
                             color: root.playerProgressFillColor
-                            width: parent.width * root.progressRatio(root.interpolatedPositionSeconds(), root.currentDurationSeconds())
+                            width: root.progressPixels(parent.width)
                         }
                         Rectangle {
                             width: root.playerSize(18); height: width; radius: root.radiusFactor * width / 2
                             anchors.verticalCenter: parent.verticalCenter
                             x: Math.max(0, Math.min(parent.width - width,
-                               parent.width * root.progressRatio(root.interpolatedPositionSeconds(), root.currentDurationSeconds()) - width / 2))
+                               root.progressPixels(parent.width) - width / 2))
                             color: root.playerProgressThumbColor
                             border.width: 2; border.color: root.playerColor
                         }
@@ -12704,7 +12786,8 @@ Item {
             anchors.rightMargin: 12
             anchors.bottom: playerBar.top
             anchors.bottomMargin: 10
-            height: 42
+            // Grows upwards, so a longer explanation is not cut off.
+            height: Math.max(42, statusToastText.implicitHeight + 20)
             radius: root.radiusFactor * 10
             topLeftRadius: root.visualCorner("dialog", "topLeft", radius)
             topRightRadius: root.visualCorner("dialog", "topRight", radius)
@@ -12715,6 +12798,7 @@ Item {
             border.color: root.visualBorderColor("dialog", "#ffacc9")
             z: 80
             Text {
+                id: statusToastText
                 objectName: "global-status-toast-text"
                 anchors.fill: parent
                 anchors.margins: 10
@@ -12726,6 +12810,8 @@ Item {
                 font.bold: true
                 font.family: root.uiFont
                 verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.WordWrap
+                maximumLineCount: 4
                 elide: Text.ElideRight
             }
         }
@@ -12768,7 +12854,7 @@ Item {
         objectName: "seasonal-effects"
         anchors.fill: parent
         z: 150
-        allowed: root.startupUIShown && root.backendOnline
+        allowed: root.startupUIShown && root.backendOnline && !root.displayPanelMissing
                  && (root.displaySleepState === "awake" || root.displaySleepState === "dimmed")
                  && !root.standbyBlack && !root.idlePowerPending && !root.criticalBatteryScreenVisible
                  && !root.parentalLocked && !root.gamesView && !root.tonstudioView

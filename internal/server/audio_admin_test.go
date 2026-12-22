@@ -427,3 +427,29 @@ func TestReadAudioRecoveryAttempts(t *testing.T) {
         t.Fatalf("malformed recovery count = %d", got)
     }
 }
+
+// Issue #64: after a HAT sound card is selected the headphone jack is gone, and
+// Admin must be able to say why.
+func TestOnboardJackDisabledExplainsMissingHeadphoneOutput(t *testing.T) {
+	const off = "dtparam=audio=off\ndtoverlay=hifiberry-dac\n"
+	hat := []audioCard{{ID: "sndrpihifiberry", Name: "snd_rpi_hifiberry_dac"}}
+	for _, tc := range []struct {
+		name, model, config string
+		cards               []audioCard
+		want                bool
+	}{
+		{"Pi 4 with HAT", "Raspberry Pi 4 Model B Rev 1.5", off, hat, true},
+		{"Pi 3 with HAT", "Raspberry Pi 3 Model B Plus Rev 1.3", off, hat, true},
+		{"both outputs enabled", "Raspberry Pi 4 Model B Rev 1.5", "dtparam=audio=on\n", hat, false},
+		{"last value wins", "Raspberry Pi 4 Model B Rev 1.5", "dtparam=audio=off\ndtparam=audio=on\n", hat, false},
+		{"jack still detected", "Raspberry Pi 4 Model B Rev 1.5", off, []audioCard{{ID: "Headphones", Name: "bcm2835 Headphones"}}, false},
+		{"Pi 5 has no jack", "Raspberry Pi 5 Model B Rev 1.0", off, hat, false},
+		{"Pi 400 has no jack", "Raspberry Pi 400 Rev 1.0", off, hat, false},
+		{"not a Raspberry Pi", "", off, hat, false},
+		{"boot config not readable", "Raspberry Pi 4 Model B Rev 1.5", "", hat, false},
+	} {
+		if got := onboardJackDisabled(tc.model, tc.config, tc.cards); got != tc.want {
+			t.Errorf("%s: disabled = %t, want %t", tc.name, got, tc.want)
+		}
+	}
+}

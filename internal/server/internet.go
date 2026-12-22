@@ -6,6 +6,8 @@ import (
 	"net"
 	"strings"
 	"time"
+
+	"mupibox/internal/artwork"
 )
 
 // internetState is what StartInternetMonitor last saw.
@@ -22,27 +24,43 @@ const (
 	// when one of these is true:
 	//   - an outage is younger than 2 minutes (a boot, Wi-Fi reconnecting):
 	//     every 3 s, so internet content appears within seconds;
-	//   - a longer outage: every 15 s;
-	//   - online: every 30 s, as a fallback;
+	//   - a longer outage: every 15 s, in standby every minute;
+	//   - online: every 2 minutes, in standby every 5 minutes, as a fallback;
 	//   - the network changed (address gained, lost or replaced);
-	//   - a stream stalled or failed (RequestInternetCheck), at most every 3 s.
+	//   - a stream stalled or failed, or standby ended
+	//     (RequestInternetCheck), at most every 3 s.
+	// A connection the box opened to a public address for other reasons
+	// (covers, podcasts, ARD Sounds) proves the same and replaces a check.
 	// Without any network address nothing is sent at all.
-	internetCheckWake        = 3 * time.Second
-	internetCheckFastFor     = 2 * time.Minute
-	internetCheckSlowEvery   = 15 * time.Second
-	internetCheckOnlineEvery = 30 * time.Second
-	internetCheckTimeout     = 3 * time.Second
+	internetCheckWake           = 3 * time.Second
+	internetCheckFastFor        = 2 * time.Minute
+	internetCheckSlowEvery      = 15 * time.Second
+	internetCheckStandbyOffline = time.Minute
+	internetCheckOnlineEvery    = 2 * time.Minute
+	internetCheckStandbyOnline  = 5 * time.Minute
+	internetCheckTimeout        = 3 * time.Second
 )
 
-// internetCheckTargets are tried in order until one accepts a TCP
-// connection; while online that is a single handshake per check. Both need
-// DNS, which every internet provider needs as well.
-var internetCheckTargets = []string{"apresolve.spotify.com:443", "one.one.one.one:443"}
+// internetCheckTargets returns the hosts tried in order until one accepts a
+// TCP connection; while online that is a single handshake per check. All need
+// DNS, which every internet provider needs as well. Spotify is contacted only
+// while it is enabled and its terms are confirmed. Otherwise the box's own
+// release host is the fallback for networks that block the first target.
+func internetCheckTargets(spotifyAllowed bool) []string {
+	if spotifyAllowed {
+		return []string{"apresolve.spotify.com:443", "one.one.one.one:443"}
+	}
+	return []string{"one.one.one.one:443", "releases.mupibox.de:443"}
+}
 
 // networkState is the free local precondition of a check: whether any
 // interface is up with an address, and a fingerprint of those addresses
 // (tests replace it).
 var networkState = localNetworkState
+
+// lastPublicConnection is when the box last connected to a public address for
+// another reason (tests replace it).
+var lastPublicConnection = artwork.LastPublicConnection
 
 // RequestInternetCheck asks for a check now, e.g. because a stream stalled.
 // It never blocks; requests coalesce and run at most every 3 s.
@@ -62,9 +80,12 @@ func (a *API) RequestInternetCheck() {
 func (a *API) StartInternetMonitor(ctx context.Context) {
 	probe := a.InternetProbe
 	if probe == nil {
-		probe = probeInternet
+		probe = func(ctx context.Context) bool {
+			// Read the permission for every check: it can change at runtime.
+			return probeInternet(ctx, internetCheckTargets(a.spotifyUseAllowed()), dialInternetTarget)
+		}
 	}
-	readNetwork := networkState
+	readNetwork, readPublic := networkState, lastPublicConnection
 	trigger := make(chan struct{}, 1)
 	a.internetTrigger.Store(&trigger)
 	a.internet.Store(internetUnknown)
@@ -73,7 +94,7 @@ func (a *API) StartInternetMonitor(ctx context.Context) {
 		defer ticker.Stop()
 		last := internetUnknown
 		offlineSince := time.Now()
-		var lastProbe time.Time
+		var lastProbe time.Time // also moved on by readPublic
 		lastNetwork := "unknown"
 		requested := false
 		for {
@@ -82,19 +103,24 @@ func (a *API) StartInternetMonitor(ctx context.Context) {
 			changed := network != lastNetwork
 			lastNetwork = network
 			state := last
+			public := readPublic()
 			switch {
 			case !up:
 				// No address: nothing to dial, and an outage starts (again)
 				// once one appears.
 				state, offlineSince, requested = internetOffline, now, false
+			case !changed && !requested && public.After(lastProbe):
+				state, lastProbe = internetOnline, public
 			case changed || (requested && now.Sub(lastProbe) >= internetCheckWake) ||
-				now.Sub(lastProbe) >= internetCheckDelay(last, now.Sub(offlineSince)):
+				now.Sub(lastProbe) >= internetCheckDelay(last, now.Sub(offlineSince), a.internetStandby.Load()):
 				requested = false
-				lastProbe = now
 				state = internetOffline
 				if probe(ctx) {
 					state = internetOnline
 				}
+				// A failed check can take several seconds. Only a
+				// connection made after it is newer evidence.
+				lastProbe = time.Now()
 				// Count the next cadence from this check, not from an
 				// unrelated tick.
 				ticker.Reset(internetCheckWake)
@@ -121,12 +147,16 @@ func (a *API) StartInternetMonitor(ctx context.Context) {
 	}()
 }
 
-func internetCheckDelay(state int32, offlineFor time.Duration) time.Duration {
+func internetCheckDelay(state int32, offlineFor time.Duration, standby bool) time.Duration {
 	switch {
+	case state == internetOnline && standby:
+		return internetCheckStandbyOnline
 	case state == internetOnline:
 		return internetCheckOnlineEvery
 	case offlineFor < internetCheckFastFor:
 		return internetCheckWake
+	case standby:
+		return internetCheckStandbyOffline
 	default:
 		return internetCheckSlowEvery
 	}
@@ -145,11 +175,15 @@ func (a *API) internetAvailable(online bool) bool {
 	}
 }
 
-func probeInternet(ctx context.Context) bool {
-	for _, target := range internetCheckTargets {
+func dialInternetTarget(ctx context.Context, target string) (net.Conn, error) {
+	var dialer net.Dialer
+	return dialer.DialContext(ctx, "tcp", target)
+}
+
+func probeInternet(ctx context.Context, targets []string, dial func(context.Context, string) (net.Conn, error)) bool {
+	for _, target := range targets {
 		dialCtx, cancel := context.WithTimeout(ctx, internetCheckTimeout)
-		var dialer net.Dialer
-		conn, err := dialer.DialContext(dialCtx, "tcp", target)
+		conn, err := dial(dialCtx, target)
 		cancel()
 		if err == nil {
 			_ = conn.Close()

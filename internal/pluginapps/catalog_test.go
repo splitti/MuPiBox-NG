@@ -414,3 +414,48 @@ func TestUpdateCatalogOnlyUpdatesExistingOlderApp(t *testing.T) {
 		t.Fatal("removed app reinstalled")
 	}
 }
+
+// Issue MuPiBox-NG-Plugins#149: the store group comes from the metadata file,
+// because releases before 1.1.2 reject an unknown field in apps.json.
+func TestStoreCategoryComesFromTolerantMetadata(t *testing.T) {
+	for _, tc := range []struct{ name, catalog, metadata, want string }{
+		{"metadata only", "", `"storeCategory":"information"`, "information"},
+		{"catalog wins", "music", `"storeCategory":"information"`, "music"},
+		{"unknown value is ignored", "", `"storeCategory":"surprise"`, ""},
+		{"older metadata", "", `"publishedAt":"2026-11-03T17:04:10Z"`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			catalog, _ := makeCatalogFixture(t)
+			catalog.Apps[0].StoreCategory = tc.catalog
+			js, _ := json.Marshal(catalog)
+			service := &CatalogService{Client: &http.Client{Transport: fakeRoundTripper(func(r *http.Request) (*http.Response, error) {
+				if r.URL.String() == CatalogURL {
+					return fakeResponse(200, js), nil
+				}
+				return fakeResponse(200, []byte(`{"schema":1,"apps":{"community.tictactoe":{`+tc.metadata+`}}}`)), nil
+			})}}
+			got, err := service.Fetch(context.Background())
+			if err != nil || len(got.Apps) != 1 {
+				t.Fatalf("fetch failed: %v, %+v", err, got)
+			}
+			if got.Apps[0].StoreCategory != tc.want {
+				t.Errorf("store category %q, want %q", got.Apps[0].StoreCategory, tc.want)
+			}
+			if got.Apps[0].Category != "games" {
+				t.Errorf("the touchscreen menu changed to %q", got.Apps[0].Category)
+			}
+		})
+	}
+}
+
+func TestCapabilityCatalogKeepsStoreCategory(t *testing.T) {
+	catalog, _ := makeCatalogFixture(t)
+	catalog.Apps[0].ID, catalog.Apps[0].StoreCategory = "community.five-buttons", "music"
+	update := catalog.Apps[0]
+	update.Version, update.StoreCategory = "0.2.0", ""
+	update.Permissions = []string{"storage", "playback-control"}
+	mergeCapabilityCatalog(&catalog, Catalog{Schema: 1, Apps: []CatalogEntry{update}})
+	if got := catalog.Apps[0]; got.Version != "0.2.0" || got.StoreCategory != "music" {
+		t.Fatalf("updated entry is %q with store category %q", got.Version, got.StoreCategory)
+	}
+}

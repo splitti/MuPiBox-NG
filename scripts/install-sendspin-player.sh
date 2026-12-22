@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-readonly VERSION="v1.8.2-mupibox.3"
+readonly VERSION="v1.8.2-mupibox.6"
 readonly BIN="$ROOT/bin/sendspin-player"
 readonly VERSION_FILE="$ROOT/bin/sendspin-version"
 readonly NOTICES="$ROOT/LICENSES/sendspin-dependencies.txt"

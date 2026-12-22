@@ -167,3 +167,26 @@ func TestSafeClientCheckRedirectStopsRedirectLoops(t *testing.T) {
 		t.Fatal("expected the redirect count limit to produce a clean error")
 	}
 }
+
+// Only a connection to a public address proves that the internet works.
+func TestLastPublicConnectionIgnoresTheHomeNetwork(t *testing.T) {
+	publicConnection.Store(0)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer srv.Close()
+	resp, err := NewSafeClient(func(net.IP) error { return nil }, 2*time.Second).Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	for _, ip := range []string{"192.168.1.20", "10.0.0.1", "fd00::1", "169.254.1.1", "64:ff9b::1.2.3.4"} {
+		notePublicConnection(net.ParseIP(ip))
+	}
+	if got := LastPublicConnection(); !got.IsZero() {
+		t.Fatalf("a local connection counts as internet: %s", got)
+	}
+	before := time.Now()
+	notePublicConnection(net.ParseIP("9.9.9.9"))
+	if got := LastPublicConnection(); got.Before(before) || got.After(time.Now()) {
+		t.Fatalf("last public connection %s, want now", got)
+	}
+}

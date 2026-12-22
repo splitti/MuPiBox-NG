@@ -1,4 +1,4 @@
-Sendspin v1.8.2, downstream MuPiBox volume, clock and discovery patches
+Sendspin v1.8.2, downstream MuPiBox volume, clock, discovery, idle and order patches
 Upstream commit: 830294f67f2a19607a7cdab0e11a3a3f71bd2749
 
                                  Apache License

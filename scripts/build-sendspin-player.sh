@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Build the MuPiBox-specific Sendspin player from a pinned upstream source.
-# Downstream changes: cubic gain (mpv parity) and monotonic clock/scheduler fixes.
+# Downstream changes: cubic gain (mpv parity), monotonic clock/scheduler fixes,
+# an idle player that releases its audio device and stops searching for servers,
+# and audio that stays in order with the stream/start and stream/clear messages.
 # Public ARM64 releases bundle the result; no compiler is needed on a user's Pi.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -8,11 +10,13 @@ OUT="$(realpath -m "${1:?usage: build-sendspin-player.sh <binary> <notices>}")"
 NOTICES="$(realpath -m "${2:?missing notices destination}")"
 readonly UPSTREAM_VERSION=v1.8.2
 readonly UPSTREAM_COMMIT=830294f67f2a19607a7cdab0e11a3a3f71bd2749
-readonly VERSION=v1.8.2-mupibox.4
+readonly VERSION=v1.8.2-mupibox.6
 readonly PATCH="$ROOT/patches/sendspin-v1.8.2-mupibox-volume.patch"
 readonly CLOCK_PATCH="$ROOT/patches/sendspin-v1.8.2-mupibox-clock.patch"
 readonly DISCOVERY_PATCH="$ROOT/patches/sendspin-v1.8.2-mupibox-discovery.patch"
 readonly DEPENDENCY_PATCH="$ROOT/patches/sendspin-v1.8.2-mupibox-dependencies.patch"
+readonly IDLE_PATCH="$ROOT/patches/sendspin-v1.8.2-mupibox-idle.patch"
+readonly ORDER_PATCH="$ROOT/patches/sendspin-v1.8.2-mupibox-order.patch"
 # Use the same patched Go toolchain as the main NG build, rather than the
 # older default toolchain in the upstream dependency's go.mod.
 want_go="$(awk '$1 == "toolchain" { print $2 }' "$ROOT/go.mod")"
@@ -36,12 +40,18 @@ git apply --check "$DISCOVERY_PATCH"
 git apply "$DISCOVERY_PATCH"
 git apply --check "$DEPENDENCY_PATCH"
 git apply "$DEPENDENCY_PATCH"
+git apply --check "$IDLE_PATCH"
+git apply "$IDLE_PATCH"
+git apply --check "$ORDER_PATCH"
+git apply "$ORDER_PATCH"
 go mod verify
 GOFLAGS= go test -mod=readonly ./pkg/discovery
 
 # The actual upstream PCM gain function and its downstream regression tests.
 GOFLAGS= go test -mod=readonly ./pkg/audio/output/volume.go ./pkg/audio/output/volume_test.go
 GOFLAGS= go test -mod=readonly ./pkg/sync
+# Uses miniaudio's silent device, so no sound hardware is needed.
+GOFLAGS= go test -mod=readonly -run 'Idle|StaysOpen|StaysClosed' ./pkg/audio/output
 GOFLAGS= go test -mod=readonly ./pkg/sendspin/scheduler.go ./pkg/sendspin/constants.go ./pkg/sendspin/scheduler_test.go
 
 # Link against Bookworm's minimum supported ARM64 libopus ABI. Packages are
@@ -85,7 +95,7 @@ fi
 # Reproduce the licenses/notices of the actual linked Go dependency modules.
 go list -mod=readonly -tags=nolibopusfile -deps -f '{{with .Module}}{{.Path}}{{"\t"}}{{.Version}}{{"\t"}}{{.Dir}}{{end}}' . | sort -u > "$tmp/modules"
 {
-    printf 'Sendspin %s, downstream MuPiBox volume, clock and discovery patches\nUpstream commit: %s\n\n' "$UPSTREAM_VERSION" "$UPSTREAM_COMMIT"
+    printf 'Sendspin %s, downstream MuPiBox volume, clock, discovery, idle and order patches\nUpstream commit: %s\n\n' "$UPSTREAM_VERSION" "$UPSTREAM_COMMIT"
     cat LICENSE
     if [[ -f NOTICE ]]; then cat NOTICE; fi
     while IFS=$'\t' read -r module version directory; do
@@ -114,7 +124,7 @@ import hashlib,json,sys
 from pathlib import Path
 root,out=map(Path,sys.argv[1:3])
 commit,version,toolchain=sys.argv[3:]
-inputs=["scripts/build-sendspin-player.sh"]+["patches/sendspin-v1.8.2-mupibox-"+p+".patch" for p in ("volume","clock","discovery","dependencies")]
+inputs=["scripts/build-sendspin-player.sh"]+["patches/sendspin-v1.8.2-mupibox-"+p+".patch" for p in ("volume","clock","discovery","dependencies","idle","order")]
 def digest(path):
     with path.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
 (out/"sendspin-build.json").write_text(json.dumps({"schema":1,"upstream_commit":commit,"version":version,"toolchain":toolchain,"inputs":{p:digest(root/p) for p in inputs},"outputs":{p:digest(out/p) for p in ("sendspin-player","sendspin-version","sendspin-dependencies.txt")}},indent=2,sort_keys=True)+"\n")

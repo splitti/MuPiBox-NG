@@ -2,11 +2,14 @@ package server
 
 import (
 	"context"
+	"log"
+	"net"
 	"net/netip"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSMBRouteIdentity(t *testing.T) {
@@ -53,17 +56,17 @@ func TestReadSMBMountPeer(t *testing.T) {
 
 func TestSMBRouteChanged(t *testing.T) {
 	peer := smbMountPeer{"42", netip.MustParseAddr("192.0.2.50")}
-	old := smbRouteSnapshot{peer, "wlan0|main"}
+	old := smbRouteSnapshot{peer: peer, key: "wlan0|main"}
 	for _, tc := range []struct {
 		current smbRouteSnapshot
 		want    bool
 	}{
-		{smbRouteSnapshot{peer, "wg0|51820"}, true},
-		{smbRouteSnapshot{peer, "wlan0|main"}, false},
-		{smbRouteSnapshot{peer, ""}, false},
-		{smbRouteSnapshot{smbMountPeer{"43", peer.addr}, "wg0|51820"}, false},
-		{smbRouteSnapshot{smbMountPeer{"42", netip.MustParseAddr("192.0.2.51")}, "wg0|51820"}, false},
-		{smbRouteSnapshot{peer, "wlan0|main|vpn:new"}, true},
+		{smbRouteSnapshot{peer: peer, key: "wg0|51820"}, true},
+		{smbRouteSnapshot{peer: peer, key: "wlan0|main"}, false},
+		{smbRouteSnapshot{peer: peer, key: ""}, false},
+		{smbRouteSnapshot{peer: smbMountPeer{"43", peer.addr}, key: "wg0|51820"}, false},
+		{smbRouteSnapshot{peer: smbMountPeer{"42", netip.MustParseAddr("192.0.2.51")}, key: "wg0|51820"}, false},
+		{smbRouteSnapshot{peer: peer, key: "wlan0|main|vpn:new"}, true},
 	} {
 		if got := smbRouteChanged(old, tc.current); got != tc.want {
 			t.Errorf("route comparison %+v: %v", tc, got)
@@ -110,5 +113,57 @@ func TestSMBPolicyRoutingKernel(t *testing.T) {
 	_, back := smbPeerRoute(context.Background(), peer)
 	if back != home {
 		t.Fatalf("return route: %s != %s", back, home)
+	}
+}
+
+// Run only in a freshly isolated network namespace, see above. A phone
+// hotspot answered the first packets after 1.4 to 1.9 seconds.
+func TestSMBPeerReachableOnSlowLink(t *testing.T) {
+	if os.Getenv("MUPI_SMB_NETNS_TEST") != "1" {
+		t.Skip("requires isolated network namespace")
+	}
+	for _, args := range [][]string{
+		{"ip", "link", "set", "lo", "up"},
+		{"tc", "qdisc", "add", "dev", "lo", "root", "netem", "delay", "950ms"},
+	} {
+		if out, err := exec.Command(args[0], args[1:]...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %v: %s", args, err, out)
+		}
+	}
+	defer exec.Command("tc", "qdisc", "del", "dev", "lo", "root").Run()
+	peer := netip.MustParseAddr("127.0.0.1")
+	if smbPeerReachable(context.Background(), peer) {
+		t.Fatal("nothing listens on the SMB port yet")
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:445")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	start := time.Now()
+	if !smbPeerReachable(context.Background(), peer) {
+		t.Fatalf("a server with a round trip of 1.9 s counts as unreachable after %s", time.Since(start))
+	}
+	if took := time.Since(start); took < 1500*time.Millisecond {
+		t.Fatalf("the link was not slow (%s)", took)
+	}
+}
+
+func TestSMBRouteWaitIsLoggedOncePerReason(t *testing.T) {
+	var out strings.Builder
+	log.SetOutput(&out)
+	defer log.SetOutput(os.Stderr)
+	peer := smbMountPeer{"42", netip.MustParseAddr("192.0.2.50")}
+	previous := map[string]smbRouteSnapshot{"music": {peer: peer, key: "wlan0|main"}}
+	for _, reason := range []string{"no answer", "no answer", "detaching failed", "detaching failed", "no answer"} {
+		noteSMBRouteWait(previous, "music", reason)
+	}
+	if n := strings.Count(out.String(), "\n"); n != 3 {
+		t.Errorf("%d lines, want one per change of the reason:\n%s", n, out.String())
+	}
+	// The remembered route must survive, otherwise the change is forgotten.
+	old := previous["music"]
+	if old.key != "wlan0|main" || old.peer != peer || !smbRouteChanged(old, smbRouteSnapshot{peer: peer, key: "wg0|51820"}) {
+		t.Errorf("the old route was lost: %+v", old)
 	}
 }

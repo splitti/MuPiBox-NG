@@ -70,6 +70,7 @@ type audioStatus struct {
 	MuPiHATOverlayConfigured bool                           `json:"mupihat_overlay_configured"`
 	MuPiHATDetected          bool                           `json:"mupihat_detected"`
 	RebootRequired           bool                           `json:"reboot_required"`
+	OnboardAudioOff          bool                           `json:"onboard_audio_off"`
 	CollectedAt              time.Time                      `json:"collected_at"`
 }
 
@@ -347,6 +348,31 @@ func recommendedAudioDevice(cards []audioCard, devices []audioDevice) string {
 	return ""
 }
 
+// onboardJackDisabled reports that this Raspberry Pi has a 3.5 mm jack which
+// the boot config switches off. DietPi does that whenever another sound card is
+// selected, so the jack is missing as a second output without any error.
+func onboardJackDisabled(model, bootConfig string, cards []audioCard) bool {
+	hasJack := false
+	for _, prefix := range []string{"Raspberry Pi 2 Model B", "Raspberry Pi 3 Model ", "Raspberry Pi 4 Model B"} {
+		hasJack = hasJack || strings.HasPrefix(model, prefix)
+	}
+	if !hasJack {
+		return false
+	}
+	for _, card := range cards {
+		if strings.Contains(strings.ToLower(card.ID+" "+card.Name), "headphones") {
+			return false
+		}
+	}
+	state := ""
+	for _, line := range strings.Split(bootConfig, "\n") {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "dtparam=audio="); ok {
+			state = strings.TrimSpace(value)
+		}
+	}
+	return state == "off"
+}
+
 func collectAudioStatus(ctx context.Context, configuredDevice string) audioStatus {
 	_, aplayErr := exec.LookPath("aplay")
 	_, mpvErr := exec.LookPath("mpv")
@@ -366,7 +392,9 @@ func collectAudioStatus(ctx context.Context, configuredDevice string) audioStatu
 		MuPiHATOverlayConfigured: overlay, MuPiHATDetected: detected && overlay,
 		AdafruitStereoConfigured: adafruit, AdafruitStereoDetected: detected && adafruit,
 		RebootRequired: (overlay || adafruit) && !detected,
-		CollectedAt:    time.Now().UTC(),
+		OnboardAudioOff: onboardJackDisabled(readFirst("/proc/device-tree/model", "/sys/firmware/devicetree/base/model"),
+			readFirst("/boot/firmware/config.txt", "/boot/config.txt"), cards),
+		CollectedAt: time.Now().UTC(),
 	}
 }
 

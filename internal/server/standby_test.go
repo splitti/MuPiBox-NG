@@ -145,6 +145,10 @@ func standbyTestAPI(t *testing.T, mutate func(*store.BoxSettings)) (*API, *fakeT
 
 func TestShortPressTogglesStandbyAndDisablesTouch(t *testing.T) {
 	api, grab := standbyTestAPI(t, nil)
+	// Short presses only. Each press and release syncs the power event log to
+	// disk; on a slow disk that alone can exceed the 60 ms test threshold and
+	// turn the press into a long press. standbyTestAPI restores the value.
+	standbyLongPress = 5 * time.Second
 	api.handlePowerButton(true)
 	api.handlePowerButton(false)
 	if !api.StandbyActive() {
@@ -317,7 +321,14 @@ func TestMuPiHATLongPressRequestsPoweroffFromActiveAndStandby(t *testing.T) {
 			gen := api.standby.pressGen
 			api.standby.mu.Unlock()
 			// Exercise the real threshold callback without depending on CI scheduling.
-			go api.powerButtonHeld(gen)
+			// It keeps logging after the agent took the command: wait for it
+			// before standbyTestAPI restores the paths it writes to.
+			held := make(chan struct{})
+			go func() {
+				defer close(held)
+				api.powerButtonHeld(gen)
+			}()
+			t.Cleanup(func() { <-held })
 			deadline := time.After(3 * time.Second)
 			for {
 				select {

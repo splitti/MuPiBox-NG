@@ -1,7 +1,9 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -358,14 +360,26 @@ func (a *API) loadParentalRuntimeLocked() store.ParentalRuntimeState {
 		return a.parentalRuntime
 	}
 	value := store.NormalizeParentalRuntime(store.ParentalRuntimeState{})
+	a.parentalRuntimeSaved = nil
 	if a.Store != nil {
 		if loaded, err := a.Store.LoadParentalRuntime(); err == nil {
 			value = loaded
+			a.parentalRuntimeSaved = parentalRuntimeJSON(value)
 		}
 	}
 	a.parentalRuntime = value
 	a.parentalRuntimeLoaded = true
 	return value
+}
+
+// parentalRuntimeJSON is the comparison key for the flush (encoding/json
+// sorts map keys, so equal states give equal bytes). Nil on error.
+func parentalRuntimeJSON(value store.ParentalRuntimeState) []byte {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil
+	}
+	return raw
 }
 
 func (a *API) parentalRuntimeSnapshot() store.ParentalRuntimeState {
@@ -403,7 +417,9 @@ func (a *API) mutateParentalRuntime(persist bool, fn func(*store.ParentalRuntime
 	value = store.NormalizeParentalRuntime(value)
 	a.parentalRuntime = value
 	if persist && a.Store != nil {
-		_ = a.Store.SaveParentalRuntime(value)
+		if a.parentalRuntimeWritten(a.Store.SaveParentalRuntime(value)) {
+			a.parentalRuntimeSaved = parentalRuntimeJSON(value)
+		}
 	}
 	return parentalRuntimeClone(value)
 }
@@ -417,7 +433,33 @@ func (a *API) flushParentalRuntime() {
 	if !a.parentalRuntimeLoaded {
 		return
 	}
-	_ = a.Store.SaveParentalRuntime(a.parentalRuntime)
+	// Called every 30 s around the clock: write only what changed. A
+	// failed write keeps the old comparison key, so the next flush retries.
+	current := parentalRuntimeJSON(a.parentalRuntime)
+	if current != nil && bytes.Equal(current, a.parentalRuntimeSaved) {
+		return
+	}
+	if a.parentalRuntimeWritten(a.Store.SaveParentalRuntime(a.parentalRuntime)) {
+		a.parentalRuntimeSaved = current
+	}
+}
+
+// parentalRuntimeWritten records the result of a runtime write (caller holds
+// parentalRuntimeMu). A failure is logged once until a write succeeds, and
+// the recovery once, so a read-only or full card does not log every 30 s.
+func (a *API) parentalRuntimeWritten(err error) bool {
+	if err != nil {
+		if !a.parentalRuntimeFailing {
+			log.Printf("parental control: cannot persist runtime state, retrying every flush: %v", err)
+		}
+		a.parentalRuntimeFailing = true
+		return false
+	}
+	if a.parentalRuntimeFailing {
+		log.Printf("parental control: runtime state persisted again")
+	}
+	a.parentalRuntimeFailing = false
+	return true
 }
 
 func (a *API) parentalSettings() store.ParentalControlSettings {

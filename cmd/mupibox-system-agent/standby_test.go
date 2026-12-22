@@ -10,12 +10,27 @@ import (
 	"testing"
 )
 
+// fakeFrozen is the freezer state of the fake host's units.
+var fakeFrozen map[string]bool
+
 func fakeStandbyHost(t *testing.T) (calls *[]string) {
 	t.Helper()
 	dir := t.TempDir()
 	var log []string
 	oldDropIn, oldState, oldLEDs, oldCtl, oldPS, oldBacklight, oldGov, oldIfaces, oldActive := logindDropInPath, standbyLEDState, sysClassLEDs, standbySystemctl, standbySetWiFiPS, standbyBacklight, standbyGovernor, standbyWiFiIfaces, standbyUnitActive
 	oldBlank, oldMarker := fbBlankPath, displaySignalMarker
+	oldBTRoot, oldBTSnapshot := standbyBluetoothRFKillRoot, standbyBluetoothSnapshot
+	oldFrozen, oldFrozenFile, oldFrozenCopy, oldBootID := standbyUnitFrozen, standbyFrozenUnitsFile, standbyFrozenUnitsCopy, standbyBootID
+	standbyFrozenUnitsFile = filepath.Join(dir, "state", "frozen-units.json")
+	standbyFrozenUnitsCopy = filepath.Join(dir, "run", "frozen-units.json")
+	standbyBootID = func() (string, error) { return "boot-1", nil }
+	// Like systemd: "freeze" and "thaw" change the state the query reports.
+	fakeFrozen = map[string]bool{}
+	standbyUnitFrozen = func(_ context.Context, unit string) (bool, error) { return fakeFrozen[unit], nil }
+	// No Bluetooth hardware and no snapshot unless a test fakes them: never
+	// the real /sys/class/rfkill or /var/lib here.
+	standbyBluetoothRFKillRoot = filepath.Join(dir, "rfkill")
+	standbyBluetoothSnapshot = filepath.Join(dir, "bt-state.json")
 	// No framebuffer console unless a test creates one: never /sys here.
 	fbBlankPath = filepath.Join(dir, "fb0", "blank")
 	displaySignalMarker = filepath.Join(dir, "display-signal-off")
@@ -35,6 +50,14 @@ func fakeStandbyHost(t *testing.T) (calls *[]string) {
 	}
 	standbySystemctl = func(_ context.Context, args ...string) error {
 		log = append(log, "systemctl "+strings.Join(args, " "))
+		for _, unit := range args[1:] {
+			switch args[0] {
+			case "freeze":
+				fakeFrozen[unit] = true
+			case "thaw":
+				delete(fakeFrozen, unit)
+			}
+		}
 		return nil
 	}
 	standbySetWiFiPS = func(_ context.Context, iface string, on bool) error {
@@ -61,6 +84,8 @@ func fakeStandbyHost(t *testing.T) (calls *[]string) {
 	t.Cleanup(func() {
 		logindDropInPath, standbyLEDState, sysClassLEDs, standbySystemctl, standbySetWiFiPS, standbyBacklight, standbyGovernor, standbyWiFiIfaces, standbyUnitActive = oldDropIn, oldState, oldLEDs, oldCtl, oldPS, oldBacklight, oldGov, oldIfaces, oldActive
 		fbBlankPath, displaySignalMarker = oldBlank, oldMarker
+		standbyBluetoothRFKillRoot, standbyBluetoothSnapshot = oldBTRoot, oldBTSnapshot
+		standbyUnitFrozen, standbyFrozenUnitsFile, standbyFrozenUnitsCopy, standbyBootID = oldFrozen, oldFrozenFile, oldFrozenCopy, oldBootID
 	})
 	return &log
 }
@@ -175,5 +200,178 @@ func TestStandbySignalOffStopsTheUIAndPowersTheOutputDown(t *testing.T) {
 	*calls = nil
 	if err := setDisplaySignal(context.Background(), true); err != nil || slices.Contains(*calls, "systemctl start mupibox-ui.service") {
 		t.Fatalf("a UI the agent did not stop must stay stopped: %v %v", err, *calls)
+	}
+}
+
+// The backend sends power-key-mode on every start. After a restart during
+// standby no wake follows, so this call must also undo the frozen services
+// and the Bluetooth radio, restoring only what standby itself changed.
+func TestPowerKeyModeAfterBackendRestartInStandbyRestoresServicesAndBluetooth(t *testing.T) {
+	calls := fakeStandbyHost(t)
+	soft, _ := fakeBluetoothRFKill(t, "0") // radio on before standby
+	ctx := context.Background()
+	if err := setStandbyHost(ctx, standbyHostRequest{Active: true, BluetoothOff: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(*calls, "systemctl freeze wsdd2.service") || soft(0) != "1" {
+		t.Fatalf("precondition: standby must freeze wsdd2 and block Bluetooth: %v soft=%s", *calls, soft(0))
+	}
+	*calls = nil
+
+	if _, err := setPowerKeyMode(ctx, true); err != nil { // backend restarted
+		t.Fatal(err)
+	}
+	if !slices.Contains(*calls, "systemctl thaw wsdd2.service") {
+		t.Fatalf("frozen service stays frozen after a backend restart: %v", *calls)
+	}
+	for _, call := range *calls {
+		if strings.Contains(call, "sendspin") || strings.Contains(call, "nmbd") || strings.HasPrefix(call, "systemctl start") {
+			t.Fatalf("services that were not running must stay untouched: %v", *calls)
+		}
+	}
+	if soft(0) != "0" {
+		t.Fatal("Bluetooth stays blocked after a backend restart in standby")
+	}
+	if _, err := os.Stat(standbyBluetoothSnapshot); !os.IsNotExist(err) {
+		t.Fatal("Bluetooth snapshot must be consumed by the restore")
+	}
+}
+
+func TestPowerKeyModeAfterBackendRestartKeepsBluetoothThatWasOff(t *testing.T) {
+	fakeStandbyHost(t)
+	soft, _ := fakeBluetoothRFKill(t, "1") // radio already blocked before standby
+	ctx := context.Background()
+	if err := setStandbyHost(ctx, standbyHostRequest{Active: true, BluetoothOff: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := setPowerKeyMode(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if soft(0) != "1" {
+		t.Fatal("a radio that was off before standby must stay off")
+	}
+}
+
+// systemctlCalls returns the calls with this verb, sorted: wake and the
+// backend-restart recovery thaw the UI and the services in different order.
+func systemctlCalls(calls []string, verb string) []string {
+	var out []string
+	for _, call := range calls {
+		if strings.HasPrefix(call, "systemctl "+verb+" ") {
+			out = append(out, call)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// A unit frozen by someone else before standby (here nmbd) is neither
+// recorded nor thawed, on wake or after a backend restart.
+func TestStandbyLeavesAForeignFreezeAlone(t *testing.T) {
+	ctx := context.Background()
+	for _, leave := range []string{"wake", "backend restart"} {
+		t.Run(leave, func(t *testing.T) {
+			calls := fakeStandbyHost(t)
+			standbyUnitActive = func(_ context.Context, unit string) bool { return unit == "wsdd2.service" || unit == "nmbd.service" }
+			fakeFrozen["nmbd.service"] = true
+			if err := setStandbyHost(ctx, standbyHostRequest{Active: true}); err != nil {
+				t.Fatal(err)
+			}
+			if got := systemctlCalls(*calls, "freeze"); !reflect.DeepEqual(got, []string{"systemctl freeze mupibox-ui.service", "systemctl freeze wsdd2.service"}) {
+				t.Fatalf("freeze calls %v", got)
+			}
+			*calls = nil
+			var err error
+			if leave == "wake" {
+				err = setStandbyHost(ctx, standbyHostRequest{Active: false})
+			} else {
+				_, err = setPowerKeyMode(ctx, true)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := systemctlCalls(*calls, "thaw"); !reflect.DeepEqual(got, []string{"systemctl thaw mupibox-ui.service", "systemctl thaw wsdd2.service"}) {
+				t.Fatalf("thaw calls %v: only what standby froze may be thawed", got)
+			}
+			if _, err := os.Stat(standbyFrozenUnitsFile); !os.IsNotExist(err) {
+				t.Fatal("the record must be removed after the thaw")
+			}
+		})
+	}
+}
+
+// Repeated cycles: a second enter keeps the record, every leave consumes it,
+// and a backend start on an awake box thaws nothing.
+func TestStandbyRepeatedCyclesThawOnlyRecordedUnits(t *testing.T) {
+	ctx := context.Background()
+	calls := fakeStandbyHost(t)
+	for cycle := 0; cycle < 3; cycle++ {
+		if err := setStandbyHost(ctx, standbyHostRequest{Active: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := setStandbyHost(ctx, standbyHostRequest{Active: true}); err != nil { // agent retry
+			t.Fatal(err)
+		}
+		*calls = nil
+		if cycle%2 == 0 {
+			if _, err := setPowerKeyMode(ctx, true); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := setStandbyHost(ctx, standbyHostRequest{Active: false}); err != nil {
+			t.Fatal(err)
+		}
+		if got := systemctlCalls(*calls, "thaw"); !slices.Contains(got, "systemctl thaw wsdd2.service") {
+			t.Fatalf("cycle %d: wsdd2 not thawed: %v", cycle, got)
+		}
+		*calls = nil
+		if _, err := setPowerKeyMode(ctx, true); err != nil { // later backend start, box awake
+			t.Fatal(err)
+		}
+		for _, call := range *calls {
+			if strings.HasPrefix(call, "systemctl thaw wsdd2") || strings.HasPrefix(call, "systemctl start") || strings.HasPrefix(call, "systemctl enable") {
+				t.Fatalf("cycle %d: awake backend start touched services: %v", cycle, *calls)
+			}
+		}
+	}
+}
+
+// Without a written record nothing is frozen, so nothing can stay frozen.
+func TestStandbyRecordWriteFailureFreezesNoService(t *testing.T) {
+	calls := fakeStandbyHost(t)
+	standbyFrozenUnitsFile = "/proc/no-such-directory/frozen-units.json" // absent and not creatable, even for root
+	err := setStandbyHost(context.Background(), standbyHostRequest{Active: true})
+	if err == nil || !strings.Contains(err.Error(), "write freeze record") {
+		t.Fatalf("missing error for the failed record: %v", err)
+	}
+	if slices.Contains(*calls, "systemctl freeze wsdd2.service") {
+		t.Fatalf("a service was frozen without a record: %v", *calls)
+	}
+	if !slices.Contains(*calls, "systemctl freeze mupibox-ui.service") {
+		t.Fatalf("the rest of standby must still apply: %v", *calls)
+	}
+}
+
+// A recorded unit that ended during standby (its process was killed) is
+// not thawed (thaw fails on an inactive unit), and the record still goes.
+func TestStandbyRecordedUnitStoppedDuringStandbyIsSkipped(t *testing.T) {
+	calls := fakeStandbyHost(t)
+	standbyUnitActive = func(_ context.Context, unit string) bool {
+		return unit == "wsdd2.service" || unit == "mupibox-sendspin.service"
+	}
+	ctx := context.Background()
+	if err := setStandbyHost(ctx, standbyHostRequest{Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	standbyUnitActive = func(_ context.Context, unit string) bool { return unit == "wsdd2.service" }
+	delete(fakeFrozen, "mupibox-sendspin.service") // a unit whose process died is not frozen any more
+	*calls = nil
+	if _, err := setPowerKeyMode(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := systemctlCalls(*calls, "thaw"); !reflect.DeepEqual(got, []string{"systemctl thaw mupibox-ui.service", "systemctl thaw wsdd2.service"}) {
+		t.Fatalf("thaw calls %v", got)
+	}
+	if _, err := os.Stat(standbyFrozenUnitsFile); !os.IsNotExist(err) {
+		t.Fatal("the record must be removed")
 	}
 }

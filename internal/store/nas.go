@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"path"
 	"regexp"
@@ -303,11 +304,33 @@ func (s *Store) LoadNASMounts() ([]NASMount, error) {
 	}
 	for i := range mounts {
 		normalizeNASMount(&mounts[i])
+		s.dropUnsafeNASCopies(&mounts[i])
 		if err := ValidateNASMount(mounts[i]); err != nil {
 			return nil, fmt.Errorf("stored NAS mount %d: %w", i, err)
 		}
 	}
 	return mounts, nil
+}
+
+// dropUnsafeNASCopies leaves out stored local copies whose target the current
+// rules refuse. Releases before 1.1.2-test.1 accepted more targets, for
+// example a folder name starting with a dot. One such copy must not make every
+// share unavailable. The target is never used, the copied files stay where
+// they are, and the share itself keeps working. New input is still refused by
+// ValidateNASMount.
+func (s *Store) dropUnsafeNASCopies(v *NASMount) {
+	kept := make([]NASLocalCopy, 0, len(v.LocalCopies))
+	for _, copy := range v.LocalCopies {
+		if ValidNASLocalCopyTarget(copy.Target) {
+			kept = append(kept, copy)
+		}
+	}
+	if dropped := len(v.LocalCopies) - len(kept); dropped > 0 {
+		v.LocalCopies = kept
+		if _, warned := s.nasCopyWarned.LoadOrStore(v.ID, true); !warned {
+			log.Printf("NAS: ignoring %d stored local copies of share %s with an unsupported target; the share stays available", dropped, v.ID)
+		}
+	}
 }
 
 func (s *Store) SaveNASMounts(mounts []NASMount) error {

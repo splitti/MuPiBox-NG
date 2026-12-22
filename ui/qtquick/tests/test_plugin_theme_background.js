@@ -17,7 +17,8 @@ test('system background does not paint an opaque rectangle over the theme', () =
 test('root theme image and transparent touch wrapper remain in use', () => {
   assert.ok(root.includes('id: appBackgroundImage'));
   assert.ok(root.includes('item.backgroundMode = root.pluginSetting("background","system")'));
-  assert.ok(host.includes('<html lang="de" data-background="__BACKGROUND__">'));
+  // The runner page is rendered as a Go template since the escaping fix.
+  assert.ok(host.includes('<html lang="de" data-background="{{.Background}}">'));
   assert.ok(host.includes('html[data-background="system"],body[data-background="system"]{background:transparent}'));
   assert.ok(host.includes('iframe{position:relative;width:100%;height:100%;border:0;background:transparent}'));
 });

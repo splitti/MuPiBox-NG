@@ -369,7 +369,7 @@ func (a *API) smartHomeState(w http.ResponseWriter, r *http.Request) {
 			st.Duration, st.Position = &d, &p
 		}
 		if volume, known := a.sendspinVolumeSnapshot(); known {
-			v := min(100, max(0, volume*100/max(1, a.maMaxVolume())))
+			v := haVolumePercent(volume, a.maMaxVolume())
 			st.Volume = &v
 		}
 	} else if now.Source == "spotify" && a.spotifyActive() {
@@ -518,7 +518,7 @@ func (a *API) smartHomeControl(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cmd.Action = "volume"
-		cmd.Value = *request.Value * float64(a.Player.Status().MaxVolume) / 100
+		cmd.Value = float64(haVolumeFromPercent(*request.Value, a.Player.Status().MaxVolume))
 	case "seek":
 		if request.Position == nil || *request.Position < 0 {
 			haV1Error(w, 400, "invalid_value", "Position must be nonnegative seconds")
@@ -533,6 +533,12 @@ func (a *API) smartHomeControl(w http.ResponseWriter, r *http.Request) {
 		haV1Error(w, 400, "invalid_value", "Invalid numeric value")
 		return
 	}
+	if request.Command != "set_volume" && request.Command != "seek" {
+		if _, err := a.awaitMusicAssistantStart(r.Context()); err != nil {
+			haV1Error(w, 409, "provider_unavailable", "Music Assistant is still starting the title")
+			return
+		}
+	}
 	if request.Command == "play" || request.Command == "next" || request.Command == "previous" {
 		if err := a.checkCurrentTiles(); err != nil {
 			haV1Error(w, 403, "insufficient_scope", "Media tile limit reached")
@@ -540,13 +546,13 @@ func (a *API) smartHomeControl(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	source := a.nowPlaying().Source
-	if source == "music-assistant" {
+	if source == "music-assistant" || (request.Command == "set_volume" && a.volumeFollowsMusicAssistant()) {
 		var err error
 		switch request.Command {
 		case "play", "pause", "stop", "next", "previous":
 			err = a.controlLocalMusicAssistant(r.Context(), request.Command)
 		case "set_volume":
-			_, err = a.setSendspinBoxVolume(r.Context(), int(*request.Value*float64(a.maMaxVolume())/100), false)
+			_, err = a.setSendspinBoxVolume(r.Context(), haVolumeFromPercent(*request.Value, a.maMaxVolume()), false)
 		default:
 			haV1Error(w, 422, "unsupported_command", "Command is not available for Music Assistant")
 			return
