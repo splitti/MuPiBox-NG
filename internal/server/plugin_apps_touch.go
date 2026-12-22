@@ -590,6 +590,12 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		a.handlePluginAudioClip(w, r, manager, id, input.Payload)
+	case "audio.recording.play", "audio.recording.stop", "audio.recording.wait", "audio.recording.status":
+		if !allowed("audio") || !allowed("shared-assets") || !touchRequestIsLocal(r) || !pluginTouchTokens.valid(id, r.Header.Get("X-MuPiBox-Touch-Session")) {
+			problem(w, http.StatusForbidden, errors.New("audio and shared-assets permissions and a local touch session required"))
+			return
+		}
+		a.handlePluginRecording(w, r, manager, id, input.Method, input.Payload)
 	case "tts.status", "tts.speak", "tts.stop", "tts.wait", "tts.prepare":
 		// The existing audio grant includes speech output. The installed
 		// app does not get a separate voice/provider configuration or any
