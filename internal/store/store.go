@@ -94,6 +94,11 @@ type PowerSettings struct {
 	// StandbyBluetoothOff temporarily blocks Bluetooth radio only during standby.
 	// The previous radio state is restored on wake.
 	StandbyBluetoothOff bool `json:"standby_bluetooth_off"`
+	// StandbyTouchWake lets a tap on the touchscreen wake the box from
+	// standby in addition to the power button. Off by default: standby keeps
+	// touch grabbed and only the button wakes it. Standby still requires a
+	// physical power button either way.
+	StandbyTouchWake bool `json:"standby_touch_wake"`
 }
 
 // DefaultStandbyBatteryShutdownPercent applies when no threshold was stored.

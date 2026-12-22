@@ -2999,6 +2999,8 @@
  "battery_state_note": "El consumo y la autonomía aparecen tras al menos 30 minutos con batería en un estado.",
  "standby_bluetooth_off": "Apagar Bluetooth solo en espera",
  "standby_bluetooth_off_hint": "Bluetooth se apaga en espera y recupera su estado anterior al despertar sin reiniciar. Los mandos emparejados permanecen guardados, pero no pueden despertar la caja por Bluetooth.",
+ "standby_touch_wake": "Despertar del reposo tocando la pantalla",
+ "standby_touch_wake_hint": "Además del botón de encendido, un toque en la pantalla despierta la caja. Ese toque no activa nada en la interfaz. El botón de encendido sigue siendo necesario y funciona como antes.",
  "standby_usb_wifi_off": "Apagar el adaptador wifi USB en espera",
  "standby_usb_wifi_off_hint": "Ahorra unos 0,5 W. En espera la caja no es accesible por wifi (app, Home Assistant) y, al despertar, la conexión wifi tarda entre 10 y 20 segundos. El wifi integrado de la Pi no se ve afectado.",
   "rfid_target_audible_book": "Audiolibro de Audible",

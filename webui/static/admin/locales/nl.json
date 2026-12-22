@@ -2999,6 +2999,8 @@
  "battery_state_note": "Verbruik en looptijd verschijnen na minstens 30 minuten op de accu in een toestand.",
  "standby_bluetooth_off": "Bluetooth alleen uitschakelen in stand-by",
  "standby_bluetooth_off_hint": "Bluetooth wordt tijdens stand-by uitgezet en bij ontwaken zonder herstart hersteld. Gekoppelde controllers blijven bewaard, maar kunnen de box niet via Bluetooth wekken.",
+ "standby_touch_wake": "Uit stand-by wekken door op het scherm te tikken",
+ "standby_touch_wake_hint": "Naast de aan/uit-knop wekt een tik op het scherm de box. Die tik doet niets in de interface. De aan/uit-knop blijft nodig en werkt zoals voorheen.",
  "standby_usb_wifi_off": "USB-wifi-stick in stand-by uitschakelen",
  "standby_usb_wifi_off_hint": "Bespaart ongeveer 0,5 W. In stand-by is de box dan niet via wifi bereikbaar (app, Home Assistant) en na het ontwaken duurt de wifi-verbinding 10–20 seconden. De ingebouwde wifi van de Pi blijft ongemoeid.",
   "rfid_target_audible_book": "Audible-luisterboek",

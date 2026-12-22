@@ -3005,6 +3005,8 @@
  "battery_state_note": "Drain and runtime appear after at least 30 minutes on battery in a state.",
  "standby_bluetooth_off": "Turn off Bluetooth only in standby",
  "standby_bluetooth_off_hint": "Bluetooth radio is disabled in standby and its previous state restored on wake without a reboot. Paired controllers remain paired but cannot wake the box via Bluetooth.",
+ "standby_touch_wake": "Wake from standby by tapping the display",
+ "standby_touch_wake_hint": "In addition to the power button, a tap on the display wakes the box. The waking tap does nothing in the interface. The power button is still required and works as before.",
  "standby_usb_wifi_off": "Switch off the USB Wi-Fi stick in standby",
  "standby_usb_wifi_off_hint": "Saves about 0.5 W. In standby the box is then not reachable over Wi-Fi (app, Home Assistant), and after waking the Wi-Fi connection takes 10–20 seconds. The Pi's built-in Wi-Fi is not affected.",
   "rfid_target_audible_book": "Audible audiobook",
