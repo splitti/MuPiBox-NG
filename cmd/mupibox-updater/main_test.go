@@ -51,3 +51,26 @@ func TestRetryingHealthCheckerGivesUpAfterTimeout(t *testing.T) {
 		t.Fatal("expected an error once the timeout is exceeded")
 	}
 }
+
+type hangingHealth struct{}
+
+func (hangingHealth) Healthy(ctx context.Context) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// The retry budget used to be checked only between attempts, so one hanging
+// request ran until the 20-minute install context expired.
+func TestRetryingHealthCheckerBoundsHangingAttempt(t *testing.T) {
+	checker := retryingHealthChecker{inner: hangingHealth{}, timeout: 200 * time.Millisecond, delay: 5 * time.Millisecond}
+	done := make(chan error, 1)
+	go func() { done <- checker.Healthy(context.Background()) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a hanging check must not count as healthy")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("retry budget ignored while an attempt hung")
+	}
+}

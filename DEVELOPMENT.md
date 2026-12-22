@@ -122,6 +122,53 @@ is enabled. The public initial password and Dropbear settings are retained
 for compatibility. See [SECURITY.md](SECURITY.md). Do not use the installation
 scripts on a production device for development testing.
 
+### Update recovery state (`internal/updater`)
+
+An update keeps `/opt/mupibox-release/state/pending.json` until a real boot confirms the
+candidate or a rollback is verified. The rules the tests pin down:
+
+- The backup is proven before anything is activated. `backup-manifest.json`
+  holds the size and SHA-256 of every file, taken while copying, and the
+  database copy has to pass an SQLite integrity check. A missing, damaged or
+  uncheckable database stops the update; the box keeps its release and data.
+  Only a first installation may go on without a database.
+- The updater and boot confirmation contain no SQLite. They ask a release's
+  backend, `bin/mupibox -check-database <file>`: exit 0 and
+  `database integrity: ok`, exit 3 for a damaged database, anything else means
+  "not determined". The file is never changed.
+- A rollback first compares the backup with its manifest and checks the free
+  space. Missing or changed content ends the cycle in `recovery_failed`, and
+  the candidate stays active with its own data. A read error or a full card
+  proves nothing about the content: nothing is changed, and the next boot tries
+  again (three attempts).
+- Backups of earlier releases have no manifest. Their database must pass the
+  integrity check at rollback time. If no installed release can run it, the
+  rollback still happens, but ends as `rolled_back_unverified`.
+- The phase moves to `rollback_in_progress` before any service is stopped.
+  The backup is never restored while a stop is unconfirmed: a failed stop job
+  is accepted only if every unit is `inactive` or `failed`.
+- After the restore, the database, its SQLite sidecars and the system config
+  are compared with the backup, and `restored_at` is recorded. Later attempts
+  never restore again; they health-check the previous release and close the
+  cycle as `rolled_back`, `rolled_back_unhealthy` or `rolled_back_unverified`.
+  Only the first one counts as a clean rollback in the admin page and the logs.
+- The live update always runs the updater of the installed release, while boot
+  confirmation comes from the candidate. A change to the live updater therefore
+  takes effect one update later than a change to boot confirmation.
+- A live rollback closes the cycle only when the previous release passes its
+  health check. A listener or optional service that did not come back is
+  reported in the status error, not treated as a failed rollback.
+- Boot rollbacks are bounded by three attempts. A failed attempt reboots; the
+  last one ends in `recovery_failed` and starts the services again.
+- `mupibox-boot-confirm.service` allows the 120 s run plus a 30 s reserve, so
+  a run that reaches its own deadline still records its result and requests
+  the reboot.
+
+Results are written to `/opt/mupibox-release/state/last-boot-confirm.json` and logged as
+`boot-confirm: result=...`. All of this is covered by simulated tests only;
+power loss, slow SD cards and real systemd stop behavior still need checking
+on a recoverable test device.
+
 
 ## Community app browser pairing
 
