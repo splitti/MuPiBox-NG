@@ -23,4 +23,15 @@ These rules apply equally to humans and coding agents (ChatGPT, Codex, Claude, C
 - Document new dependencies, source/license provenance, resource tradeoffs and security implications. Update English developer docs and the canonical website user docs as applicable.
 
 ## AI disclosure
-For material AI-assisted changes, disclose tool(s) used, affected areas and human verification in the PR. Do not publish private prompts or credentials. Verify all generated code and dependencies, including possible copied third-party material. Never fabricate citations, test output, approval or license provenance. No self-approval or automatic merge by an AI agent. Maintainer approval is mandatory for security-sensitive changes.
+For material AI-assisted changes, disclose tool(s) used, affected areas and human verification in the PR's "AI assistance and code provenance" section. Mark human review that is still pending as pending. Do not publish private prompts or credentials. Verify all generated code and dependencies, including possible copied third-party material. Never fabricate citations, test output, approval or license provenance. No self-approval or automatic merge by an AI agent. Maintainer approval is mandatory for security-sensitive changes.
+
+Commit trailers and the CLA gate:
+- A `Co-authored-by` trailer that names a person makes that person a contributor. Each such person needs their own CLA acceptance, and the PR needs a separate maintainer rights review.
+- An AI tool does not accept the CLA. The human contributor remains responsible for AI-assisted material (CLA section 4).
+- The CLA gate accepts an AI tool trailer (currently `Co-Authored-By: Claude … <noreply@anthropic.com>`) only if all of the following hold:
+  - the project owner opened the PR from this repository;
+  - every commit is authored by the owner's GitHub account;
+  - the PR's AI assistance section names the tool.
+- In every other case, such a trailer leads to the separate rights review.
+- External contributors disclose AI assistance in the PR description, not with a trailer.
+- Adding a tool identity to the gate requires maintainer review.
