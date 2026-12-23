@@ -167,6 +167,14 @@ func (s *SystemctlServices) Start(ctx context.Context) error {
 			fmt.Fprintf(os.Stderr, "WARNING: timer %s could not be started: %v\n", unit, err)
 		}
 	}
+	for _, unit := range s.BootTimers {
+		if s.command(ctx, "is-enabled", "--quiet", unit) != nil {
+			continue
+		}
+		if err := s.command(ctx, "start", unit); err != nil {
+			fmt.Fprintf(os.Stderr, "WARNING: timer %s could not be started: %v\n", unit, err)
+		}
+	}
 	// Restore the original listener state only after the backend is up.
 	// A port-80 conflict must not turn a healthy :8090 installation into
 	// a rollback; logging a warning keeps the underlying error visible.
