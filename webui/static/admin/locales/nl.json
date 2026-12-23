@@ -3828,5 +3828,6 @@
   "headphone_detector_inserted": "Aangesloten",
   "headphone_detector_removed": "Verwijderd",
   "headphone_detector_unknown": "Onbekend",
-  "headphone_detector_pin_invalid": "Kies een vrije BCM-GPIO van 2 tot 27."
+  "headphone_detector_pin_invalid": "Kies een vrije BCM-GPIO van 2 tot 27.",
+  "image_too_large_for_memory": "Deze afbeelding is te groot voor deze box: {width}×{height} pixels hebben ongeveer {needed} MB geheugen nodig voor de verwerking, er is {available} MB beschikbaar. Gebruik een kleinere afbeelding, bijvoorbeeld een JPEG van 1920×1080 pixels."
 }

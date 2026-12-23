@@ -3828,5 +3828,6 @@
   "headphone_detector_inserted": "Inserito",
   "headphone_detector_removed": "Rimosso",
   "headphone_detector_unknown": "Sconosciuto",
-  "headphone_detector_pin_invalid": "Seleziona un GPIO BCM libero da 2 a 27."
+  "headphone_detector_pin_invalid": "Seleziona un GPIO BCM libero da 2 a 27.",
+  "image_too_large_for_memory": "Questa immagine è troppo grande per questo box: {width}×{height} pixel richiedono circa {needed} MB di memoria per l'elaborazione, ne sono disponibili {available} MB. Usa un'immagine più piccola, ad esempio un JPEG di 1920×1080 pixel."
 }

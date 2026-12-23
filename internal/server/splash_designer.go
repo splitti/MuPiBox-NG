@@ -443,7 +443,19 @@ func readSplashDesignerUpload(w http.ResponseWriter, r *http.Request, field stri
 	return raw, nil
 }
 
+// writeSplashDesignerJPEG replaces path only after the image was decoded
+// and encoded completely; a rejected or failed upload leaves the existing
+// file untouched.
 func writeSplashDesignerJPEG(raw []byte, path string) error {
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return errors.New("image could not be decoded")
+	}
+	release, err := beginImageDecode(raw, cfg, format)
+	if err != nil {
+		return err
+	}
+	defer release()
 	img, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return errors.New("image could not be decoded")
@@ -527,7 +539,9 @@ func (a *API) registerSplashDesignerRoutes(mux *http.ServeMux) {
 			return
 		}
 		if err := writeSplashDesignerJPEG(raw, a.splashDesignerBackgroundPath()); err != nil {
-			problem(w, http.StatusInternalServerError, err)
+			if !imageUploadProblem(w, err) {
+				problem(w, http.StatusInternalServerError, err)
+			}
 			return
 		}
 		config, err := a.loadSplashDesignerConfig()
@@ -583,7 +597,9 @@ func (a *API) registerSplashDesignerRoutes(mux *http.ServeMux) {
 			return
 		}
 		if err := writeSplashDesignerJPEG(raw, a.appBackgroundCustomPath()); err != nil {
-			problem(w, http.StatusInternalServerError, err)
+			if !imageUploadProblem(w, err) {
+				problem(w, http.StatusInternalServerError, err)
+			}
 			return
 		}
 		jsonResponse(w, http.StatusOK, a.appBackgroundPayload())
