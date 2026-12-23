@@ -216,6 +216,12 @@ func (a *API) uploadCustomSplash(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, errors.New("splash image dimensions are unsupported"))
 		return
 	}
+	release, err := beginImageDecode(raw, cfg, format)
+	if err != nil {
+		imageUploadProblem(w, err)
+		return
+	}
+	defer release()
 	img, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		problem(w, http.StatusBadRequest, errors.New("splash image could not be decoded"))

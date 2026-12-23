@@ -990,10 +990,19 @@ async function request(path,options={}){
  if(r.status===401&&!skipLoginOn401&&path!=='/api/admin/login'){showLogin()}
  // 428: the box has no Admin password yet and answers only the first-run setup.
  if(r.status===428){showSetup()}
- if(!r.ok){const error=new Error(data.error||('HTTP '+r.status));error.code=data.code||'';error.status=r.status;throw error}
+ if(!r.ok){const error=new Error(data.error||('HTTP '+r.status));error.code=data.code||'';error.status=r.status;error.data=data;throw error}
  return data
 }
 function t(key,fallback=''){return translations[key]||fallback||key}
+// Full-screen image uploads: the box rejects images whose decoding would
+// need more memory than it can spare and reports the numbers.
+function imageUploadErrorMessage(error){
+ if(error?.code!=='image_too_large_for_memory')return error?.message||String(error);
+ const data=error.data||{};
+ return t('image_too_large_for_memory','This image is too large for this box: {width}×{height} pixels need about {needed} MB of memory, {available} MB are available. Please use a smaller image, for example a JPEG with 1920×1080 pixels.')
+  .replace('{width}',String(data.width??'?')).replace('{height}',String(data.height??'?'))
+  .replace('{needed}',String(data.needed_mb??'?')).replace('{available}',String(data.available_mb??'?'))
+}
 async function setLocale(language){
  const requested=(language||'en').toLowerCase().split('-')[0];
  const englishResponse=await fetch('/admin/locales/en.json',{cache:'no-store'});
@@ -2489,7 +2498,7 @@ async function uploadSplash(){
   splashStatus=await request('/api/admin/splash/custom',{method:'POST',body:form});
   settings.display.splash_mode='custom';field('splash_mode').value='custom';$('splash-file').value='';
   toggleSplashSourceUI();renderSplashStatus();message(t('splash_uploaded','Splashscreen gespeichert.'))
- }catch(error){message(error.message,true)}
+ }catch(error){message(imageUploadErrorMessage(error),true)}
  finally{button.disabled=false}
 }
 async function removeSplash(){
@@ -2603,7 +2612,7 @@ async function uploadAppBackground(){
   toggleAppBackgroundUI();
   await persistSettingsScope('app-background',null,false);
   message(t('app_background_uploaded','Eigenes Hintergrundbild hochgeladen und aktiviert.'))
- }catch(error){message(error.message,true)}
+ }catch(error){message(imageUploadErrorMessage(error),true)}
  finally{button.disabled=false}
 }
 async function removeAppBackground(){
@@ -2875,7 +2884,7 @@ async function uploadSplashDesignerBackground(){
   if(draftTexts.length===3)splashDesignerState.texts=draftTexts;
   renderSplashDesignerTemplates();renderSplashDesignerTexts();await refreshSplashDesignerBackground();
   if(state)state.textContent=t('splash_designer_background_ready','Eigenes Hintergrundbild bereit.')
- }catch(error){message(error.message,true);if(state)state.textContent=''}
+ }catch(error){message(imageUploadErrorMessage(error),true);if(state)state.textContent=''}
  finally{input.value=''}
 }
 async function saveSplashDesignerDraft(silent=false){
