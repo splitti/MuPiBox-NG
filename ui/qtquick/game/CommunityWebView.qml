@@ -90,6 +90,13 @@ Item {
                         + "&adjust=" + encodeURIComponent(browser.wallpaperAdjustment)
                     : ""))
              : "about:blank"
+        // App sound goes through the host bridge (audio.note, audio.sample.*,
+        // audio.music.*), which applies the box limits. Chromium itself has
+        // no route into the box's PipeWire bus: without one it falls back to
+        // the ALSA default device, which on many boxes is the sound card
+        // itself. HTML audio and WebAudio would then play past the box
+        // volume, the maximum volume and the headphone limit. Mute it.
+        audioMuted: true
         settings.javascriptEnabled: true
         settings.webGLEnabled: false
         settings.localContentCanAccessRemoteUrls: false

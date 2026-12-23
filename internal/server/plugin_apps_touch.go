@@ -477,11 +477,10 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 		// Both settings are 0..100 percentages: StartupVolume is relative
 		// to MaxVolume, NOT an independent absolute amplitude. Apply the
 		// maximum once (like the native note API) to prevent loud plugins.
-		actualVolume := pluginNoteEffectiveVolume(payload.Volume, settings.Audio.StartupVolume, settings.Audio.MaxVolume)
-		if payload.Relative {
-			actualVolume = pluginNoteRelativeVolume(payload.Volume, settings.Audio.StartupVolume, settings.Audio.MaxVolume)
-		}
-		if actualVolume == 0 {
+		// pluginAudioGain also applies the effective output maximum (wired
+		// headphones) and never exceeds box music at that maximum.
+		gain := pluginAudioGain(payload.Volume, payload.Relative, settings)
+		if gain <= 0 {
 			jsonResponse(w, 200, map[string]bool{"ok": true})
 			return
 		}
@@ -491,7 +490,7 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 			problem(w, 429, errors.New("audio note rate limit"))
 			return
 		}
-		if err := a.pianoPlayer().play(payload.Note, payload.Instrument, actualVolume); err != nil {
+		if err := a.pianoPlayer().playGain(payload.Note, payload.Instrument, gain); err != nil {
 			problem(w, 502, err)
 			return
 		}
@@ -541,11 +540,8 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 			problem(w, 500, err)
 			return
 		}
-		actual := pluginNoteEffectiveVolume(payload.Volume, settings.Audio.StartupVolume, settings.Audio.MaxVolume)
-		if payload.Relative {
-			actual = pluginNoteRelativeVolume(payload.Volume, settings.Audio.StartupVolume, settings.Audio.MaxVolume)
-		}
-		if actual == 0 {
+		gain := pluginAudioGain(payload.Volume, payload.Relative, settings)
+		if gain <= 0 {
 			jsonResponse(w, 200, map[string]bool{"ok": true})
 			return
 		}
@@ -554,7 +550,7 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		for _, n := range payload.Notes {
-			if err := a.pianoPlayer().play(n.Note, n.Instrument, actual); err != nil {
+			if err := a.pianoPlayer().playGain(n.Note, n.Instrument, gain); err != nil {
 				problem(w, 502, err)
 				return
 			}

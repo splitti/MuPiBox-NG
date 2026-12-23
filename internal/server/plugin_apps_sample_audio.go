@@ -38,7 +38,7 @@ type pluginAudioVoice struct {
 	owner    string
 	pcm      []int16
 	position int
-	volume   int
+	level    float64 // target linear gain 0..1, limited by pluginAudioGain
 	gain     float64 // smoothed 0..1 gain, avoids discontinuities
 	fadeOut  bool
 	paused   bool
@@ -65,7 +65,7 @@ func (v *pluginAudioVoice) next() int32 {
 			v.position = 0
 		}
 	}
-	target := float64(v.volume) / 100
+	target := v.level
 	v.gain += (target - v.gain) * pluginVolumeSmoothing
 	value := float64(v.pcm[v.position])
 	// Crossfade the last 10 ms of long loops into their first 10 ms, then
@@ -137,13 +137,16 @@ func (p *pianoStreamPlayer) stopPluginAudio(owner string) {
 }
 
 func (p *pianoStreamPlayer) playPluginAudio(owner string, pcm []int16, volume int, music bool) error {
- return p.playPluginAudioWithLoop(owner,pcm,volume,music,true)
+ if volume < 0 || volume > 100 {
+		return errors.New("invalid plugin audio")
+	}
+ return p.playPluginAudioWithLoop(owner,pcm,float64(volume)/100,music,true)
 }
 
 // A requested one-shot stays within the same size/time/permission limits as
 // looping music. Omitted loop values keep every legacy plugin unchanged.
-func (p *pianoStreamPlayer) playPluginAudioWithLoop(owner string, pcm []int16, volume int, music bool, loop bool) error {
- if owner == "" || len(pcm) == 0 || volume < 0 || volume > 100 {
+func (p *pianoStreamPlayer) playPluginAudioWithLoop(owner string, pcm []int16, level float64, music bool, loop bool) error {
+ if owner == "" || len(pcm) == 0 || math.IsNaN(level) || level < 0 || level > 1 {
 		return errors.New("invalid plugin audio")
 	}
 	if err := p.prepare(); err != nil {
@@ -154,7 +157,7 @@ func (p *pianoStreamPlayer) playPluginAudioWithLoop(owner string, pcm []int16, v
 	if !p.running {
 		return errors.New("PipeWire stream not available")
 	}
-	voice := pluginAudioVoice{owner: owner, pcm: pcm, volume: volume, loop: music && loop}
+	voice := pluginAudioVoice{owner: owner, pcm: pcm, level: level, loop: music && loop}
 	if music {
 		voice.expires = time.Now().Add(pluginAudioMusicLifetime)
 		if p.pluginMusic != nil && p.pluginMusic.owner != owner {
@@ -174,19 +177,23 @@ func (p *pianoStreamPlayer) playPluginAudioWithLoop(owner string, pcm []int16, v
 // Changing a stream's volume does not decode or restart an audio file.
 // Applied immediately to the existing voice's *target*; each PCM sample
 // smoothly approaches that level without clicks.
-func (p *pianoStreamPlayer) setPluginVolume(owner string, volume int, music bool) bool {
+func (p *pianoStreamPlayer) setPluginVolume(owner string, level float64, music bool) bool {
+	if math.IsNaN(level) || level < 0 {
+		level = 0
+	}
+	level = math.Min(level, 1)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	found := false
 	if music {
 		if p.pluginMusic != nil && p.pluginMusic.owner == owner && !p.pluginMusic.fadeOut {
-			p.pluginMusic.volume = volume
+			p.pluginMusic.level = level
 			found = true
 		}
 	} else {
 		for i := range p.pluginClips {
 			if p.pluginClips[i].owner == owner {
-				p.pluginClips[i].volume = volume
+				p.pluginClips[i].level = level
 				found = true
 			}
 		}
@@ -246,7 +253,7 @@ func (p *pianoStreamPlayer) stopPluginMusic(owner string) {
 	if p.pluginMusic != nil && p.pluginMusic.owner == owner {
   // A paused voice must unpause for its final click-free fade to progress.
   p.pluginMusic.paused = false
-  p.pluginMusic.volume = 0
+  p.pluginMusic.level = 0
   p.pluginMusic.fadeOut = true
  }
 }
@@ -419,11 +426,7 @@ func (a *API) handlePluginAudioSample(w http.ResponseWriter, r *http.Request, ma
 			problem(w, 500, err)
 			return
 		}
-		actual := pluginNoteRelativeVolume(in.Volume, settings.Audio.StartupVolume, settings.Audio.MaxVolume)
-		if !in.Relative {
-			actual = pluginNoteEffectiveVolume(in.Volume, settings.Audio.StartupVolume, settings.Audio.MaxVolume)
-		}
-		active := a.pianoPlayer().setPluginVolume(owner, actual, method == "audio.music.volume")
+		active := a.pianoPlayer().setPluginVolume(owner, pluginAudioGain(in.Volume, in.Relative, settings), method == "audio.music.volume")
 		jsonResponse(w, 200, map[string]bool{"ok": true, "active": active})
 		return
 	}
@@ -448,10 +451,7 @@ func (a *API) handlePluginAudioSample(w http.ResponseWriter, r *http.Request, ma
 		return
 	}
 	// Respect startup and max volume. Never let a plugin exceed box limits.
-	actual := pluginNoteRelativeVolume(in.Volume, settings.Audio.StartupVolume, settings.Audio.MaxVolume)
-	if !in.Relative {
-		actual = pluginNoteEffectiveVolume(in.Volume, settings.Audio.StartupVolume, settings.Audio.MaxVolume)
-	}
+	actual := pluginAudioGain(in.Volume, in.Relative, settings)
 	prepare := method == "audio.sample.prepare" || method == "audio.music.prepare"
 	if actual <= 0 && !prepare {
 		jsonResponse(w, 200, map[string]bool{"ok": true})
