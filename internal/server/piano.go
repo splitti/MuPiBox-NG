@@ -69,11 +69,20 @@ type pianoActiveVoice struct {
 	releaseStart  int
 	decay         float64
 	decayStep     float64
-	volume        int
+	level         float64 // linear 0..1, already limited by the caller
 	instrument    string
 }
 
 func newPianoVoice(note, instrument string, volume int) (pianoActiveVoice, error) {
+	if volume < 0 || volume > 100 {
+		return pianoActiveVoice{}, fmt.Errorf("piano volume must be 0..100")
+	}
+	return newPianoVoiceGain(note, instrument, float64(volume)/100)
+}
+
+// newPianoVoiceGain takes a linear gain so that low box limits keep their
+// resolution instead of rounding to whole percent.
+func newPianoVoiceGain(note, instrument string, gain float64) (pianoActiveVoice, error) {
 	midi, ok := pianoNoteMIDI[note]
 	if !ok {
 		return pianoActiveVoice{}, fmt.Errorf("unsupported piano note %q", note)
@@ -81,8 +90,8 @@ func newPianoVoice(note, instrument string, volume int) (pianoActiveVoice, error
 	if !pianoInstruments[instrument] {
 		return pianoActiveVoice{}, fmt.Errorf("unsupported piano instrument %q", instrument)
 	}
-	if volume < 0 || volume > 100 {
-		return pianoActiveVoice{}, fmt.Errorf("piano volume must be 0..100")
+	if math.IsNaN(gain) || gain < 0 || gain > 1 {
+		return pianoActiveVoice{}, fmt.Errorf("piano gain must be 0..1")
 	}
 
 	frequency := 440.0 * math.Pow(2, float64(midi-69)/12.0)
@@ -91,7 +100,7 @@ func newPianoVoice(note, instrument string, volume int) (pianoActiveVoice, error
 	voice := pianoActiveVoice{
 		decay:      1,
 		decayStep:  1,
-		volume:     volume,
+		level:      gain,
 		instrument: instrument,
 	}
 
@@ -198,7 +207,7 @@ func (v *pianoActiveVoice) nextSample() (int16, bool) {
 		v.decay *= v.decayStep
 	}
 	value := math.Max(-1, math.Min(1, wave*envelope*0.68))
-	value *= float64(v.volume) / 100
+	value *= v.level
 	v.position++
 	return int16(value * 32767), v.position < v.totalSamples
 }
@@ -227,6 +236,41 @@ type pianoStreamPlayer struct {
 	gameBeatFrames int
 	mixGain        float64
 	idle           int // consecutive silent chunks
+	// boxMuted reports a box volume of zero. App sound, game sound and
+	// piano notes share this stream; at volume zero it carries silence,
+	// like mpv for box music. nil in tests without a Controller.
+	boxMuted func() bool
+}
+
+// The stream asks for the box volume about every 100 ms, not every chunk.
+const pianoMuteCheckChunks = 10
+
+type pianoMuteGate struct {
+	check func() bool
+	left  int
+	muted bool
+}
+
+func (g *pianoMuteGate) silent() bool {
+	if g == nil || g.check == nil {
+		return false
+	}
+	if g.left <= 0 {
+		g.muted = g.check()
+		g.left = pianoMuteCheckChunks
+	}
+	g.left--
+	return g.muted
+}
+
+// boxVolumeIsZero reads only the Controller, never the settings database,
+// because the app and game sound stream asks about every 100 ms.
+func (a *API) boxVolumeIsZero() bool {
+	if a == nil || a.Player == nil {
+		return false
+	}
+	volume, _ := a.Player.VolumeLevels()
+	return volume <= 0
 }
 
 func (a *API) pianoEnabled() bool {
@@ -389,6 +433,9 @@ func (p *pianoStreamPlayer) renderLoop(ctx context.Context, cmd *exec.Cmd, stdin
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	buf := make([]byte, pianoChunkFrames*4) // signed 16-bit stereo
+	p.mu.Lock()
+	mute := &pianoMuteGate{check: p.boxMuted}
+	p.mu.Unlock()
 
 	for {
 		select {
@@ -396,7 +443,7 @@ func (p *pianoStreamPlayer) renderLoop(ctx context.Context, cmd *exec.Cmd, stdin
 			p.finishProcess(cmd)
 			return
 		case <-ticker.C:
-			if p.renderChunk(buf) {
+			if p.nextChunk(buf, mute) {
 				cancel()
 				p.finishProcess(cmd)
 				return
@@ -431,6 +478,16 @@ func (p *pianoStreamPlayer) finishProcess(cmd *exec.Cmd) {
 		p.mixGain = 1
 	}
 	p.mu.Unlock()
+}
+
+// nextChunk renders the next chunk and silences it at box volume zero. The
+// voices keep advancing, so sound continues in place once the volume rises.
+func (p *pianoStreamPlayer) nextChunk(buf []byte, mute *pianoMuteGate) bool {
+	finished := p.renderChunk(buf)
+	if mute.silent() {
+		clear(buf)
+	}
+	return finished
 }
 
 // renderChunk mixes the next chunk into buf and reports whether the stream has
@@ -540,7 +597,14 @@ func (p *pianoStreamPlayer) renderChunk(buf []byte) bool {
 }
 
 func (p *pianoStreamPlayer) play(note, instrument string, volume int) error {
-	voice, err := newPianoVoice(note, instrument, volume)
+	if volume < 0 || volume > 100 {
+		return fmt.Errorf("piano volume must be 0..100")
+	}
+	return p.playGain(note, instrument, float64(volume)/100)
+}
+
+func (p *pianoStreamPlayer) playGain(note, instrument string, gain float64) error {
+	voice, err := newPianoVoiceGain(note, instrument, gain)
 	if err != nil {
 		return err
 	}
@@ -581,7 +645,7 @@ func (a *API) pianoPlayer() *pianoStreamPlayer {
 	a.pianoMu.Lock()
 	defer a.pianoMu.Unlock()
 	if a.pianoAudio == nil {
-		a.pianoAudio = &pianoStreamPlayer{}
+		a.pianoAudio = &pianoStreamPlayer{boxMuted: a.boxVolumeIsZero}
 	}
 	return a.pianoAudio
 }

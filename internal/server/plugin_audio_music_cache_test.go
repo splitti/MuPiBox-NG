@@ -75,7 +75,7 @@ func TestPluginMusicPausePreservesPositionAndDoesNotCrossOwners(t *testing.T) {
  pcm:=make([]int16,48000)
  for i:=range pcm{pcm[i]=12000}
  p:=&pianoStreamPlayer{pluginMusic:&pluginAudioVoice{
-  owner:owner,pcm:pcm,volume:50,loop:true,expires:time.Now().Add(time.Minute),
+  owner:owner,pcm:pcm,level:0.50,loop:true,expires:time.Now().Add(time.Minute),
  }}
  buffer:=make([]byte,pianoChunkFrames*4)
  p.renderChunk(buffer)
@@ -102,7 +102,7 @@ func TestPluginMusicPausePreservesPositionAndDoesNotCrossOwners(t *testing.T) {
 func TestPluginHeldMusicRestoresExactPositionWithOwnerIsolation(t *testing.T) {
  owner:="touch:notes-restore"
  first:=&pluginAudioVoice{owner:owner,pcm:[]int16{100,200,300,400},position:2,
-  volume:37,loop:true,expires:time.Now().Add(time.Minute)}
+  level:0.37,loop:true,expires:time.Now().Add(time.Minute)}
  p:=&pianoStreamPlayer{pluginMusic:first}
  defer forgetHeldPluginMusic(owner)
  if p.holdPluginMusic("touch:intruder"){t.Fatal("cross-owner hold permitted")}
@@ -111,10 +111,10 @@ func TestPluginHeldMusicRestoresExactPositionWithOwnerIsolation(t *testing.T) {
  if p.restorePluginMusic("touch:intruder"){t.Fatal("cross-owner restore permitted")}
  // Replaying title music temporarily replaces the previous loop.
  menu:=&pluginAudioVoice{owner:owner,pcm:[]int16{1,2,3},position:1,
-  volume:20,loop:true,expires:time.Now().Add(time.Minute)}
+  level:0.20,loop:true,expires:time.Now().Add(time.Minute)}
  p.pluginMusic=menu
  if !p.restorePluginMusic(owner){t.Fatal("owner could not restore held level")}
- if p.pluginMusic!=first||p.pluginMusic.position!=2||p.pluginMusic.volume!=37 {
+ if p.pluginMusic!=first||p.pluginMusic.position!=2||p.pluginMusic.level!=0.37 {
   t.Fatal("restored music did not retain original frame/gain")
  }
  if p.restorePluginMusic(owner){t.Fatal("held voice replayed twice")}
@@ -146,7 +146,7 @@ func TestPluginNonLoopingVictoryThemeEndsWithoutRepeating(t *testing.T) {
  owner:="touch:one-shot"
  pcm:=[]int16{1000,2000,3000,4000}
  p:=&pianoStreamPlayer{pluginMusic:&pluginAudioVoice{
-  owner:owner,pcm:pcm,volume:50,loop:false,expires:time.Now().Add(time.Minute),
+  owner:owner,pcm:pcm,level:0.50,loop:false,expires:time.Now().Add(time.Minute),
  }}
  p.pluginMusic.gain=1
  for i:=0;i<len(pcm);i++ {

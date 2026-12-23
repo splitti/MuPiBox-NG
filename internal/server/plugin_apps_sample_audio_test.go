@@ -15,8 +15,8 @@ import (
 func TestPluginAudioPCMPlaybackMixerLoopAndStop(t *testing.T) {
 	const owner = "touch:test-pcm"
 	p := &pianoStreamPlayer{
-		pluginMusic: &pluginAudioVoice{owner: owner, pcm: []int16{1000, -1000}, volume: 20, loop: true, expires: time.Now().Add(time.Minute)},
-		pluginClips: []pluginAudioVoice{{owner: owner, pcm: []int16{2000, 2000}, volume: 40}},
+		pluginMusic: &pluginAudioVoice{owner: owner, pcm: []int16{1000, -1000}, level: 0.20, loop: true, expires: time.Now().Add(time.Minute)},
+		pluginClips: []pluginAudioVoice{{owner: owner, pcm: []int16{2000, 2000}, level: 0.40}},
 	}
 	buf := make([]byte, pianoChunkFrames*4)
 	if p.renderChunk(buf) {
@@ -42,7 +42,7 @@ func TestPluginAudioPCMPlaybackMixerLoopAndStop(t *testing.T) {
 	if p.pluginMusic != nil {
 		t.Fatal("music fade never finished")
 	}
-	p.pluginClips = []pluginAudioVoice{{owner: "touch:other", pcm: []int16{100}, volume: 10}}
+	p.pluginClips = []pluginAudioVoice{{owner: "touch:other", pcm: []int16{100}, level: 0.10}}
 	p.stopPluginAudio(owner)
 	if len(p.pluginClips) != 1 {
 		t.Fatal("other owner audio unexpectedly stopped")
@@ -131,7 +131,7 @@ func TestPluginAudioDecodeBoundedAndSandboxedAsset(t *testing.T) {
 }
 
 func TestPluginAudioExpiredMusicAndVolumeBound(t *testing.T) {
-	p := &pianoStreamPlayer{pluginMusic: &pluginAudioVoice{owner: "touch:old", pcm: []int16{1000}, volume: 60, loop: true, expires: time.Now().Add(-time.Second)}}
+	p := &pianoStreamPlayer{pluginMusic: &pluginAudioVoice{owner: "touch:old", pcm: []int16{1000}, level: 0.60, loop: true, expires: time.Now().Add(-time.Second)}}
 	if p.renderChunk(make([]byte, pianoChunkFrames*4)) {
 		t.Fatal("should remain idle briefly")
 	}
@@ -149,7 +149,7 @@ func TestPluginVolumeChangesWithoutRestartOrAbruptPCMJump(t *testing.T) {
 	for i := range pcm {
 		pcm[i] = 14000
 	}
-	p := &pianoStreamPlayer{pluginMusic: &pluginAudioVoice{owner: owner, pcm: pcm, volume: 20, loop: true, expires: time.Now().Add(time.Minute)}}
+	p := &pianoStreamPlayer{pluginMusic: &pluginAudioVoice{owner: owner, pcm: pcm, level: 0.20, loop: true, expires: time.Now().Add(time.Minute)}}
 	buf := make([]byte, pianoChunkFrames*4)
 	for i := 0; i < 8; i++ {
 		p.renderChunk(buf)
@@ -158,7 +158,7 @@ func TestPluginVolumeChangesWithoutRestartOrAbruptPCMJump(t *testing.T) {
 	if position <= 0 {
 		t.Fatal("audio never advanced")
 	}
-	if ok := p.setPluginVolume(owner, 80, true); !ok {
+	if ok := p.setPluginVolume(owner, 0.80, true); !ok {
 		t.Fatal("music volume not applied")
 	}
 	if p.pluginMusic.position != position {
@@ -190,7 +190,7 @@ func TestPluginVolumeChangesWithoutRestartOrAbruptPCMJump(t *testing.T) {
 	if p.pluginMusic == nil {
 		t.Fatal("zero volume must not restart or remove music")
 	}
-	if ok := p.setPluginVolume("touch:other", 40, true); ok {
+	if ok := p.setPluginVolume("touch:other", 0.40, true); ok {
 		t.Fatal("volume permission leaked across owners")
 	}
 }
