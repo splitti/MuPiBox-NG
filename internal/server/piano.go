@@ -69,11 +69,20 @@ type pianoActiveVoice struct {
 	releaseStart  int
 	decay         float64
 	decayStep     float64
-	volume        int
+	level         float64 // linear 0..1, already limited by the caller
 	instrument    string
 }
 
 func newPianoVoice(note, instrument string, volume int) (pianoActiveVoice, error) {
+	if volume < 0 || volume > 100 {
+		return pianoActiveVoice{}, fmt.Errorf("piano volume must be 0..100")
+	}
+	return newPianoVoiceGain(note, instrument, float64(volume)/100)
+}
+
+// newPianoVoiceGain takes a linear gain so that low box limits keep their
+// resolution instead of rounding to whole percent.
+func newPianoVoiceGain(note, instrument string, gain float64) (pianoActiveVoice, error) {
 	midi, ok := pianoNoteMIDI[note]
 	if !ok {
 		return pianoActiveVoice{}, fmt.Errorf("unsupported piano note %q", note)
@@ -81,8 +90,8 @@ func newPianoVoice(note, instrument string, volume int) (pianoActiveVoice, error
 	if !pianoInstruments[instrument] {
 		return pianoActiveVoice{}, fmt.Errorf("unsupported piano instrument %q", instrument)
 	}
-	if volume < 0 || volume > 100 {
-		return pianoActiveVoice{}, fmt.Errorf("piano volume must be 0..100")
+	if math.IsNaN(gain) || gain < 0 || gain > 1 {
+		return pianoActiveVoice{}, fmt.Errorf("piano gain must be 0..1")
 	}
 
 	frequency := 440.0 * math.Pow(2, float64(midi-69)/12.0)
@@ -91,7 +100,7 @@ func newPianoVoice(note, instrument string, volume int) (pianoActiveVoice, error
 	voice := pianoActiveVoice{
 		decay:      1,
 		decayStep:  1,
-		volume:     volume,
+		level:      gain,
 		instrument: instrument,
 	}
 
@@ -198,7 +207,7 @@ func (v *pianoActiveVoice) nextSample() (int16, bool) {
 		v.decay *= v.decayStep
 	}
 	value := math.Max(-1, math.Min(1, wave*envelope*0.68))
-	value *= float64(v.volume) / 100
+	value *= v.level
 	v.position++
 	return int16(value * 32767), v.position < v.totalSamples
 }
@@ -540,7 +549,14 @@ func (p *pianoStreamPlayer) renderChunk(buf []byte) bool {
 }
 
 func (p *pianoStreamPlayer) play(note, instrument string, volume int) error {
-	voice, err := newPianoVoice(note, instrument, volume)
+	if volume < 0 || volume > 100 {
+		return fmt.Errorf("piano volume must be 0..100")
+	}
+	return p.playGain(note, instrument, float64(volume)/100)
+}
+
+func (p *pianoStreamPlayer) playGain(note, instrument string, gain float64) error {
+	voice, err := newPianoVoiceGain(note, instrument, gain)
 	if err != nil {
 		return err
 	}
