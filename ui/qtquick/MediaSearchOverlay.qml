@@ -58,6 +58,11 @@ Item {
         loading = false
         errorMessage = ""
     }
+    function chooseResult(item) {
+        // Closing clears the model and can destroy the clicked delegate.
+        closeSearch()
+        chosen(item)
+    }
     function queueSearch() {
         requestSerial += 1 // also invalidate any older in-flight response
         debounce.stop()
@@ -267,6 +272,7 @@ Item {
 
     ListView {
         id: resultList
+        objectName: "mediaSearchResults"
         anchors.top: filters.bottom
         anchors.topMargin: 10
         anchors.left: parent.left
@@ -332,11 +338,7 @@ Item {
             MouseArea {
                 id: resultTouch
                 anchors.fill: parent
-                onClicked: {
-                    var selected = resultRow.modelData
-                    searchPanel.closeSearch()
-                    searchPanel.chosen(selected)
-                }
+                onClicked: searchPanel.chooseResult(resultRow.modelData)
             }
         }
         footer: Item {

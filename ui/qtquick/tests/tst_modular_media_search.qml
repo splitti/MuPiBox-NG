@@ -23,6 +23,36 @@ TestCase {
         labels: ({placeholder:"Search media",hint:"Enter 2 characters",all:"All"})
     }
 
+    SignalSpy {
+        id: chosenSpy
+        target: search
+        signalName: "chosen"
+    }
+
+    function test_click_result_emits_selection_and_closes_search() {
+        search.enabledByAdmin = true
+        search.openSearch()
+        var result = {display_name: "Test album", provider: "local-library"}
+        search.results = [result]
+        search.total = 1
+        chosenSpy.clear()
+
+        var list = findChild(search, "mediaSearchResults")
+        verify(list)
+        tryCompare(list, "count", 1)
+        list.forceLayout()
+        var row = list.itemAtIndex(0)
+        verify(row)
+        mouseClick(row)
+
+        compare(chosenSpy.count, 1)
+        compare(chosenSpy.signalArguments[0][0].display_name, result.display_name)
+        compare(chosenSpy.signalArguments[0][0].provider, result.provider)
+        compare(search.opened, false)
+        compare(search.results.length, 0)
+        compare(fakeKeyboard.target, null)
+    }
+
     function test_search_disabled_by_default() {
         search.enabledByAdmin = false
         search.closeSearch()
