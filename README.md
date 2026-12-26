@@ -2,12 +2,13 @@
 
 Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine Stable-Freigabe. Fehlende oder veraltete Bewertungen werden ausdrücklich markiert.
 
-**Offene Issues: 15 · Offene PRs: 64**
+**Offene Issues: 16 · Offene PRs: 65**
 
 ## Offene Vorgänge
 
 | Issue | Thema | Typ | Status | Wartet auf | Nächster Schritt | PR | Bestätigte Testversion |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| [#151](https://github.com/splitti/MuPiBox-NG/issues/151) | &#91;Bug&#93;: Suche am Touchdisplay: Antippen eines Treffers startet nichts (ReferenceError: searchPanel is not defined) | Bug | PR – Entwurf | Maintainer | Klickfehler reproduziert. Gezielter Qt-Test für PR #152 bestanden. GitHub-Prüfungen, Review und Test am Touchdisplay stehen aus. | [#152](https://github.com/splitti/MuPiBox-NG/pull/152) | – |
 | [#150](https://github.com/splitti/MuPiBox-NG/issues/150) | Test call: MuPiBox NG 1.1.3-test.2 | Testaufruf | Wartet auf Anwender | Anwender | Rückmeldungen zu 1.1.3-test.2 sammeln und den betroffenen Issues zuordnen. | – | 1.1.3-test.2 |
 | [#149](https://github.com/splitti/MuPiBox-NG/issues/149) | &#91;Feature&#93;: Sleep timer from Home Assistant that only stops playback | Feature | Entscheidung nötig | Maintainer | Wiedergabe-Sleep-Timer aus Home Assistant und Touch bedienen. Beim Ablauf nur die Wiedergabe beenden. Maintainer-Entscheidung zu API v1 und Integration steht aus. | – | – |
 | [#135](https://github.com/splitti/MuPiBox-NG/issues/135) | &#91;Bug&#93;: Box meldet nach dem Ende weiter „Music Assistant spielt“, wenn kein MA-Status vorliegt | Bug | Im Testrelease | Anwender | Fix (#126, #137) ist in 1.1.3-test.2. Album aus Music Assistant bis zum Ende spielen und Zustand prüfen. | [#126](https://github.com/splitti/MuPiBox-NG/pull/126), [#137](https://github.com/splitti/MuPiBox-NG/pull/137) | 1.1.3-test.2 |
@@ -28,6 +29,7 @@ Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine St
 
 | Issue | Thema | Typ | Status | Wartet auf | Nächster Schritt | PR | Bestätigte Testversion |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| [#151](https://github.com/splitti/MuPiBox-NG/issues/151) | &#91;Bug&#93;: Suche am Touchdisplay: Antippen eines Treffers startet nichts (ReferenceError: searchPanel is not defined) | Bug | PR – Entwurf | Maintainer | Klickfehler reproduziert. Gezielter Qt-Test für PR #152 bestanden. GitHub-Prüfungen, Review und Test am Touchdisplay stehen aus. | [#152](https://github.com/splitti/MuPiBox-NG/pull/152) | – |
 | [#135](https://github.com/splitti/MuPiBox-NG/issues/135) | &#91;Bug&#93;: Box meldet nach dem Ende weiter „Music Assistant spielt“, wenn kein MA-Status vorliegt | Bug | Im Testrelease | Anwender | Fix (#126, #137) ist in 1.1.3-test.2. Album aus Music Assistant bis zum Ende spielen und Zustand prüfen. | [#126](https://github.com/splitti/MuPiBox-NG/pull/126), [#137](https://github.com/splitti/MuPiBox-NG/pull/137) | 1.1.3-test.2 |
 | [#118](https://github.com/splitti/MuPiBox-NG/issues/118) | &#91;Bug&#93;: Music Assistant: Autoplay bleibt an – Album-Stopp greift nie, danach laufen fremde Titel | Bug | Im Testrelease | Anwender | #119 und #127 sind in 1.1.3-test.2. Album-Stopp mit Music Assistant erneut prüfen und MA-Version nennen. | [#119](https://github.com/splitti/MuPiBox-NG/pull/119), [#127](https://github.com/splitti/MuPiBox-NG/pull/127) | 1.1.3-test.2 |
 | [#107](https://github.com/splitti/MuPiBox-NG/issues/107) | &#91;Bug&#93;: Sendspin-Player zeigt „läuft“, spielt aber nichts (kein stream/start, Clock-Sync fällt aus); SIGTERM hängt 90 s, Watchdog-Neustart läuft in Timeout | Bug | Im Testrelease | Anwender | #108, #113, #126, #130 und #134 sind in 1.1.3-test.2. Fixes decken bekannte Auslöser teilweise ab. Mehrtägiger Nachtest mit Music Assistant offen. | [#108](https://github.com/splitti/MuPiBox-NG/pull/108), [#113](https://github.com/splitti/MuPiBox-NG/pull/113), [#126](https://github.com/splitti/MuPiBox-NG/pull/126), [#130](https://github.com/splitti/MuPiBox-NG/pull/130), [#134](https://github.com/splitti/MuPiBox-NG/pull/134) | 1.1.3-test.2 |
@@ -51,6 +53,7 @@ Automatisch aus öffentlichen GitHub-Daten erzeugt. Ein Testrelease ist keine St
 
 | PR | Thema | Status | Wartet auf | Nächster Schritt | Zuordnung |
 | --- | --- | --- | --- | --- | --- |
+| [#152](https://github.com/splitti/MuPiBox-NG/pull/152) | Keep touch search selection when closing the overlay | PR – Entwurf | Maintainer | PR und Tests prüfen; keine automatische Freigabe | Mit Issue verknüpft |
 | [#146](https://github.com/splitti/MuPiBox-NG/pull/146) | Keep the display in the last requested state around a signal switch-off | PR – Entwurf | Maintainer | Inhalt ist in 1.1.3-test.2 veröffentlicht (über die kumulierten PRs #128/#145 bzw. direkt). Einzel-PR bleibt bis zur Anwenderabnahme offen; danach schließen oder als integriert markieren. | Eigenständiger PR / Zuordnung prüfen |
 | [#144](https://github.com/splitti/MuPiBox-NG/pull/144) | Test that a local item can be resumed twice in a row | PR – Entwurf | Maintainer | Inhalt ist in 1.1.3-test.2 veröffentlicht (über die kumulierten PRs #128/#145 bzw. direkt). Einzel-PR bleibt bis zur Anwenderabnahme offen; danach schließen oder als integriert markieren. | Eigenständiger PR / Zuordnung prüfen |
 | [#143](https://github.com/splitti/MuPiBox-NG/pull/143) | Bump CodeQL, setup-node, go-sqlite3 and x/crypto on develop | PR – Entwurf | Maintainer | Inhalt ist in 1.1.3-test.2 veröffentlicht (über die kumulierten PRs #128/#145 bzw. direkt). Einzel-PR bleibt bis zur Anwenderabnahme offen; danach schließen oder als integriert markieren. | Eigenständiger PR / Zuordnung prüfen |
