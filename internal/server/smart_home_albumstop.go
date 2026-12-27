@@ -68,7 +68,7 @@ func (a *API) smartHomeFinishAlbum(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, track := range st.Queue {
 		switch track.Provider {
-		case "", "local", "nas", "local-library", "nas-library", "optical", "tidal", "audible", "podcast", "ard-sounds", "jellyfin":
+		case "", "local", "nas", "usb", "local-library", "nas-library", "optical", "tidal", "audible", "podcast", "ard-sounds", "jellyfin":
 		default:
 			haV1Error(w, 409, "unavailable", "Provider does not support natural album completion")
 			return

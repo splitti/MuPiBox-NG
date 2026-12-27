@@ -145,6 +145,11 @@ type SpotifySmartSyncState struct {
 	Playlists     []SpotifySyncPlaylist `json:"playlists"`
 	Subscriptions int                   `json:"subscriptions"`
 	RetryAt       string                `json:"retry_at,omitempty"`
+	// Missing names sources that are gone, as "album:ID", "artist:ID" or
+	// "playlist:ID". While any is missing nothing is removed.
+	Missing []string `json:"missing,omitempty"`
+	// Orphans counts entries waiting for "keep or remove".
+	Orphans int `json:"orphans,omitempty"`
 }
 
 func (s *Store) LoadSpotifySmartSync() (SpotifySmartSyncConfig, error) {

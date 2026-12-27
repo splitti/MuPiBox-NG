@@ -24,7 +24,13 @@
 <script src="/library/browser.js" defer></script>
 <script src="/admin/classic-home.js?v=4" defer></script>
 <script src="/admin/admin.js" defer></script>
+<script src="/admin/tidal-app.js" defer></script>
 <script src="/admin/wireguard.js" defer></script>
+<script src="/admin/certificate.js" defer></script>
+<script src="/admin/remote.js" defer></script>
+<script src="/admin/network-control.js" defer></script>
+<script src="/admin/network-status.js" defer></script>
+<script src="/admin/app-updates.js" defer></script>
 <script src="/admin/effects-preview.js" defer></script>
 <link rel="stylesheet" href="/admin/first-run.css">
 <script src="/admin/first-run.js" defer></script>
@@ -39,12 +45,22 @@
 <script src="/admin/terminal.js" defer></script>
 <script src="/admin/persistent-save.js" defer></script>
 <script src="/admin/battery-history.js" defer></script>
+<script src="/admin/statusbar-settings.js" defer></script>
+<script src="/admin/media-search.js" defer></script>
+<script src="/admin/usb-media.js" defer></script>
+<script src="/admin/store-model.js"></script>
 <script src="/admin/plugin-apps.js" defer></script>
 <script src="/admin/app-security.js" defer></script>
 <script src="/admin/theme-packs.js?v=4" defer></script>
 <script src="/admin/community-integrations.js" defer></script>
 <script src="/admin/telemetry.js" defer></script>
 <script src="/admin/notice-settings.js" defer></script>
+<script src="/admin/alarms.js" defer></script>
+<script src="/admin/wled-settings.js" defer></script>
+<script src="/admin/audiobookshelf-settings.js" defer></script>
+<script src="/admin/display-output.js" defer></script>
+<script src="/admin/gallery-nextcloud.js" defer></script>
+<script src="/admin/spotify-subscriptions.js" defer></script>
 <script src="/admin/telemetry-reminder.js" defer></script>
 <script src="/admin/system-indicators.js" defer></script>
 </head>
@@ -272,7 +288,7 @@
    <p id="theme-night-status" class="hint" role="status"></p>
   </div>
   <div class="status-icons-choice"><strong data-i18n="status_icons_title">Symbole in der Statusleiste</strong>
-   <div class="status-icons-grid"><label class="toggle"><input type="checkbox" name="status_icon_volume" data-status-icon="volume" checked> <span data-i18n="status_icon_volume">Lautstärke</span></label><label class="toggle"><input type="checkbox" name="status_icon_wifi" data-status-icon="wifi" checked> <span data-i18n="status_icon_wifi">WLAN</span></label><label class="toggle"><input type="checkbox" name="status_icon_bluetooth" data-status-icon="bluetooth" checked> <span data-i18n="status_icon_bluetooth">Bluetooth</span></label><label class="toggle"><input type="checkbox" name="status_icon_battery" data-status-icon="battery" checked> <span data-i18n="status_icon_battery">Akku</span></label><label class="toggle"><input type="checkbox" name="status_icon_clock" data-status-icon="clock" checked> <span data-i18n="status_icon_clock">Uhrzeit</span></label></div>
+   <div class="status-icons-grid"><label class="toggle"><input type="checkbox" name="status_icon_volume" data-status-icon="volume" checked> <span data-i18n="status_icon_volume">Lautstärke</span></label><label class="toggle"><input type="checkbox" name="status_icon_wifi" data-status-icon="wifi" checked> <span data-i18n="status_icon_wifi">WLAN</span></label><label class="toggle"><input type="checkbox" name="status_icon_bluetooth" data-status-icon="bluetooth" checked> <span data-i18n="status_icon_bluetooth">Bluetooth</span></label><label class="toggle"><input type="checkbox" name="status_icon_battery" data-status-icon="battery" checked> <span data-i18n="status_icon_battery">Akku</span></label><label class="toggle"><input type="checkbox" name="status_icon_clock" data-status-icon="clock" checked> <span data-i18n="status_icon_clock">Uhrzeit</span></label><label class="toggle"><input type="checkbox" name="status_power"> <span data-i18n="status_icon_power">Switch off (needs the sleep timer PIN)</span></label></div>
    <small class="hint" data-i18n="status_icons_hint">Wird sofort übernommen. Ausgeblendete Symbole lassen sich auch nicht mehr antippen (Ansage, langes Drücken). Bluetooth und Akku erscheinen nur, wenn vorhanden.</small>
   </div>
   <div class="theme-preview-label"><strong data-i18n="custom_theme_live_preview">Vorschau</strong><small data-i18n="custom_theme_live_preview_hint">So wirkt das ausgewählte Theme auf der Box. Beim eigenen Theme reagiert die Vorschau sofort auf deine Änderungen.</small></div>
@@ -384,7 +400,24 @@
    </details>
   </div>
 
- </fieldset>
+  <section class="plugin-installed-section" id="community-themes-panel" data-admin-no-dirty aria-labelledby="community-themes-heading">
+  <div class="guide recommended"><strong data-i18n="theme_designer_title">Grafischer Theme Designer</strong><span data-i18n="theme_designer_intro">Farben, Abstände, Coverflow, Player, Bilder und eigene Icons direkt im Browser gestalten. Ein fertiges Theme wird als geprüfte .mupitheme-Datei exportiert.</span><a href="/admin/theme-designer.html" class="primary" style="display:inline-block;margin-top:9px;padding:9px 13px;border-radius:8px;text-decoration:none" data-i18n="theme_designer_open">Theme Designer öffnen</a></div>
+  <h3 id="community-themes-heading" data-i18n="community_themes_title">Community-Themes</h3>
+  <p class="hint" data-i18n="community_themes_hint">Zusätzliche Designs für die komplette MuPiBox-Oberfläche. Die Theme-Dateien enthalten nur geprüfte Design-Daten, keine ausführbaren Plugins.</p>
+  <p id="community-themes-status" class="hint" role="status" aria-live="polite"></p>
+  <h4 data-i18n="community_themes_installed">Installierte Community-Themes</h4>
+  <div id="community-themes-installed" class="plugin-app-grid"></div>
+  <details>
+   <summary data-i18n="community_themes_upload">Für Entwickler: .mupitheme hochladen</summary>
+   <p class="hint" data-i18n="community_themes_upload_hint">Paket zuerst prüfen und danach installieren. Pakete müssen ein Manifest und eine theme.json enthalten.</p>
+   <div class="plugin-app-actions">
+    <label><span data-i18n="community_themes_package">Theme-Paket</span><input id="community-themes-upload" type="file" accept=".mupitheme"></label>
+    <button type="button" id="community-themes-install" class="primary" data-i18n="community_themes_install">Theme installieren</button>
+   </div>
+  </details>
+  <p class="hint"><a href="https://github.com/splitti/MuPiBox-NG-Plugins/tree/main/docs/themes" target="_blank" rel="noopener noreferrer" data-i18n="community_themes_reference">Theme-SDK und Elementreferenz</a></p>
+ </section>
+</fieldset>
  <fieldset><legend data-i18n="splash_title">Splashscreen</legend><p class="hint" data-i18n="splash_hint">Wähle den Theme-Splash, lade ein eigenes Bild hoch oder gestalte deinen Splash direkt im Browser.</p><label><span data-i18n="splash_source">Quelle</span><select name="splash_mode"><option value="theme" data-i18n="splash_theme">Passend zum Theme</option><option value="custom" data-i18n="splash_custom">Eigenes Bild</option><option value="designer" data-i18n="splash_designer_option">Splash gestalten</option></select></label><img id="splash-preview" class="screenshot-frame" alt="Splashscreen preview" data-i18n-alt="theme_splash_preview"><p id="splash-status" class="hint"></p><div id="splash-custom-controls" hidden><label><span data-i18n="splash_upload_label">Eigenes Splash-Bild</span><input id="splash-file" type="file" accept="image/jpeg,image/png"></label><p class="hint" data-i18n="splash_upload_hint">JPEG oder PNG, maximal 8 MB. Empfohlenes Seitenverhältnis: 5:3 (z. B. 800×480).</p><div class="toolbar"><button id="splash-upload" class="primary" type="button" data-i18n="splash_upload">Bild hochladen & verwenden</button><button id="splash-remove" type="button" data-i18n="splash_remove">Eigenes Bild entfernen</button></div></div>
 <div class="splash-designer-divider" id="splash-designer-divider" hidden></div>
 <details id="splash-designer" class="splash-designer" open hidden>
@@ -548,7 +581,7 @@
     <p class="hint" data-i18n="system_sound_custom_hint">WAV, MP3, OGG oder FLAC bis 12 MB hochladen und einer Sound-Kategorie zuordnen. Der Sound erscheint danach nur in der passenden Auswahl.</p>
     <div class="profile-grid">
      <label><span data-i18n="system_sound_custom_name">Anzeigename</span><input id="system-sound-upload-name" maxlength="80" data-i18n-placeholder="system_sound_custom_name_placeholder" placeholder="Optional – Dateiname wird sonst verwendet"></label>
-     <label><span data-i18n="system_sound_custom_event">Kategorie</span><select id="system-sound-upload-event"><option value="button" data-i18n="system_sound_event_button">Powerbutton / Taste</option><option value="startup" data-i18n="system_sound_event_startup">Startsound</option><option value="shutdown" data-i18n="system_sound_event_shutdown">Shutdownsound</option><option value="notification" data-i18n="notification_sound_event">TTS-Benachrichtigung</option></select></label>
+     <label><span data-i18n="system_sound_custom_event">Kategorie</span><select id="system-sound-upload-event"><option value="button" data-i18n="system_sound_event_button">Powerbutton / Taste</option><option value="startup" data-i18n="system_sound_event_startup">Startsound</option><option value="shutdown" data-i18n="system_sound_event_shutdown">Shutdownsound</option><option value="notification" data-i18n="notification_sound_event">TTS-Benachrichtigung</option><option value="alarm" data-i18n="alarm_title">Alarms</option></select></label>
     </div>
     <label><span data-i18n="system_sound_custom_file">Audiodatei</span><input id="system-sound-upload-file" type="file" accept=".wav,.mp3,.ogg,.flac,audio/wav,audio/mpeg,audio/ogg,audio/flac"></label>
     <div class="toolbar"><button id="system-sound-upload" type="button" data-i18n="system_sound_custom_upload">Sound hochladen</button></div>
@@ -774,6 +807,25 @@
   <p class="hint" data-i18n="content_display_hint">Legt global fest, wie Zwischenansichten zwischen Home und Player dargestellt werden. Die Einstellung gilt für alle unterstützten Medientypen und alle Themes.</p>
   <label class="toggle"><input name="content_search_enabled" type="checkbox"> <span data-i18n="content_search_enabled">Suchfunktion auf der MuPiBox aktivieren</span></label>
   <p class="hint" data-i18n="content_search_hint">Zeigt eine Lupe in der Mediennavigation. Die Suche verwendet nur bereits bekannte Inhalte; sie lässt sich jederzeit wieder abschalten.</p>
+  <details id="media-search-catalogs">
+   <summary data-i18n="media_search_title">Zusätzlich in Katalogen suchen</summary>
+   <p class="hint" data-i18n="media_search_hint">Ohne Haken findet die Suche nur die eigene Sammlung. Ein Haken gibt den ganzen Katalog des Anbieters frei: Alles, was dort gefunden wird, kann direkt gehört werden. Profile mit ausgewählten Spotify-Inhalten durchsuchen den Spotify-Katalog nie.</p>
+   <div id="media-search-list"></div>
+   <p class="hint" id="media-search-status" aria-live="polite"></p>
+  </details>
+  <details id="usb-media-settings">
+   <summary data-i18n="usb_title">USB-Medien</summary>
+   <p class="hint" data-i18n="usb_hint">Ein eingesteckter USB-Stick wird nur gelesen, nie verändert. Seine Medien verschwinden beim Abziehen; Favoriten und Karten funktionieren wieder, sobald er zurück ist.</p>
+   <label class="toggle"><input id="usb-media-enabled" type="checkbox"> <span data-i18n="usb_enabled">USB-Sticks abspielen</span></label>
+   <label class="toggle"><input id="usb-media-approval" type="checkbox"> <span data-i18n="usb_require_approval">Neue Sticks erst nach meiner Freigabe</span></label>
+   <p class="hint" data-i18n="usb_approval_hint">Die Freigabe gilt dem Datenträger, nicht seinem Inhalt.</p>
+   <label class="toggle"><input id="usb-media-restricted" type="checkbox"> <span data-i18n="usb_restricted">Auch Profile mit zugewiesenen Medien dürfen USB sehen</span></label>
+   <label><span data-i18n="usb_on_plug">Beim Einstecken</span><select id="usb-media-on-plug"><option value="" data-i18n="usb_on_plug_auto">Passend zur Oberfläche</option><option value="row" data-i18n="usb_on_plug_row">Eigene Kachelreihe</option><option value="symbol" data-i18n="usb_on_plug_symbol">USB-Symbol oben</option><option value="play" data-i18n="usb_on_plug_play">Sofort abspielen</option></select></label>
+   <h3 data-i18n="usb_known">Bekannte Datenträger</h3>
+   <div id="usb-media-list" class="device-list"></div>
+   <div class="toolbar"><button id="usb-media-refresh" type="button" data-i18n="usb_refresh">Aktualisieren</button></div>
+   <p class="hint" id="usb-media-status" role="status" aria-live="polite"></p>
+  </details>
   <label><span data-i18n="content_display_global">Darstellungsmodus</span><select name="content_display_mode"><option value="vertical" data-i18n="content_display_vertical">Vertikal</option><option value="horizontal" data-i18n="content_display_horizontal">Horizontal (klassisch)</option><option value="coverflow" data-i18n="content_display_coverflow">Cover Flow</option></select></label>
   <div class="content-display-examples">
    <div class="content-display-examples-head"><strong data-i18n="content_display_preview_title">Beispiele</strong><span data-i18n="content_display_preview_hint">Die Miniaturen zeigen den grundsätzlichen Aufbau auf dem Touchdisplay. Zum Auswählen einfach auf eine Vorschau klicken.</span></div>
@@ -795,11 +847,26 @@
  </fieldset>
 </section>
 <section id="network-view" data-admin-view="network" hidden>
- <div class="section-head"><div><h1 data-i18n="network_title">Netzwerk</h1><p data-i18n="network_intro">Adapter, WLAN und IP-Konfiguration an einer Stelle.</p></div></div><div class="guide recommended"><strong data-i18n="guide_recommended">Empfehlung</strong><span data-i18n="network_guide">DHCP ist am robustesten. Eine feste IPv4-Adresse erst konfigurieren, wenn Gateway und DNS sicher bekannt sind.</span></div>
- <fieldset><legend data-i18n="network_status_title">Netzwerkstatus</legend><div id="network-runtime" class="status-grid"></div><details id="network-technical-details"><summary data-i18n="network_technical_details">Technische Details</summary><div id="network-runtime-details" class="status-grid"></div></details></fieldset>
- <fieldset><legend data-i18n="network_adapter_title">Netzwerkadapter</legend><p class="hint" data-i18n="network_adapter_hint">Wähle den Adapter, den MuPiBox verwenden soll. „Bevorzugt“ ist die gespeicherte Auswahl, „Aktiv“ zeigt den tatsächlich verwendeten Netzwerkweg.</p><div id="network-adapters" class="device-list"></div><label class="toggle"><input id="wifi-power-save" type="checkbox"> <span data-i18n="wifi_power_save">WLAN-Energiesparen aktivieren</span></label><p class="hint" data-i18n="wifi_power_save_hint">Aus ist für eine Musikbox empfohlen: etwas höherer Energiebedarf, dafür geringeres Risiko für Verzögerungen oder Verbindungsabbrüche.</p><div id="rtw88-stability-settings" hidden><label class="toggle"><input id="rtw88-disable-deep-lps" type="checkbox"> <span data-i18n="rtw88_disable_deep_lps">rtw88 Deep Power Save deaktivieren</span></label><p class="hint" data-i18n="rtw88_disable_deep_lps_hint">Erweiterte Option nur für rtw88-WLAN-Adapter. Kann bei Verbindungsabbrüchen helfen; die Änderung wirkt nach einem Neustart.</p></div><button id="save-network-adapter" class="primary" type="button" data-i18n="save_network_adapter">Adapter übernehmen</button></fieldset>
- <fieldset><legend data-i18n="saved_wifi_title">Gespeicherte WLANs</legend><p class="hint" data-i18n="saved_wifi_hint">Jedes WLAN hat eine eigene IP-Konfiguration. Diese bleibt beim Wechsel zwischen Onboard- und USB-WLAN erhalten.</p><div id="saved-wifi-networks" class="device-list"></div></fieldset>
- <fieldset><legend data-i18n="add_wifi_title">WLAN hinzufügen</legend><label><span data-i18n="wifi_adapter">WLAN-Adapter für die Suche</span><select id="wifi-adapter"><option value="auto" data-i18n="wifi_auto_adapter">Aktiver Adapter</option></select></label><div class="toolbar"><button id="scan-wifi" type="button" data-i18n="scan_wifi">WLAN suchen</button></div><label><span data-i18n="wifi_network">WLAN-Netz</span><select id="wifi-network"><option value="">—</option></select></label><label><span data-i18n="wifi_manual_ssid">Manuell hinzufügen (optional, auch offline)</span><input id="wifi-manual-ssid" type="text" maxlength="32" autocomplete="off" placeholder="SSID"></label><label><span data-i18n="wifi_password">WLAN-Passwort</span><input id="wifi-password" type="password" autocomplete="new-password" maxlength="63"></label><label class="toggle"><input id="wifi-show-password" type="checkbox"><span data-i18n="wifi_show_password">Passwort anzeigen</span></label><label class="toggle"><input id="wifi-save-only" type="checkbox"><span data-i18n="wifi_save_only">Nur speichern, jetzt nicht verbinden</span></label><button id="connect-wifi" class="primary" type="button" data-i18n="connect_wifi">Verbinden und speichern</button></fieldset>
+ <div class="section-head"><div><h1 data-i18n="network_title">Netzwerk</h1><p data-i18n="network_intro">Adapter, WLAN und IP-Konfiguration an einer Stelle.</p></div></div>
+ <fieldset id="netstatus-panel"><legend data-i18n="network_status_title">Netzwerkstatus</legend>
+ <div id="netstatus-checks" class="netstatus-checks" role="status" aria-live="polite"></div>
+ <div class="toolbar"><button id="netstatus-run" type="button" data-i18n="netstatus_run">Check connection</button><small id="netstatus-checked"></small></div>
+ <p class="hint" data-i18n="netstatus_run_hint"></p>
+ <details data-admin-expert-only="true" data-admin-no-dirty><summary data-i18n="netstatus_targets">Own check targets</summary>
+  <p class="hint" data-i18n="netstatus_targets_hint"></p>
+  <label><span data-i18n="netstatus_targets">Own check targets</span><input id="netstatus-targets" type="text" autocomplete="off" spellcheck="false" placeholder="example.org, router.example.lan:80"></label>
+  <div class="toolbar"><button id="netstatus-targets-save" class="primary" type="button" data-i18n="save" disabled>Speichern</button><span id="netstatus-targets-status" class="hint" role="status" aria-live="polite"></span></div>
+ </details>
+ <p id="netstatus-message" class="hint" role="status" aria-live="polite"></p>
+ <div id="netstatus-general"></div>
+ <p><small id="netstatus-updated"></small></p>
+ <p id="netstatus-vpn" class="guide" role="status"></p>
+ <div id="netcontrol-banner" class="netcontrol-banner" role="status" aria-live="polite" hidden></div>
+ <div id="netstatus-adapters" class="netstatus-cards"></div>
+ <p id="netcontrol-message" class="hint" role="status" aria-live="polite"></p>
+ <div id="netcontrol-config" class="netcontrol-config" data-admin-no-dirty hidden></div>
+ <details id="netstatus-virtual-box" data-admin-expert-only="true" data-empty="true"><summary data-i18n="netstatus_virtual">Virtual adapters and VPN interfaces</summary><div id="netstatus-virtual" class="netstatus-cards"></div></details>
+ </fieldset>
  <fieldset id="wireguard-panel"><legend data-i18n="wireguard_title">Fernzugriff (WireGuard)</legend>
  <p class="hint" data-i18n="wireguard_hint">Greife unterwegs über einen vorhandenen WireGuard-Server auf dein NAS zu. Der übrige Internetverkehr bleibt lokal.</p>
  <p id="wireguard-secure-hint" class="warning-inline" hidden><span data-i18n="wireguard_https_hint">Verwende für Änderungen eine vertrauenswürdige HTTPS-Verbindung zur Box.</span> <a id="wireguard-https-link" data-i18n="wireguard_https_open">HTTPS-Admin öffnen</a></p>
@@ -817,6 +884,29 @@
  <p class="hint" data-i18n="wireguard_home_hint">Speichere das aktuelle Heimnetz anhand von WLAN-Name, Gateway und Gateway-MAC. Im Automatikmodus bleibt der Tunnel hier aus.</p>
  <div id="wireguard-homes" class="device-list"></div><button id="wireguard-trust" type="button" data-i18n="wireguard_trust">Dieses Netz ist mein Zuhause</button>
  <p id="wireguard-message" class="hint" role="status" aria-live="polite"></p>
+ </fieldset>
+ <fieldset id="certificate-panel"><legend data-i18n="certificate_title"></legend>
+ <p class="hint" data-i18n="certificate_hint"></p>
+ <p id="certificate-secure-hint" class="warning-inline" hidden><span data-i18n="wireguard_https_hint"></span> <a id="certificate-https-link" data-i18n="wireguard_https_open"></a></p>
+ <div id="certificate-status" class="status-grid" role="status" aria-live="polite"></div>
+ <p id="certificate-open" hidden><a id="certificate-open-link" target="_blank" rel="noopener"></a></p>
+ <p class="hint" data-i18n="certificate_local_dns_hint"></p>
+ <label><span data-i18n="certificate_fqdn"></span><input id="certificate-fqdn" type="text" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" placeholder="mupibox.example.org"></label>
+ <label><span data-i18n="certificate_provider"></span><select id="certificate-provider"><option value="desec">deSEC</option><option value="inwx">INWX</option><option value="cloudflare">Cloudflare</option><option value="hetzner">Hetzner</option><option value="netcup">netcup</option></select></label>
+ <p id="certificate-provider-hint" class="hint"></p>
+ <label data-credential="username"><span data-i18n="certificate_username"></span><input id="certificate-username" type="text" maxlength="512" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+ <label data-credential="password"><span data-i18n="certificate_password"></span><input id="certificate-password" type="password" maxlength="512" autocomplete="new-password"></label>
+ <label data-credential="totp_secret"><span data-i18n="certificate_totp"></span><input id="certificate-totp_secret" type="password" maxlength="512" autocomplete="new-password"></label>
+ <label data-credential="token"><span data-i18n="certificate_token"></span><input id="certificate-token" type="password" maxlength="512" autocomplete="new-password"></label>
+ <p class="hint" data-i18n="certificate_credentials_hint"></p>
+ <div id="certificate-delegate"><label><span data-i18n="certificate_delegate_zone"></span><input id="certificate-delegate-zone" type="text" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="example.dedyn.io"></label>
+ <p class="hint" data-i18n="certificate_delegate_hint"></p></div>
+ <div id="certificate-record" class="guide" hidden><span><span data-i18n="certificate_record_hint"></span><br><code id="certificate-record-source"></code><br>CNAME<br><code id="certificate-record-target"></code></span></div>
+ <p class="warning-inline" data-i18n="certificate_public_hint"></p>
+ <label class="toggle"><input id="certificate-terms" type="checkbox"> <span data-i18n="certificate_terms"></span></label>
+ <p><a href="https://letsencrypt.org/repository/" target="_blank" rel="noopener noreferrer" data-i18n="certificate_terms_link"></a></p>
+ <div class="toolbar"><button id="certificate-save" type="button" data-i18n="certificate_save"></button><button id="certificate-test" type="button" data-i18n="certificate_test"></button><button id="certificate-enable" class="primary" type="button"></button><button id="certificate-refresh" type="button" data-i18n="wireguard_refresh"></button><button id="certificate-remove" type="button" data-i18n="certificate_remove"></button></div>
+ <p id="certificate-message" class="hint" role="status" aria-live="polite"></p>
  </fieldset>
  <fieldset><legend data-i18n="samba_title">Dateifreigabe (Samba)</legend><div class="guide recommended"><strong data-i18n="guide_recommended">Empfehlung</strong><span data-i18n="samba_guide">Für Windows 11 und aktuelle SMB-Clients den passwortgeschützten Zugriff verwenden. Benutzername ist immer <code>mupibox</code>.</span></div><p id="samba-state" class="hint"></p><p id="samba-unc-row" class="hint" hidden><span data-i18n="samba_unc_path">UNC-Pfad:</span> <a id="samba-unc-link" href="#"></a> <button id="copy-samba-unc" type="button" data-i18n="samba_unc_copy">UNC kopieren</button></p><label class="toggle"><input name="samba_enabled" type="checkbox"> <span data-i18n="samba_enabled">Samba-Freigabe aktivieren</span></label><label><span data-i18n="samba_mode">Zugriff</span><select name="samba_mode"><option value="password" data-i18n="samba_password_mode">Mit Passwort (empfohlen)</option><option value="guest" data-i18n="samba_guest">Gast ohne Passwort (Legacy)</option></select></label><p id="samba-guest-warning" class="warning-inline" data-i18n="samba_guest_warning" hidden>Windows 11 blockiert unsichere SMB-Gastzugriffe standardmäßig. Dieser Modus ist hauptsächlich für ältere oder bewusst entsprechend konfigurierte Clients gedacht.</p><label><span data-i18n="samba_share_name">Freigabename</span><input name="samba_share_name" maxlength="32"></label><label><span data-i18n="admin_workgroup">Workgroup</span><input name="samba_workgroup" maxlength="15"></label><label><span data-i18n="samba_password">Passwort für Benutzer mupibox</span><input name="samba_password" type="password" minlength="8" maxlength="128" autocomplete="new-password"><small data-i18n="samba_password_hint">Leer lassen, um ein bereits gesetztes Passwort beizubehalten.</small></label><button id="save-samba" class="primary" type="button" data-i18n="save_samba">Dateifreigabe anwenden</button></fieldset>
 
@@ -863,6 +953,18 @@
  </div>
  <p class="hint" data-i18n="jellyfin_playback_hint">Jellyfin-Titel werden über einen lokalen MuPiBox-Proxy an mpv übergeben. Das Jellyfin-Token wird dabei nicht in der Stream-URL offengelegt.</p>
 </fieldset>
+<fieldset id="tidal-app-config" data-admin-no-dirty data-integration-block="tidal" data-unavailable="1" hidden><legend data-i18n="tidal_app_title">TIDAL-App (inoffiziell)</legend>
+ <div class="integration-hint guide" data-integration="tidal" hidden><span></span> <button type="button" data-i18n="integration_open_store">Zum Community-Store</button> <button type="button" class="integration-forget danger" data-i18n="integration_forget" hidden>Angaben löschen</button></div>
+ <p class="hint" data-i18n="tidal_app_hint">Spielt TIDAL direkt auf der Box, mit dem eigenen Konto und Abo. Dafür wird die freie Bibliothek tidalapi nachgeladen. Sie ist nicht von TIDAL freigegeben: TIDAL kann den Zugang jederzeit sperren oder ändern. Die Nutzung erfolgt auf eigene Gefahr. Verschlüsselte Titel werden nicht abgespielt.</p>
+ <div class="tidal-app-state"><span id="tidal-app-spinner" class="bt-spinner" aria-hidden="true" hidden></span><p id="tidal-app-status" class="hint" role="status"></p></div>
+ <label id="tidal-app-consent-box" class="toggle" hidden><input id="tidal-app-consent" type="checkbox"> <span data-i18n="tidal_app_consent">Ich habe verstanden, dass dieser Weg inoffiziell ist, und nutze ihn auf eigene Gefahr mit meinem eigenen Konto.</span></label>
+ <div id="tidal-app-code-box" class="guide" hidden><span data-i18n="tidal_app_code_hint">Diese Seite öffnen, den Code bestätigen und hier warten:</span> <a id="tidal-app-link" target="_blank" rel="noopener noreferrer"></a> <strong id="tidal-app-code"></strong> <button id="tidal-app-cancel" type="button" data-i18n="cancel">Abbrechen</button></div>
+ <div class="toolbar"><button id="tidal-app-install" type="button" class="primary" data-i18n="tidal_app_install" hidden>Einrichten</button><button id="tidal-app-login" type="button" class="primary" data-i18n="tidal_app_login" hidden>Bei TIDAL anmelden</button><button id="tidal-app-retry" type="button" data-i18n="tidal_app_retry" hidden>Erneut versuchen</button><button id="tidal-app-add" type="button" class="primary" data-i18n="tidal_ma_add" hidden>TIDAL-Inhalt hinzufügen</button><button id="tidal-app-logout" type="button" data-i18n="tidal_app_logout" hidden>Abmelden</button></div>
+</fieldset>
+<fieldset id="tidal-ma-config" data-admin-no-dirty><legend data-i18n="tidal_ma_legend">TIDAL über Music Assistant</legend>
+ <div id="tidal-ma-setup" class="guide" hidden><span data-i18n="tidal_ma_setup">Zuerst Music Assistant verbinden und dort ein Wiedergabeziel wählen. Die Seite gehört zum Expertenmodus, der Knopf schaltet ihn ein.</span> <button id="tidal-ma-open" type="button" data-i18n="tidal_ma_open">Music Assistant einrichten</button></div>
+ <div class="toolbar"><button id="tidal-ma-add" type="button" class="primary" data-i18n="tidal_ma_add">TIDAL-Inhalt hinzufügen</button></div>
+</fieldset>
 <fieldset><legend>Music Assistant</legend>
  <p class="hint" data-i18n="music_assistant_hint">Bindet einen vorhandenen Music-Assistant-Server als gemeinsamen Musikkatalog ein. Suche und Browse können Inhalte aller dort verbundenen Musik-Provider liefern.</p>
  <p class="warning-inline"><strong>Beta</strong> · <span data-i18n="external_provider_beta_hint">Integration ist implementiert, aber noch nicht gegen deine reale Serverinstallation abgenommen.</span></p>
@@ -893,65 +995,29 @@
  <p class="hint" data-i18n="tonstudio_service_detail">Mikrofone über USB oder Bluetooth (HFP/HSP). Aufnahmen werden lokal als WAV gespeichert. Live-Wiedergabe benötigt einen separat ausgewählten Ausgang; Latenz und Rückkopplungen sind geräteabhängig.</p>
  <div class="toolbar"><button class="primary scoped-settings-save" type="button" data-settings-scope="tonstudio" data-i18n="provider_save_settings">Einstellungen speichern</button></div>
 </fieldset>
+<fieldset id="statusbar-settings" data-admin-no-dirty>
+ <legend data-i18n="statusbar_title">Status bar</legend>
+ <p class="hint" data-i18n="statusbar_hint">An approved app gets one symbol in the status bar of the display. It is off until you switch it on; after an update that changes what the symbol does, approve it again.</p>
+ <div id="statusbar-list"></div>
+ <p class="hint" id="statusbar-status" aria-live="polite"></p>
+</fieldset>
 <fieldset id="plugin-apps-settings"><legend data-i18n="plugins_title">Community-Apps / Plugins</legend>
- <div class="plugin-apps-hero">
-  <div class="plugin-apps-hero-copy">
-   <h3 data-i18n="plugins_title">Community-Apps / Plugins</h3>
-   <p data-i18n="plugins_intro">Unabhängige Spiele und Lern-Apps aus dem offiziellen GitHub-Katalog installieren. Der MuPiBox-NG-Kern bleibt unverändert.</p>
-  </div>
- </div>
+ <p class="hint" data-i18n="plugins_intro">Unabhängige Spiele und Lern-Apps aus dem offiziellen GitHub-Katalog installieren. Der MuPiBox-NG-Kern bleibt unverändert.</p>
  <label class="toggle"><input name="community_apps_enabled" type="checkbox"> <span data-i18n="community_apps_enabled">Community-Apps aktivieren</span></label>
  <p class="hint" data-i18n="community_apps_independent_hint">Spiele, Klavier, Malbuch und weitere Apps werden hier zentral verwaltet. Freigegebene Apps erscheinen direkt in ihren Kategorien; Elternregeln bleiben wirksam.</p>
  <div class="toolbar"><button class="primary scoped-settings-save" type="button" data-settings-scope="plugins" data-i18n="provider_save_settings">Einstellungen speichern</button></div>
 
- <section class="plugin-installed-section" id="plugin-autostart-panel" data-admin-no-dirty aria-labelledby="plugin-autostart-heading">
-  <h3 id="plugin-autostart-heading" data-i18n="plugins_autostart_title">App-Autostart</h3>
-  <p class="hint" data-i18n="plugins_autostart_hint">Eine freigegebene App direkt beim Start der Touchoberfläche öffnen. Bei einem Fehler erscheint das normale Hauptmenü. Elternregeln gelten weiterhin.</p>
-  <div class="toolbar">
-   <label><span data-i18n="plugins_autostart_select">Start-App</span><select id="plugin-autostart-select" disabled></select></label>
-   <button id="plugin-autostart-save" class="primary" type="button" disabled data-i18n="provider_save_settings">Einstellungen speichern</button>
-  </div>
-  <p id="plugin-autostart-status" role="status" aria-live="polite" class="hint"></p>
- </section>
-
- <section class="plugin-installed-section" id="community-themes-panel" data-admin-no-dirty aria-labelledby="community-themes-heading">
-  <div class="guide recommended"><strong data-i18n="theme_designer_title">Grafischer Theme Designer</strong><span data-i18n="theme_designer_intro">Farben, Abstände, Coverflow, Player, Bilder und eigene Icons direkt im Browser gestalten. Ein fertiges Theme wird als geprüfte .mupitheme-Datei exportiert.</span><a href="/admin/theme-designer.html" class="primary" style="display:inline-block;margin-top:9px;padding:9px 13px;border-radius:8px;text-decoration:none" data-i18n="theme_designer_open">Theme Designer öffnen</a></div>
-  <div class="plugin-catalog-heading"><h3 id="community-themes-heading" data-i18n="community_themes_title">Community-Themes</h3><button type="button" id="community-themes-refresh" data-i18n="plugins_refresh">Aktualisieren</button></div>
-  <p class="hint" data-i18n="community_themes_hint">Zusätzliche Designs für die komplette MuPiBox-Oberfläche. Die Theme-Dateien enthalten nur geprüfte Design-Daten, keine ausführbaren Plugins.</p>
-  <p id="community-themes-status" class="hint" role="status" aria-live="polite"></p>
-  <h4 data-i18n="community_themes_catalog">Offizieller Theme-Katalog</h4>
-  <div id="community-themes-catalog" class="plugin-app-grid"></div>
-  <h4 data-i18n="community_themes_installed">Installierte Community-Themes</h4>
-  <div id="community-themes-installed" class="plugin-app-grid"></div>
-  <details>
-   <summary data-i18n="community_themes_upload">Für Entwickler: .mupitheme hochladen</summary>
-   <p class="hint" data-i18n="community_themes_upload_hint">Paket zuerst prüfen und danach installieren. Pakete müssen ein Manifest und eine theme.json enthalten.</p>
-   <div class="plugin-app-actions">
-    <label><span data-i18n="community_themes_package">Theme-Paket</span><input id="community-themes-upload" type="file" accept=".mupitheme"></label>
-    <button type="button" id="community-themes-install" class="primary" data-i18n="community_themes_install">Theme installieren</button>
-   </div>
-  </details>
-  <p class="hint"><a href="https://github.com/splitti/MuPiBox-NG-Plugins/tree/main/docs/themes" target="_blank" rel="noopener noreferrer" data-i18n="community_themes_reference">Theme-SDK und Elementreferenz</a></p>
- </section>
-
-
- <p class="warning-inline" data-i18n="plugins_warning">Entwicklervorschau: Nur vertrauenswürdige Apps installieren. Community-Apps laufen mit Qt6 WebEngine auf dem Touchdisplay; Kamerazugriff benötigt jedes Mal eine Bestätigung.</p>
- <section class="plugin-prerequisites-section" data-admin-no-dirty aria-labelledby="plugin-apps-prerequisites-heading">
-  <h3 id="plugin-apps-prerequisites-heading" data-i18n="plugins_prerequisites_title">Systemvoraussetzungen / Kamera</h3>
-  <div id="plugin-apps-prerequisites-status" role="status" aria-live="polite" class="plugin-prerequisites-status"></div>
-  <div class="plugin-app-actions">
-   <button id="plugin-apps-install-webengine" type="button" hidden data-i18n="plugins_install_webengine">Qt6 WebEngine installieren</button>
-   <button id="plugin-apps-repair-camera" type="button" hidden data-i18n="plugins_repair_camera">Kameraberechtigung reparieren</button>
-  </div>
- </section>
  <section class="plugin-catalog-section" data-admin-no-dirty aria-labelledby="plugin-apps-catalog-heading">
   <div class="plugin-catalog-heading"><h3 id="plugin-apps-catalog-heading" data-i18n="plugins_catalog_heading">App-Katalog</h3><button id="plugin-apps-refresh" type="button" data-i18n="plugins_catalog_refresh">Katalog aktualisieren</button></div>
-  <p class="hint" data-i18n="plugins_catalog_intro">Apps direkt aus den offiziellen GitHub-Releases installieren. Pakete werden über SHA-256 geprüft; neue Berechtigungen musst du bestätigen.</p>
-  <div id="plugin-apps-category-tiles" class="plugin-catalog-tiles"></div>
-  <div class="plugin-catalog-controls">
+  <div class="store-toolbar">
    <input type="search" id="plugin-apps-search" maxlength="160" aria-label="Apps suchen">
    <select id="plugin-apps-view" aria-label="App-Ansicht"></select>
-   <button id="plugin-apps-update-all" type="button" class="primary" disabled>Alle Apps aktualisieren</button>
+   <button id="plugin-apps-update-all" type="button" class="primary" hidden disabled></button>
+  </div>
+  <div id="plugin-apps-category-tiles" class="plugin-catalog-tiles store-chips"></div>
+  <details class="store-more">
+   <summary data-i18n="store_more">Sortierung und Bewertungen</summary>
+   <div class="plugin-catalog-controls">
    <label for="plugin-apps-sort" data-i18n="plugins_catalog_sort_label">Sortieren nach</label>
    <select id="plugin-apps-sort" aria-label="App-Katalog sortieren" data-i18n-aria-label="plugins_catalog_sort_label">
     <option value="name" data-i18n="plugins_catalog_sort_name">Name (A–Z)</option>
@@ -961,43 +1027,36 @@
     <option value="published" data-i18n="plugins_catalog_sort_published">Veröffentlichung (neueste zuerst)</option>
     <option value="updated" data-i18n="plugins_catalog_sort_updated">Zuletzt aktualisiert (neueste zuerst)</option>
    </select>
-   <label for="plugin-apps-category" data-i18n="plugins_catalog_category_filter">Kategorie</label>
-   <select id="plugin-apps-category" aria-label="App-Kategorie filtern" data-i18n-aria-label="plugins_catalog_category_filter">
-    <option value="all" data-i18n="plugins_catalog_category_all">Alle Apps</option>
-    <option value="games" data-i18n="plugins_catalog_category_games">Spiele</option>
-    <option value="learning" data-i18n="plugins_catalog_category_learning">Lernen</option>
-    <option value="music" data-i18n="plugins_catalog_category_music">Musik &amp; Audio</option>
-    <option value="information" data-i18n="plugins_catalog_category_information">Alltag &amp; Information</option>
-    <option value="creative" data-i18n="plugins_catalog_category_creative">Kreativ</option>
-    <option value="tools" data-i18n="plugins_catalog_category_tools">Werkzeuge</option>
-    <option value="other" data-i18n="plugins_catalog_category_other">Sonstige</option>
-   </select>
    <span class="hint" data-i18n="plugins_catalog_likes_hint">Öffentliche Onlinebewertungen; eine Stimme pro Installation.</span>
     <a href="https://stat.mupibox.de/datenschutz/" target="_blank" rel="noopener noreferrer" data-i18n="plugins_rating_privacy">Datenschutz bei Bewertungen</a>
     <button type="button" id="plugin-apps-rating-erase" data-i18n="plugins_rating_erase">Meine Bewertungen löschen</button>
-  </div>
+   </div>
+   <p class="hint" data-i18n="plugins_catalog_intro">Apps direkt aus den offiziellen GitHub-Releases installieren. Pakete werden über SHA-256 geprüft; neue Berechtigungen musst du bestätigen.</p>
+  </details>
   <p id="plugin-apps-catalog-status" class="hint" role="status" aria-live="polite"></p>
   <div id="plugin-apps-catalog" class="plugin-app-grid" aria-live="polite"></div>
   <p id="plugin-apps-status" class="hint" role="status" aria-live="polite"></p>
  </section>
- <details id="community-links-config" data-admin-no-dirty>
-  <summary data-i18n="community_links_title">MuPi Links – URL-Freigaben und Favoriten</summary>
-  <p class="hint" data-i18n="community_links_hint">Nur diese vollständig eingetragenen URLs werden als Favoriten angeboten. Der separate, abgesicherte Browser ist noch in Entwicklung; Fremdseiten werden derzeit aus Sicherheitsgründen nicht geöffnet.</p>
-  <label><span data-i18n="community_links_allowlist">URL-Whitelist (eine URL pro Zeile)</span><textarea id="community-links-allowed" rows="4" placeholder="https://musiclab.chromeexperiments.com/Song-Maker/"></textarea></label>
-  <div id="community-links-rows"></div>
-  <div class="plugin-app-actions"><button id="community-links-add" type="button" data-i18n="community_links_add">Favorit hinzufügen</button>
-  <button id="community-links-save" type="button" class="primary" data-i18n="community_links_save">Favoriten speichern</button></div>
-  <p id="community-links-status" role="status" class="hint"></p>
- </details>
- <details id="community-ha-config" data-admin-no-dirty>
-  <summary data-i18n="community_ha_title">MuPi Home Assistant – Kinderfreigaben</summary>
-  <p class="hint" data-i18n="community_ha_hint">Separater Home-Assistant-Zugang der Box. Nur explizit eingetragene Entitäten sind in der Kinder-App sichtbar. Der API-Token bleibt ausschließlich im Backend.</p>
-  <label><input id="community-ha-enabled" type="checkbox"><span data-i18n="community_ha_enable">Kinderansicht aktivieren</span></label>
-  <label><span data-i18n="community_ha_url">Home Assistant URL (private IP mit Port)</span><input id="community-ha-url" type="url" placeholder="http://192.168.249.50:8123" autocomplete="off"></label>
-  <label><span data-i18n="community_ha_token">Long-lived Access Token (leer = bestehenden behalten)</span><input id="community-ha-token" type="password" autocomplete="new-password"></label>
-  <label><span data-i18n="community_ha_entities">Freigegebene Geräte – eine Zeile: entity_id | Anzeigename | Aktionen</span><textarea id="community-ha-entities" rows="5" placeholder="light.kinderzimmer | Kinderzimmerlicht | turn_on,turn_off&#10;scene.gute_nacht | Gute Nacht | turn_on"></textarea></label>
-  <button id="community-ha-save" type="button" class="primary" data-i18n="community_ha_save">Kinderfreigaben speichern</button>
-  <p id="community-ha-status" class="hint" role="status"></p>
+ <details class="store-box-settings">
+  <summary data-i18n="store_box_settings">Start-App und Systemvoraussetzungen</summary>
+ <section class="plugin-installed-section" id="plugin-autostart-panel" data-admin-no-dirty aria-labelledby="plugin-autostart-heading">
+  <h3 id="plugin-autostart-heading" data-i18n="plugins_autostart_title">App-Autostart</h3>
+  <p class="hint" data-i18n="plugins_autostart_hint">Eine freigegebene App direkt beim Start der Touchoberfläche öffnen. Bei einem Fehler erscheint das normale Hauptmenü. Elternregeln gelten weiterhin.</p>
+  <div class="toolbar">
+   <label><span data-i18n="plugins_autostart_select">Start-App</span><select id="plugin-autostart-select" disabled></select></label>
+   <button id="plugin-autostart-save" class="primary" type="button" disabled data-i18n="provider_save_settings">Einstellungen speichern</button>
+  </div>
+  <p id="plugin-autostart-status" role="status" aria-live="polite" class="hint"></p>
+ </section>
+ <section class="plugin-prerequisites-section" data-admin-no-dirty aria-labelledby="plugin-apps-prerequisites-heading">
+  <h3 id="plugin-apps-prerequisites-heading" data-i18n="plugins_prerequisites_title">Systemvoraussetzungen / Kamera</h3>
+  <div id="plugin-apps-prerequisites-status" role="status" aria-live="polite" class="plugin-prerequisites-status"></div>
+  <div class="plugin-app-actions">
+   <button id="plugin-apps-install-webengine" type="button" hidden data-i18n="plugins_install_webengine">Qt6 WebEngine installieren</button>
+   <button id="plugin-apps-repair-camera" type="button" hidden data-i18n="plugins_repair_camera">Kameraberechtigung reparieren</button>
+  </div>
+ </section>
+  <p class="warning-inline" data-i18n="plugins_warning">Entwicklervorschau: Nur vertrauenswürdige Apps installieren. Community-Apps laufen mit Qt6 WebEngine auf dem Touchdisplay; Kamerazugriff benötigt jedes Mal eine Bestätigung.</p>
  </details>
  <details class="plugin-developer-upload" id="plugin-apps-developer" data-admin-no-dirty>
   <summary data-i18n="plugins_developer_heading">Für Entwickler: eigenes Plugin testen (Datei-Upload)</summary>
@@ -1098,6 +1157,20 @@
   </div>
   <p class="hint" data-i18n="gallery_immich_select_hint">Gewünschte Alben auswählen und anschließend die Galerie-Einstellungen speichern. Nicht markierte Alben erscheinen nicht auf dem Touchdisplay.</p>
   <div id="gallery-immich-albums" class="device-list"></div>
+ </div>
+ <div class="connectivity-block" id="gallery-nextcloud-config" data-admin-no-dirty>
+  <strong data-i18n="gallery_nextcloud_title">Nextcloud-Fotos</strong>
+  <p class="hint" data-i18n="gallery_nextcloud_hint">Zeigt eigene und geteilte Alben der Nextcloud-App „Fotos“, ohne Videos. Lege dafür in Nextcloud ein App-Passwort an. Außerhalb des Heimnetzes nur https verwenden.</p>
+  <label class="toggle"><input id="gallery-nextcloud-enabled" type="checkbox"> <span data-i18n="gallery_nextcloud_enabled">Nextcloud-Alben anzeigen</span></label>
+  <label><span data-i18n="gallery_nextcloud_url">Nextcloud-Adresse</span><input id="gallery-nextcloud-url" type="url" placeholder="https://cloud.example.org" maxlength="300"></label>
+  <label><span data-i18n="gallery_nextcloud_account">Benutzername</span><input id="gallery-nextcloud-account" type="text" autocomplete="off" maxlength="200"></label>
+  <label><span data-i18n="gallery_nextcloud_password">App-Passwort (leer lassen, um es zu behalten)</span><input id="gallery-nextcloud-password" type="password" autocomplete="new-password" maxlength="200"></label>
+  <p class="hint" id="gallery-nextcloud-status" role="status"></p>
+  <div class="toolbar">
+   <button type="button" id="gallery-nextcloud-save" data-i18n="gallery_nextcloud_save">Anmelden und speichern</button>
+   <button type="button" id="gallery-nextcloud-remove" data-i18n="gallery_nextcloud_remove">Verbindung trennen</button>
+  </div>
+  <div id="gallery-nextcloud-albums" class="device-list"></div>
  </div>
  <div class="toolbar"><button class="primary scoped-settings-save" type="button" data-settings-scope="gallery" data-i18n="provider_save_settings">Einstellungen speichern</button></div>
 </fieldset>
@@ -1256,15 +1329,22 @@
  <label><span data-i18n="spotify_sync_prefix">Playlist name prefix</span><input id="spotify-sync-prefix" value="MuPiBox" maxlength="100"></label>
  <label><span data-i18n="spotify_sync_row">Destination Spotify row</span><select id="spotify-sync-row"></select></label>
  <label><span data-i18n="spotify_sync_audiobook_row">Audiobook destination (optional)</span><select id="spotify-sync-audiobook-row"></select></label>
+ <label class="toggle"><input id="spotify-sync-albums" type="checkbox" checked><span data-i18n="spotify_sync_albums">Import albums instead of playlists</span></label>
+ <h4 data-i18n="spotify_subs_title">Meine Abos</h4>
+ <p class="hint" data-i18n="spotify_subs_hint">Jedes Abo einzeln pausieren, beenden oder umleiten. Gelöscht wird nichts ohne deine Entscheidung.</p>
+ <div class="toolbar"><input id="spotify-subs-query" maxlength="100" data-i18n-placeholder="spotify_subs_search" placeholder="Künstler oder Album suchen"><button type="button" id="spotify-subs-find" data-i18n="spotify_subs_find">Suchen</button><button type="button" id="spotify-subs-mine" data-i18n="spotify_subs_playlists">Meine Playlists</button></div>
+ <div id="spotify-subs-results" aria-live="polite"></div>
+ <div id="spotify-subs-cards"></div>
+ <details id="spotify-sync-expert"><summary data-i18n="spotify_subs_expert">Experte</summary>
  <label><span data-i18n="spotify_sync_explicit_ids">Additional playlist IDs (space separated)</span><textarea id="spotify-sync-explicit-ids" rows="2" maxlength="6500"></textarea></label>
  <label><span data-i18n="spotify_sync_pinned_albums">Pinned album IDs (space separated)</span><textarea id="spotify-sync-pinned-albums" rows="2" maxlength="6500"></textarea></label>
  <label><span data-i18n="spotify_sync_artist_subscriptions">Artist subscriptions (one per line)</span><textarea id="spotify-sync-artist-subscriptions" rows="4" maxlength="12000" spellcheck="false"></textarea></label>
  <p class="hint" data-i18n="spotify_sync_artist_format">Format: artist ID, optional type (album/single/compilation/all), optional range (e.g. 2-10 or all), optional comma-separated album IDs to exclude. Example: ID album 2-10 ID1,ID2. Release dates are sorted oldest first.</p>
- <label class="toggle"><input id="spotify-sync-prune" type="checkbox"><span data-i18n="spotify_sync_prune">Remove unchanged imported entries no longer in the sources</span></label>
  <label><span data-i18n="spotify_sync_interval">Interval (minutes)</span><input id="spotify-sync-interval" type="number" min="15" max="1440" value="60"></label>
- <label class="toggle"><input id="spotify-sync-albums" type="checkbox" checked><span data-i18n="spotify_sync_albums">Import albums instead of playlists</span></label>
+ </details>
  <div class="toolbar"><button type="button" id="spotify-sync-save" data-i18n="save">Save</button><button type="button" id="spotify-sync-run" data-i18n="spotify_sync_run">Synchronize now</button><button type="button" id="spotify-sync-refresh" data-i18n="mqtt_refresh">Refresh</button></div>
  <pre id="spotify-sync-status" role="status" aria-live="polite"></pre>
+ <div id="spotify-sync-orphans"></div>
  <h4 data-i18n="spotify_sync_conflicts_title">Manual conflicts</h4>
  <p class="hint" data-i18n="spotify_sync_conflicts_hint">Manual items are protected by default. Explicit adoption allows future sync changes and optional pruning. Decisions take effect on the next successful sync.</p>
  <div id="spotify-sync-conflicts"></div>
@@ -1296,6 +1376,29 @@
  <div id="spotify-soloist-update-status" class="status-grid"></div>
  <div class="toolbar"><button id="spotify-soloist-update-now" type="button" data-i18n="spotify_soloist_update_now">Jetzt auf neue Version prüfen</button></div>
 </fieldset>
+<fieldset id="abs-stream-config" data-admin-no-dirty><legend data-i18n="abs_stream_title">Audiobookshelf-Hörbücher</legend>
+  <div class="integration-hint guide" data-integration="audiobookshelf" hidden><span></span> <button type="button" data-i18n="integration_open_store">Zum Community-Store</button> <button type="button" class="integration-forget danger" data-i18n="integration_forget" hidden>Angaben löschen</button></div>
+  <p class="hint" data-i18n="abs_stream_hint">Hörbücher direkt vom eigenen Server abspielen, in der Community-App. Adresse und Token bleiben auf der Box; Apps sehen nur Buchtitel und Cover.</p>
+  <label><span data-i18n="abs_import_server">Server-Adresse</span><input id="abs-stream-url" type="url" autocomplete="off" placeholder="https://audiobookshelf.example.com"></label>
+  <label><span data-i18n="abs_import_token">API-Token</span><input id="abs-stream-token" type="password" autocomplete="new-password"></label>
+  <label class="toggle"><input id="abs-stream-http" type="checkbox"> <span data-i18n="abs_import_http">Unverschlüsseltes HTTP im privaten LAN ausdrücklich erlauben</span></label>
+  <fieldset><legend data-i18n="abs_stream_libraries">Freigegebene Bibliotheken</legend><div id="abs-stream-libraries"></div></fieldset>
+  <label class="toggle"><input id="abs-stream-sync" type="checkbox"><span data-i18n="abs_stream_sync">Hörfortschritt mit dem Konto des Tokens abgleichen</span></label>
+  <label><span data-i18n="abs_stream_profile">Nur für dieses Profil</span><select id="abs-stream-profile"></select></label>
+  <button id="abs-stream-save" type="button" class="primary" data-i18n="save">Speichern</button>
+  <p id="abs-stream-status" class="hint" role="status"></p>
+ </fieldset>
+<fieldset id="community-links-config" data-admin-no-dirty><legend data-i18n="community_links_title">Links – Webseiten für Kinder</legend>
+  <div class="integration-hint guide" data-integration="links" hidden><span></span> <button type="button" data-i18n="integration_open_store">Zum Community-Store</button> <button type="button" class="integration-forget danger" data-i18n="integration_forget" hidden>Angaben löschen</button></div>
+  <p class="hint" data-i18n="community_links_hint">Kinder können am Touchscreen nur diese Seiten öffnen. Jede Seite läuft in einem abgeschotteten Browser ohne Zugriff auf die Box und das Heimnetz. Webseiten bleiben stumm.</p>
+  <p id="community-links-missing" class="warning" data-i18n="links_missing" hidden>Auf dieser Box fehlt noch der Browser für Webseiten. Er lässt sich unter Community-Apps bei den Voraussetzungen einrichten.</p>
+  <div id="community-links-rows"></div>
+  <details id="community-links-others" hidden><summary data-i18n="community_links_allowlist">Weitere freigegebene Adressen ohne Kachel (eine pro Zeile)</summary>
+   <textarea id="community-links-allowed" rows="4" data-i18n-aria-label="community_links_allowlist"></textarea></details>
+  <div class="plugin-app-actions"><button id="community-links-add" type="button" data-i18n="community_links_add">Link hinzufügen</button>
+  <button id="community-links-save" type="button" class="primary" data-i18n="community_links_save">Links speichern</button></div>
+  <p id="community-links-status" role="status" class="hint"></p>
+ </fieldset>
 </section>
 <section id="hardware-view" data-admin-view="hardware" hidden><h1 data-i18n="hardware_title">Hardware</h1>
  <fieldset><legend data-i18n="display_hardware_title">Display &amp; Touch</legend>
@@ -1333,6 +1436,12 @@
    <p id="display-touch-driver-status" class="hint"></p>
   </div>
   <p id="display-dietpi-unavailable" class="warning-inline" data-i18n="display_dietpi_unavailable" hidden>dietpi-display ist auf diesem System nicht verfügbar. Profilverwaltung funktioniert weiterhin, Modus und Rotation müssen dann systemseitig konfiguriert werden.</p>
+ </fieldset>
+ <fieldset id="display-output" data-admin-no-dirty data-admin-expert-only="true">
+  <legend data-i18n="display_output_title">Bildschirm für die Oberfläche</legend>
+  <p class="hint" data-i18n="display_output_hint">Nur bei zwei angeschlossenen Bildschirmen nötig. Spiegeln geht nur, wenn beide dieselbe Auflösung können. Ist der gewählte Bildschirm nicht angeschlossen, startet die Box wie bisher. Der Touch bleibt am Touchscreen. Bleibt das Display schwarz: hier „Automatisch“ wählen und neu starten.</p>
+  <label><span data-i18n="display_output_title">Bildschirm für die Oberfläche</span><select id="display-output-choice"></select></label>
+  <div class="toolbar"><button id="display-output-save" class="primary" type="button" data-i18n="save">Speichern</button><span id="display-output-status" class="hint" role="status" aria-live="polite"></span></div>
  </fieldset>
  <fieldset><legend data-i18n="power_setup_title">Stromversorgung &amp; Power</legend>
   <p class="hint" data-i18n="power_setup_hint">Stromsteuerung und LED unabhängig von den übrigen Hardwaretasten konfigurieren.</p>
@@ -1568,7 +1677,7 @@
  </tr></thead><tbody id="gpio-pin-table-body"></tbody></table></div>
  <p id="gpio-inventory-note" class="hint" role="status"></p>
 </details>
-<fieldset><legend data-i18n="rfid_title">RFID</legend><label class="toggle"><input name="rfid_enabled" type="checkbox"> <span data-i18n="rfid_enable">RFID aktivieren</span></label><label><span data-i18n="rfid_debounce">Entprellzeit (ms)</span><input name="rfid_debounce_ms" type="number" min="0" max="60000"></label><label class="toggle"><input name="rfid_double_scan_restart" type="checkbox"> <span data-i18n="rfid_double_scan_restart">Zweiter Scan startet von vorne</span></label><p class="hint" data-i18n="rfid_double_scan_restart_hint">Optional: Erste Karte/Barcode startet an der letzten Position. Dieselbe Karte innerhalb von 10 Sekunden erneut scannen: das Medium beginnt von vorne. Andere Karten oder ein längerer Abstand starten eine neue Folge. Zwischen zwei Scans Karte kurz entfernen.</p><label><span data-i18n="rfid_player_display">Player beim Auflegen einer Medienkarte</span><select name="rfid_open_now_playing"><option value="mini" data-i18n="rfid_player_mini">Mini-Player (bisheriges Verhalten)</option><option value="full" data-i18n="rfid_player_full">Vollbild-Player („Jetzt spielt“)</option></select></label><label><span data-i18n="rfid_reader_type">Reader-Typ</span><select id="rfid-reader-type"><option value="hid-keyboard-wedge" data-i18n="rfid_reader_type_hid">USB RFID (HID / Neuftech)</option><option value="pn532-uart" data-i18n="rfid_reader_type_pn532">PN532 USB (UART / 13,56 MHz) · Hardware ungetestet</option><option value="pn532-gpio-uart" data-i18n="rfid_reader_type_pn532_gpio_uart">PN532 GPIO UART (GPIO14/15) · Hardware ungetestet</option><option value="pn532-spi" data-i18n="rfid_reader_type_pn532_spi">PN532 SPI0 (GPIO8–11) · Hardware ungetestet</option><option value="rc522-spi" data-i18n="rfid_reader_type_rc522">RC522 SPI0 (3,3 V) · Hardware ungetestet</option></select></label><p id="rfid-reader-type-hint" class="hint" data-i18n="rfid_reader_type_hid_hint">USB-HID-Reader übertragen die Karten-ID wie eine Tastatur.</p><div class="toolbar"><button id="rfid-detect" type="button" data-i18n="rfid_detect">Reader suchen</button><select id="rfid-candidates"></select><button id="rfid-connect" type="button" data-i18n="rfid_connect">Verbinden</button><button id="rfid-disconnect" type="button" data-i18n="rfid_disconnect">Trennen</button></div><div id="rfid-status" class="status-grid"></div><p class="hint"><span data-i18n="rfid_manage_hint">Karten und Aktionen verwalten:</span><button type="button" id="rfid-open-cards" data-i18n="rfid_open_cards">RFID-Karten öffnen</button></p><div class="toolbar"><button class="primary scoped-settings-save" type="button" data-settings-scope="rfid" data-i18n="rfid_save_settings">RFID-Einstellungen speichern</button></div></fieldset>
+<fieldset><legend data-i18n="rfid_title">RFID</legend><label class="toggle"><input name="rfid_enabled" type="checkbox"> <span data-i18n="rfid_enable">RFID aktivieren</span></label><label><span data-i18n="rfid_debounce">Entprellzeit (ms)</span><input name="rfid_debounce_ms" type="number" min="0" max="60000"></label><label class="toggle"><input name="rfid_double_scan_restart" type="checkbox"> <span data-i18n="rfid_double_scan_restart">Zweiter Scan startet von vorne</span></label><p class="hint" data-i18n="rfid_double_scan_restart_hint">Optional: Erste Karte/Barcode startet an der letzten Position. Dieselbe Karte innerhalb von 10 Sekunden erneut scannen: das Medium beginnt von vorne. Andere Karten oder ein längerer Abstand starten eine neue Folge. Zwischen zwei Scans Karte kurz entfernen.</p><label><span data-i18n="rfid_remove_action">Karte vom Reader nehmen</span><select name="rfid_remove_action"><option value="" data-i18n="rfid_remove_none">Nichts tun</option><option value="pause" data-i18n="rfid_remove_pause">Pause</option><option value="stop" data-i18n="rfid_remove_stop">Stopp</option></select></label><p class="hint" data-i18n="rfid_remove_hint">Gilt nur für das, was die Karte selbst gestartet hat. Nach „Pause“ geht es beim Wiederauflegen an derselben Stelle weiter. Nur mit PN532-, RC522- und PN5180-Readern; USB-Tastatur-Reader melden das Abnehmen nicht. Mit „Pause“ setzt das erneute Auflegen fort; „Zweiter Scan startet von vorne“ greift dann nur, wenn die Karte weniger als eine Sekunde abgehoben war.</p><label><span data-i18n="rfid_player_display">Player beim Auflegen einer Medienkarte</span><select name="rfid_open_now_playing"><option value="mini" data-i18n="rfid_player_mini">Mini-Player (bisheriges Verhalten)</option><option value="full" data-i18n="rfid_player_full">Vollbild-Player („Jetzt spielt“)</option></select></label><label><span data-i18n="rfid_reader_type">Reader-Typ</span><select id="rfid-reader-type"><option value="hid-keyboard-wedge" data-i18n="rfid_reader_type_hid">USB RFID (HID / Neuftech)</option><option value="pn532-uart" data-i18n="rfid_reader_type_pn532">PN532 USB (UART / 13,56 MHz) · Hardware ungetestet</option><option value="pn532-gpio-uart" data-i18n="rfid_reader_type_pn532_gpio_uart">PN532 GPIO UART (GPIO14/15) · Hardware ungetestet</option><option value="pn532-spi" data-i18n="rfid_reader_type_pn532_spi">PN532 SPI0 (GPIO8–11) · Hardware ungetestet</option><option value="pn532-i2c" data-i18n="rfid_reader_type_pn532_i2c">PN532 I²C1 (GPIO2/3) · Hardware ungetestet</option><option value="pn5180-spi" data-i18n="rfid_reader_type_pn5180">PN5180 SPI0 (ISO 14443 A + 15693) · Hardware ungetestet</option><option value="rc522-spi" data-i18n="rfid_reader_type_rc522">RC522 SPI0 (3,3 V) · Hardware ungetestet</option></select></label><div id="rfid-pn5180-pins" hidden><label><span data-i18n="rfid_busy_pin">GPIO für BUSY (BCM)</span><input name="rfid_busy_pin" type="number" min="2" max="27" placeholder="25"></label><label><span data-i18n="rfid_reset_pin">GPIO für RST (BCM)</span><input name="rfid_reset_pin" type="number" min="2" max="27" placeholder="23"></label></div><p id="rfid-reader-type-hint" class="hint" data-i18n="rfid_reader_type_hid_hint">USB-HID-Reader übertragen die Karten-ID wie eine Tastatur.</p><div class="toolbar"><button id="rfid-detect" type="button" data-i18n="rfid_detect">Reader suchen</button><select id="rfid-candidates"></select><button id="rfid-connect" type="button" data-i18n="rfid_connect">Verbinden</button><button id="rfid-disconnect" type="button" data-i18n="rfid_disconnect">Trennen</button></div><div id="rfid-status" class="status-grid"></div><p class="hint"><span data-i18n="rfid_manage_hint">Karten und Aktionen verwalten:</span><button type="button" id="rfid-open-cards" data-i18n="rfid_open_cards">RFID-Karten öffnen</button></p><div class="toolbar"><button class="primary scoped-settings-save" type="button" data-settings-scope="rfid" data-i18n="rfid_save_settings">RFID-Einstellungen speichern</button></div></fieldset>
  <fieldset><legend data-i18n="buttons_title">Hardwaretasten &amp; LEDs</legend><label class="toggle"><input name="buttons_enabled" type="checkbox"> <span data-i18n="buttons_enable">Hardwaretasten aktivieren</span></label><p class="hint" data-i18n="buttons_hint">GPIO-Nummern (BCM), keine feste Hardware vorausgesetzt.</p><div id="buttons-grid" class="profile-grid"></div><p class="hint" data-i18n="buttons_pwm_shared_hint">Tasten-LEDs und Power-LED können über GPIO12/13 mit Hardware-PWM gedimmt werden. Die Power-LED wird unter Hardware → Stromversorgung &amp; Power konfiguriert.</p><p><a href="#hardware/fan" data-i18n="buttons_pwm_open">Hardware-PWM-Einstellungen öffnen</a></p><div class="toolbar"><button class="primary scoped-settings-save" type="button" data-settings-scope="buttons" data-i18n="buttons_save_settings">Hardwaretasten speichern</button></div></fieldset>
  <fieldset><legend data-i18n="rotary_title">Lautstärke-Drehregler</legend>
   <label class="toggle"><input name="rotary_enabled" type="checkbox"> <span data-i18n="rotary_enable">Drehregler aktivieren</span></label>
@@ -1637,12 +1746,20 @@
   </div>
  </fieldset>
  <fieldset><legend data-i18n="bluetooth">Bluetooth</legend><label class="toggle"><input name="bluetooth_enabled" type="checkbox"> <span data-i18n="bluetooth_enabled">Bluetooth aktiv</span></label><div class="toolbar"><button id="scan-bluetooth" type="button" data-i18n="scan_bluetooth">Geräte suchen</button></div><div id="bluetooth-status" class="bt-status" role="status" aria-live="polite" hidden><span class="bt-spinner" hidden></span><div class="bt-status-content"><span id="bluetooth-status-text"></span><div id="bluetooth-progress" class="bt-progress" hidden><span></span></div></div></div><p id="bluetooth-list-label" class="bt-list-label" data-i18n="bluetooth_paired_devices">Gekoppelte / verbundene Geräte</p><div id="bluetooth-devices" class="device-list"></div><div id="bluetooth-discovery" hidden><p class="bt-list-label" data-i18n="bluetooth_found_devices">Gefundene Geräte</p><div id="bluetooth-discovered-devices" class="device-list"></div></div><p class="hint" data-i18n="bluetooth_controls_hint">Verbundene Bluetooth-Kopfhörer und -Lautsprecher werden automatisch als Audioausgang genutzt, sobald sie in Reichweite sind (gekoppelte, vertraute Geräte verbindet die Box selbst).</p></fieldset>
+ <fieldset id="remote-panel"><legend data-i18n="remote_title"></legend>
+ <p class="hint" data-i18n="remote_hint"></p>
+ <p id="remote-status" role="status" aria-live="polite"></p>
+ <label><span data-i18n="remote_device"></span><select id="remote-device"></select></label>
+ <div id="remote-keys"></div>
+ <div class="toolbar"><button id="remote-learn" type="button" data-i18n="remote_learn"></button><button id="remote-save" type="button" data-i18n="remote_save"></button></div>
+ <p id="remote-message" role="status" aria-live="polite"></p>
+ </fieldset>
 </section>
 <section id="smart-home-view" data-admin-view="smart-home" hidden>
- <h1 data-i18n="smart_home_title">Home Assistant</h1>
+ <h1 data-i18n="smart_home_title">Smart Home</h1>
  <div class="guide recommended"><strong>Home Assistant</strong><span data-i18n="ha_native_guide">MuPiBox wird im lokalen Netzwerk automatisch von der Home-Assistant-Integration gefunden. Ein MQTT-Broker ist nicht nötig.</span></div>
  <fieldset>
-  <legend data-i18n="ha_native_title">Home-Assistant-Integration</legend>
+  <legend data-i18n="ha_native_title">Home Assistant steuert die Box</legend>
   <label class="toggle"><input name="ha_discovery_enabled" type="checkbox"> <span data-i18n="ha_discovery_label">Automatische Erkennung (mDNS/Zeroconf)</span></label>
   <p class="hint" data-i18n="ha_discovery_hint">Veröffentlicht die Box als _mupibox._tcp.local. Home Assistant kann sie dadurch als neues Gerät vorschlagen und bei DHCP-Adresswechseln wiederfinden.</p>
   <div id="ha-discovery-status" class="status-grid"></div>
@@ -1671,6 +1788,27 @@
   <legend data-i18n="ha_access_title">Zugriff und Sicherheit</legend>
   <p data-i18n="ha_native_plan">Die Home-Assistant-Integration nutzt die lokale MuPiBox-API für Player, TTS, Akku, WLAN und Systemstatus.</p>
   <p class="hint" data-i18n="ha_native_security">Home Assistant verbindet sich verschlüsselt über HTTPS (Port 8443) mit einem eigenen Zugang, das Admin-Passwort braucht es nicht. Durchsagen sowie Neustart und Ausschalten gibt es nur, wenn du sie beim Koppeln erlaubst.</p>
+ </fieldset>
+<fieldset id="community-ha-config" data-integration-block="homeassistant" data-admin-no-dirty><legend data-i18n="community_ha_title">MuPi Home Assistant – Kinderfreigaben</legend>
+  <div class="integration-hint guide" data-integration="homeassistant" hidden><span></span> <button type="button" data-i18n="integration_open_store">Zum Community-Store</button> <button type="button" class="integration-forget danger" data-i18n="integration_forget" hidden>Angaben löschen</button></div>
+  <p class="hint" data-i18n="community_ha_hint">Separater Home-Assistant-Zugang der Box. Nur explizit eingetragene Entitäten sind in der Kinder-App sichtbar. Der API-Token bleibt ausschließlich im Backend.</p>
+  <label class="toggle"><input id="community-ha-enabled" type="checkbox"><span data-i18n="community_ha_enable">Kinderansicht aktivieren</span></label>
+  <label><span data-i18n="community_ha_url">Home Assistant URL (private IP mit Port)</span><input id="community-ha-url" type="url" placeholder="http://192.168.249.50:8123" autocomplete="off"></label>
+  <label><span data-i18n="community_ha_token">Long-lived Access Token (leer = bestehenden behalten)</span><input id="community-ha-token" type="password" autocomplete="new-password"></label>
+  <div class="toolbar"><button id="community-ha-test" type="button" data-i18n="community_ha_test">Verbindung prüfen und Geräte laden</button></div>
+  <label><span data-i18n="community_ha_devices">Freigegebene Geräte</span><input id="community-ha-filter" type="search" maxlength="80" autocomplete="off" data-i18n-placeholder="community_ha_filter" placeholder="Geräte suchen …"></label>
+  <div id="community-ha-devices"></div>
+  <button id="community-ha-save" type="button" class="primary" data-i18n="community_ha_save">Kinderfreigaben speichern</button>
+  <p id="community-ha-status" class="hint" role="status"></p>
+ </fieldset>
+<fieldset id="wled-config" data-integration-block="wled" data-admin-no-dirty><legend data-i18n="wled_title">WLED-Licht</legend>
+  <div class="integration-hint guide" data-integration="wled" hidden><span></span> <button type="button" data-i18n="integration_open_store">Zum Community-Store</button> <button type="button" class="integration-forget danger" data-i18n="integration_forget" hidden>Angaben löschen</button></div>
+  <p class="hint" data-i18n="wled_hint">Die Box steuert WLED-Controller im Heimnetz. Es werden nur private IP-Adressen angesprochen, gesucht wird nur auf Knopfdruck.</p>
+  <div class="toolbar"><button id="wled-search" type="button" data-i18n="wled_search">Im Netz suchen</button><input id="wled-address" maxlength="60" placeholder="192.168.1.50" autocomplete="off"><button id="wled-add" type="button" data-i18n="wled_add">Adresse hinzufügen</button></div>
+  <div id="wled-found" class="toolbar"></div>
+  <div id="wled-devices"></div>
+  <button id="wled-save" type="button" class="primary" data-i18n="save">Speichern</button>
+  <p id="wled-status" class="hint" role="status"></p>
  </fieldset>
 </section>
 <section id="mqtt-view" data-admin-view="mqtt" hidden><h1>MQTT</h1>
@@ -1816,7 +1954,7 @@
  <p id="parent-profile-result" role="status" aria-live="polite"></p>
  </fieldset>
 </section>
-<section id="parental-view" data-admin-view="parental" hidden>
+<section id="parental-view" data-admin-view="parental" data-admin-scope="parental" hidden>
  <div class="section-head"><div><h1 data-i18n="parental_control">Elternkontrolle</h1><p data-i18n="parental_intro">Begrenze Nutzungszeiten und Funktionen direkt auf dieser MuPiBox. Die Regeln gelten auch für RFID, Hardwaretasten und direkte Player-Aufrufe.</p></div></div>
  <div id="parental-live-status" class="status-grid"></div>
  <div id="parental-password-warning" class="warning-inline" hidden><span data-i18n="parental_password_required">Für eine wirksame Elternkontrolle muss zuerst ein Admin-Passwort gesetzt werden.</span> <button id="parental-open-security" type="button" data-i18n="parental_open_security">Sicherheit öffnen</button></div>
@@ -1826,6 +1964,14 @@
   <p class="hint" data-i18n="parental_enabled_hint">Die Einstellungen sind boxweit. Admin-Funktionen bleiben mit dem Admin-Passwort erreichbar.</p>
  </fieldset>
  <p><button id="open-user-profiles" type="button" data-i18n="profile_manage_title">User profiles</button></p>
+ <fieldset id="alarm-fieldset" data-admin-no-dirty>
+  <legend data-i18n="alarm_title">Alarms</legend>
+  <p class="hint" data-i18n="alarm_hint">An alarm also rings during quiet time, but releases no media. Without weekdays it rings once. A box that is switched off cannot ring.</p>
+  <label class="toggle"><input id="alarm-touch" type="checkbox"> <span data-i18n="alarm_touch">Alarms may also be set on the display, with the sleep timer PIN</span></label>
+  <div id="alarm-list"></div>
+  <div class="toolbar"><button id="alarm-add" type="button" data-i18n="alarm_add">+ Add alarm</button><button id="alarm-save" type="button" data-i18n="alarm_save">Save alarms</button></div>
+  <p class="hint" id="alarm-status" aria-live="polite"></p>
+ </fieldset>
  <fieldset id="parental-schedule-fieldset">
   <legend data-i18n="parental_schedule_title">Nutzungszeit</legend>
   <label class="toggle"><input name="parental_schedule_enabled" type="checkbox"> <span data-i18n="parental_schedule_enabled">Wiedergabe nur in einem Zeitfenster erlauben</span></label>
@@ -1883,6 +2029,7 @@
   <p class="hint" data-i18n="parental_provider_hint">Gesperrte Quellen verschwinden aus der Kinderoberfläche und können auch über RFID oder direkte Player-Aufrufe nicht gestartet werden.</p>
   <div class="parental-provider-grid">
    <label class="toggle parental-provider-option"><input type="checkbox" data-parental-provider="ard-sounds"><img src="/admin/icons/providers/ard-sounds.svg" alt=""><span>ARD Sounds</span></label>
+   <label class="toggle parental-provider-option"><input type="checkbox" data-parental-provider="audiobookshelf"><img src="/admin/icons/providers/audiobookshelf.svg" alt=""><span>Audiobookshelf</span></label>
    <label class="toggle parental-provider-option"><input type="checkbox" data-parental-provider="audible"><img src="/admin/icons/providers/audible.svg" alt=""><span>Audible</span></label>
    <label class="toggle parental-provider-option"><input type="checkbox" data-parental-provider="jellyfin"><img src="/admin/icons/providers/jellyfin.svg" alt=""><span>Jellyfin</span></label>
    <label class="toggle parental-provider-option"><input type="checkbox" data-parental-provider="local-library"><img src="/admin/icons/providers/local-media.svg" alt=""><span data-i18n="source_local">Lokale Medien</span></label>
@@ -1897,6 +2044,7 @@
    <label class="toggle parental-provider-option"><input type="checkbox" data-parental-provider="radio"><img src="/admin/icons/providers/radio.svg" alt=""><span data-i18n="source_radio">Webradio</span></label>
    <label class="toggle parental-provider-option"><input type="checkbox" data-parental-provider="resume-list"><img src="/admin/icons/providers/resume.svg" alt=""><span data-i18n="source_resume">Fortsetzen / Resume-Liste</span></label>
    <label class="toggle parental-provider-option"><input type="checkbox" data-parental-provider="spotify"><img src="/admin/icons/providers/spotify.svg" alt=""><span>Spotify</span></label>
+   <label class="toggle parental-provider-option" data-integration-block="tidal" hidden><input type="checkbox" data-parental-provider="tidal"><img src="/admin/icons/providers/tidal.svg" alt=""><span>TIDAL</span></label>
   </div>
  </fieldset>
  <fieldset>
@@ -2077,7 +2225,7 @@
  </div>
  <p class="hint" data-i18n="diagnostics_report_hardware_hint">Ergänze bei Bedarf Display, Soundkarte oder anderes Zubehör im GitHub-Formular.</p>
  <p id="diagnostics-copy-state" class="hint" role="status" aria-live="polite"></p>
- <div class="toolbar">
+ <div class="toolbar toolbar-fields">
   <label><span data-i18n="diagnostics_range">Logs der letzten</span>
    <select id="diagnostics-minutes"><option value="15" data-i18n="diagnostics_15m">15 Minuten</option><option value="60" selected data-i18n="diagnostics_60m">60 Minuten</option><option value="180" data-i18n="diagnostics_180m">3 Stunden</option></select>
   </label>
@@ -2088,7 +2236,7 @@
  <p id="diagnostics-state" class="hint" role="status" aria-live="polite"></p>
  <p class="warning-inline" data-i18n="diagnostics_privacy">IP- und MAC-Adressen, E-Mails, URLs und gängige Zugangsdaten werden automatisch gefiltert. Freitext lässt sich nicht garantiert anonymisieren: Bitte die Dateien vor dem Teilen prüfen. Es erfolgt kein automatischer Upload.</p>
  <p class="hint" data-i18n="diagnostics_persistent">Das ZIP enthält Logs seit dem letzten Neustart. Ältere Logs findest du bei aktivierter dauerhafter Speicherung unter Protokolle.</p>
- </fieldset><fieldset><legend data-i18n="touch_ui">Touch-Oberfläche</legend><p class="hint" data-i18n="ui_restart_hint">Die Darstellung wird live übernommen. Falls die Oberfläche einmal nicht reagiert, kann nur die Touch-Oberfläche neu gestartet werden.</p><button id="restart-ui" type="button" data-i18n="restart_ui">Touch-Oberfläche neu starten</button></fieldset><fieldset><legend data-i18n="backup_restore">Backup und Wiederherstellung</legend><p class="hint" data-i18n="backup_hint">Das Konfigurationsbackup enthält alle Einstellungen, Kategorien, RFID-Karten, Wiedergabefortschritt, eigene Cover, Sounds und Splash-Bilder sowie Zugangsdaten verknüpfter Dienste und den Passwort-Hash – die Datei sicher aufbewahren. Musik und Offline-Podcasts können optional mitgesichert werden.</p><div class="toolbar"><a class="button-link" href="/api/admin/backup" data-i18n="download_config_backup">Konfigurationsbackup herunterladen</a><a class="button-link" href="/api/admin/backup?include_media=true" data-i18n="download_full_backup">Backup einschließlich Medien herunterladen</a><a class="button-link" href="/api/admin/backup?contents_only=true" data-i18n="download_contents_backup">Nur Inhalte übertragen (ohne Einstellungen)</a><a class="button-link" href="/api/admin/backup?contents_only=true&amp;include_media=true" data-i18n="download_contents_media_backup">Inhalte mit lokalen Medien übertragen</a></div><label><span data-i18n="restore_file">MuPiBox-Backup auswählen</span><input id="restore-file" type="file" accept=".zip,application/zip"></label><label class="toggle"><input id="restore-media" type="checkbox"> <span data-i18n="restore_media">Enthaltene Medien ebenfalls wiederherstellen</span></label><label class="toggle"><input id="restore-contents-only" type="checkbox"> <span data-i18n="restore_contents_only">Nur Inhalte wiederherstellen – Einstellungen, Anmeldung und Fortschritt dieser Box behalten</span></label><p class="warning-inline" data-i18n="restore_warning">Beim Wiederherstellen werden Einstellungen und Fortschritt ersetzt. Vorher wird automatisch ein Sicherheitsbackup angelegt.</p><button id="restore-backup" type="button" class="danger" data-i18n="restore_backup">Backup wiederherstellen</button></fieldset><fieldset><legend data-i18n="alpha_updates">Updates</legend>
+ </fieldset><fieldset><legend data-i18n="touch_ui">Touch-Oberfläche</legend><p class="hint" data-i18n="ui_restart_hint">Die Darstellung wird live übernommen. Falls die Oberfläche einmal nicht reagiert, kann nur die Touch-Oberfläche neu gestartet werden.</p><button id="restart-ui" type="button" data-i18n="restart_ui">Touch-Oberfläche neu starten</button></fieldset><fieldset><legend data-i18n="backup_restore">Backup und Wiederherstellung</legend><p class="hint" data-i18n="backup_hint">Das Konfigurationsbackup enthält alle Einstellungen, Kategorien, RFID-Karten, Wiedergabefortschritt, eigene Cover, Sounds und Splash-Bilder sowie Zugangsdaten verknüpfter Dienste und den Passwort-Hash – die Datei sicher aufbewahren. Musik und Offline-Podcasts können optional mitgesichert werden.</p><p class="hint" data-i18n="backup_apps_hint">Auch Community-Apps mit ihren Daten und Einstellungen, Themes und die Einstellungen der Smart-Home-Dienste sind enthalten. Bilder, Aufnahmen und eigene Dateien der Apps kommen nur zusammen mit den Medien ins Backup. Der Home-Assistant-Token ist nie enthalten und muss nach dem Wiederherstellen auf einer anderen Box neu eingegeben werden.</p><div class="toolbar"><a class="button-link" href="/api/admin/backup" data-i18n="download_config_backup">Konfigurationsbackup herunterladen</a><a class="button-link" href="/api/admin/backup?include_media=true" data-i18n="download_full_backup">Backup einschließlich Medien herunterladen</a><a class="button-link" href="/api/admin/backup?contents_only=true" data-i18n="download_contents_backup">Nur Inhalte übertragen (ohne Einstellungen)</a><a class="button-link" href="/api/admin/backup?contents_only=true&amp;include_media=true" data-i18n="download_contents_media_backup">Inhalte mit lokalen Medien übertragen</a></div><label><span data-i18n="restore_file">MuPiBox-Backup auswählen</span><input id="restore-file" type="file" accept=".zip,application/zip"></label><label class="toggle"><input id="restore-media" type="checkbox"> <span data-i18n="restore_media">Enthaltene Medien ebenfalls wiederherstellen</span></label><label class="toggle"><input id="restore-contents-only" type="checkbox"> <span data-i18n="restore_contents_only">Nur Inhalte wiederherstellen – Einstellungen, Anmeldung und Fortschritt dieser Box behalten</span></label><p class="warning-inline" data-i18n="restore_warning">Beim Wiederherstellen werden Einstellungen und Fortschritt ersetzt. Vorher wird automatisch ein Sicherheitsbackup angelegt.</p><button id="restore-backup" type="button" class="danger" data-i18n="restore_backup">Backup wiederherstellen</button></fieldset><fieldset><legend data-i18n="alpha_updates">Updates</legend>
  <div class="maintenance-updates-layout">
  <div class="maintenance-release-panel">
   <h3 data-i18n="os_package_mupibox_title">MuPiBox-Software</h3>
@@ -2106,6 +2254,19 @@
   <label><span data-i18n="alpha_manifest_source">Manifest-Quelle</span><input id="alpha-update-manifest" placeholder="https://releases.mupibox.de/manifest.json"></label><p class="hint" data-i18n="alpha_manifest_hint">Nur für Entwicklung oder Tests ändern.</p><p id="alpha-manifest-warning" class="hint warning" data-i18n="alpha_manifest_unsigned_warning" hidden>Achtung: Diese Quelle ist nicht die offizielle Update-Quelle. Updates daraus werden mit vollen Systemrechten installiert und nur geprüft, wenn die Quelle eine gültige Signatur veröffentlicht. Nur vertrauenswürdige Quellen verwenden.</p>
  </details>
  <div class="release-history"><h3 data-i18n="release_history_title">Versionsverlauf</h3><p id="release-history-empty" class="hint" data-i18n="release_history_empty" hidden>Noch keine Releases veröffentlicht.</p><div id="release-history-list"></div></div>
+ </div>
+ <div class="os-package-panel app-updates-panel" id="app-updates-panel">
+  <h3 data-i18n="app_updates_title">Community-Apps</h3>
+  <p class="hint" data-i18n="app_updates_intro">Aktualisiert alle installierten Apps nacheinander. Einstellungen und Spielstände bleiben erhalten. Diese Seite darf dabei geschlossen werden.</p>
+  <p id="app-updates-state" class="hint" role="status" aria-live="polite"></p>
+  <ul id="app-updates-list" class="app-update-list"></ul>
+  <div class="toolbar">
+   <button id="app-updates-start" type="button" class="primary" disabled data-i18n="app_updates_start">Alle Community-Apps aktualisieren</button>
+   <button id="app-updates-check" type="button" data-i18n="app_updates_check">Nach App-Updates suchen</button>
+  </div>
+  <progress id="app-updates-progress" max="1" value="0" hidden></progress>
+  <p id="app-updates-job" role="status" aria-live="polite"></p>
+  <ul id="app-updates-result" class="app-update-list"></ul>
  </div>
  <div class="os-package-panel" id="os-package-panel">
   <h3 data-i18n="os_package_title">Betriebssystem &amp; Sicherheit</h3>
@@ -2219,6 +2380,7 @@
      <option value="radio-station" data-i18n="rfid_target_radio_station">Radiosender</option>
      <option value="ard-sounds-episode" data-i18n="rfid_target_ard_episode">ARD-Sounds-Folge</option>
      <option value="audible-book" data-i18n="rfid_target_audible_book">Audible-Hörbuch</option>
+     <option value="audiobookshelf-book" data-i18n="rfid_target_abs_book">Audiobookshelf-Hörbuch</option>
     </select></label>
     <label><span data-i18n="rfid_target_id">Ziel-ID</span><input id="rfid-target-id" placeholder="z. B. Ordner- oder Spotify-ID" data-i18n-placeholder="rfid_target_placeholder"></label>
    </div>

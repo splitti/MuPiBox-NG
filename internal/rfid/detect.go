@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 // CandidateReader is one device the admin portal can offer for selection.
@@ -128,6 +130,27 @@ func DetectPN532SPICandidates(devRoot string) []CandidateReader {
 		if info, err := os.Stat(filepath.Join(devRoot, name)); err == nil && !info.IsDir() {
 			out = append(out, CandidateReader{DevicePath: "/dev/" + name,
 				Name: "PN532 GPIO SPI0 · " + name, ReaderType: ReaderTypePN532SPI})
+		}
+	}
+	return out
+}
+
+// DetectPN532I2CCandidates lists I2C1 only when the service may open it,
+// without touching the bus (the MuPiHAT charger may sit on it).
+func DetectPN532I2CCandidates(devRoot string) []CandidateReader {
+	if unix.Access(filepath.Join(devRoot, "i2c-1"), unix.R_OK|unix.W_OK) != nil {
+		return nil
+	}
+	return []CandidateReader{{DevicePath: "/dev/i2c-1", Name: "PN532 GPIO I2C1", ReaderType: ReaderTypePN532I2C}}
+}
+
+// DetectPN5180Candidates lists SPI0 device nodes without touching the bus.
+func DetectPN5180Candidates(devRoot string) []CandidateReader {
+	var out []CandidateReader
+	for _, name := range []string{"spidev0.0", "spidev0.1"} {
+		if info, err := os.Stat(filepath.Join(devRoot, name)); err == nil && !info.IsDir() {
+			out = append(out, CandidateReader{DevicePath: "/dev/" + name,
+				Name: "PN5180 GPIO SPI0 · " + name, ReaderType: ReaderTypePN5180SPI})
 		}
 	}
 	return out

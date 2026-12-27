@@ -14,6 +14,15 @@ Item {
     readonly property bool german: language.toLowerCase().startsWith("de")
     property string loadError: ""
     property bool loadedSuccessfully: false
+    // Names this page towards the core. Taking the page down can cut off its
+    // own goodbye; without one the app would count as open for two hours.
+    readonly property string viewName: Date.now().toString(36) + Math.random().toString(36).slice(2, 12)
+    Component.onDestruction: {
+        if (!appID) return
+        var xhr = new XMLHttpRequest()
+        xhr.open("POST", apiBase + "/api/plugin-apps/touch/" + encodeURIComponent(appID) + "/closed?view=" + viewName, true)
+        xhr.send("")
+    }
     property double sessionStartedAt: 0
     property double loadStartedMs: 0
     property bool rendererFailed: false
@@ -85,6 +94,7 @@ Item {
         backgroundColor: browser.backgroundMode === "system" ? "transparent" : "#101e36"
         url: browser.appID
              ? (browser.apiBase + "/plugin-apps/touch?id=" + encodeURIComponent(browser.appID)
+                + "&view=" + browser.viewName
                 + (browser.backgroundMode === "system" && browser.wallpaperURL
                     ? "&wallpaper=" + encodeURIComponent(browser.wallpaperURL)
                         + "&adjust=" + encodeURIComponent(browser.wallpaperAdjustment)

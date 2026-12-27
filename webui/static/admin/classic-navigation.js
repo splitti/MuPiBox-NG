@@ -362,16 +362,49 @@ const adminImmediateFields=new Set([
  // Status-strip visibility is an immediate save via the status-icons scope.
  'status_icon_volume','status_icon_wifi','status_icon_bluetooth','status_icon_battery','status_icon_clock'
 ]);
+// Fields with a save button of their own do not belong to the section around
+// them: each button is a unit of its own, so saving it clears its warning and
+// "save and switch" really saves what was typed there.
+const adminOwnSaves={
+ 'spotify-save-client-id':{fields:['spotify-client-id'],save:()=>queueSettingsMutation(saveSpotifyClientID)},
+ 'spotify-save-client-secret':{fields:['spotify-client-secret'],save:()=>saveSpotifyClientSecret()},
+ 'spotify-save-soloist-key':{fields:['spotify-soloist-api-key'],save:()=>saveSpotifySoloistKey()},
+ 'spotify-sync-save':{fields:['spotify-sync-enabled','spotify-sync-prefix','spotify-sync-row','spotify-sync-audiobook-row','spotify-sync-albums','spotify-sync-explicit-ids','spotify-sync-pinned-albums','spotify-sync-artist-subscriptions','spotify-sync-interval'],save:()=>saveSpotifySmartSync()},
+ 'jellyfin-save-token':{fields:['jellyfin-token'],save:()=>saveExternalProviderToken('jellyfin')},
+ 'music-assistant-save-token':{fields:['music-assistant-token'],save:()=>saveExternalProviderToken('music-assistant')},
+ 'gallery-immich-save-key':{fields:['gallery-immich-key'],save:()=>saveGalleryImmichKey()},
+ 'touch-sleep-save':{fields:['touch-sleep-enabled','touch-sleep-pin','touch-sleep-clear','touch-sleep-default-action','touch-sleep-remember','touch-sleep-fade'],save:()=>saveTouchSleepSettings()}
+};
+// Searches, pickers for an action button, pasted callback addresses and chosen
+// upload files are not settings: nothing to save, nothing to warn about.
+const adminViewFields=new Set([
+ 'spotify-auth-paste','audible-auth-paste','spotify-subs-query','ma-album-search',
+ 'listening-history-profile','listening-history-filter','listening-history-item',
+ 'local-album-search','local-album-only-overrides','theme-preview-orientation',
+ 'custom-theme-export-name','custom-theme-export-id','app-background-file',
+ 'system-sound-upload-name','system-sound-upload-event','system-sound-upload-file','system-sound-custom-list',
+ 'battery-sound-upload-name','battery-sound-upload-file','battery-sound-custom-list',
+ 'battery-history-range','battery-history-metric','rfid-candidates','rfid-reader-type',
+ 'gallery-local-root','gallery-nas-root','parental-sleep-minutes','parental-sleep-action'
+]);
+function adminOwnScope(element){
+ const id=element?.id;if(!id)return '';
+ const button=Object.keys(adminOwnSaves).find(key=>adminOwnSaves[key].fields.includes(id));
+ return button?'own:'+button:'';
+}
 let adminAcceptedHash=location.hash||'#quick';
 let adminPendingHash='';
 let adminDialogBusy=false;
 function adminScopeButtons(scope){
- if(scope==='network-adapter')return [...document.querySelectorAll('#save-network-adapter')];
+ if(scope.startsWith('own:'))return [document.getElementById(scope.slice(4))].filter(Boolean);
  if(scope==='samba')return [...document.querySelectorAll('#save-samba')];
  return [...document.querySelectorAll('.scoped-settings-save')].filter(b=>b.dataset.settingsScope===scope);
 }
 function adminControlScope(element){
  if(!(element instanceof Element))return '';
+ const own=adminOwnScope(element);if(own)return own;
+ // A page whose one save button covers several sections.
+ const page=element.closest('[data-admin-scope]');if(page)return page.dataset.adminScope;
  const fieldset=element.closest('fieldset');
  if(!fieldset||!element.closest('#settings-form'))return '';
  let node=fieldset;
@@ -380,7 +413,6 @@ function adminControlScope(element){
    const button=node.querySelector('.scoped-settings-save');
    if(button)return button.dataset.settingsScope||'';
   }
-  if(node.querySelector(':scope #save-network-adapter'))return 'network-adapter';
   if(node.querySelector(':scope #save-samba'))return 'samba';
   node=node.parentElement?.closest('fieldset')||null;
  }
@@ -390,15 +422,23 @@ function adminIsImmediateControl(element){
  // View-only controls (e.g. sorting/filtering the plugin catalog) must never
  // become part of a settings snapshot or trigger the unsaved-changes dialog.
  return !!element&&(adminImmediateFields.has(element.name||element.id)||
+  adminViewFields.has(element.id)||
   element.matches?.('[data-status-icon]')||!!element.closest?.('[data-admin-no-dirty]'));
 }
 function adminScopeSnapshot(scope){
  const fields=[];
+ if(scope.startsWith('own:')){
+  for(const id of adminOwnSaves[scope.slice(4)].fields){
+   const input=document.getElementById(id);
+   if(input)fields.push([id,input.type==='checkbox'?input.checked:input.value]);
+  }
+  return JSON.stringify(fields);
+ }
  for(const button of adminScopeButtons(scope)){
-  const root=button.closest('fieldset')||button.parentElement;
+  const root=button.closest('[data-admin-scope]')||button.closest('fieldset')||button.parentElement;
   if(!root)continue;
   for(const input of root.querySelectorAll('input,select,textarea')){
-   if(input.type==='button'||input.type==='submit'||input.type==='hidden'||adminIsImmediateControl(input))continue;
+   if(input.type==='button'||input.type==='submit'||input.type==='hidden'||adminIsImmediateControl(input)||adminOwnScope(input))continue;
    const name=input.name||input.id||String(fields.length);
    // DOM values rather than server objects preserve unsaved UI changes without
    // copying credentials into storage or comparing against secrets on disk.
@@ -412,6 +452,7 @@ function adminResetDirtyBaselines(){
  adminScopeBaselines.clear();adminDirtyScopes.clear();
  const scopes=new Set([...document.querySelectorAll('.scoped-settings-save')].map(b=>b.dataset.settingsScope));
  scopes.add('network-adapter');scopes.add('samba');
+ for(const button of Object.keys(adminOwnSaves))scopes.add('own:'+button);
  for(const scope of scopes)adminScopeBaselines.set(scope,adminScopeSnapshot(scope));
  adminUpdateDirtyBar();
 }
@@ -433,9 +474,9 @@ function adminUpdateDirtyBar(){
  bar.hidden=adminDirtyScopes.size===0;
  const caption=document.getElementById('admin-dirty-section');
  if(caption){
-  caption.textContent=[...adminDirtyScopes].map(scope=>{
-   const button=adminScopeButtons(scope)[0];return button?.closest('fieldset')?.querySelector(':scope>legend')?.textContent?.trim()||scope;
-  }).join(' · ');
+  caption.textContent=[...new Set([...adminDirtyScopes].map(scope=>{
+   const button=adminScopeButtons(scope)[0];return (button?.closest('fieldset')?.querySelector(':scope>legend')||button?.closest('[data-admin-scope]')?.querySelector('h1'))?.textContent?.trim()||scope;
+  }))].join(' · ');
  }
  if(typeof renderAdminPersistentSave==='function')renderAdminPersistentSave();
 }
@@ -460,6 +501,15 @@ function adminOpenUnsavedDialog(hash){
 }
 async function adminSaveDirtyScopes(){
  for(const scope of [...adminDirtyScopes]){
+  if(scope.startsWith('own:')){
+   if(await adminOwnSaves[scope.slice(4)].save()!==true){
+    // The reason is shown behind this dialog: say where to look.
+    const dialog=document.getElementById('admin-unsaved-dialog');
+    if(dialog?.open)dialog.querySelector('p').textContent=t('admin_dirty_manual','Bitte diese Änderung zuerst mit der Schaltfläche im Bereich speichern.');
+    return false;
+   }
+   continue;
+  }
   if(!adminScopeButtons(scope).some(b=>b.classList.contains('scoped-settings-save'))){
    // Separate Wi-Fi/Samba APIs need their own explicit apply flow; never
    // pretend that these unsafe operations have succeeded.
@@ -486,9 +536,11 @@ function adminDiscardAndNavigate(target){
 function adminSetupDirtyGuard(){
  const form=document.getElementById('settings-form'),dialog=document.getElementById('admin-unsaved-dialog');
  if(!form||!dialog)return;
+ // Values also arrive later from the box. Until the user changes something,
+ // what is shown right before the next interaction is what is saved.
  function baselineFromEvent(event){
-  const scope=adminControlScope(event.target);
-  if(scope&&!adminScopeBaselines.has(scope))adminScopeBaselines.set(scope,adminScopeSnapshot(scope));
+  const scope=adminControlScope(event.target.closest?.('label')?.control||event.target);
+  if(scope&&!adminDirtyScopes.has(scope))adminScopeBaselines.set(scope,adminScopeSnapshot(scope));
  }
  form.addEventListener('focusin',baselineFromEvent);
  form.addEventListener('pointerdown',baselineFromEvent);
@@ -504,7 +556,8 @@ function adminSetupDirtyGuard(){
   if(!event.isTrusted||!event.target.closest('button,[data-player-mode-choice],[data-content-display-choice],[data-mini-player-size]'))return;
   // A click on an instant-saved checkbox must not create a second dirty scope.
   if(adminIsImmediateControl(event.target)||event.target.closest('[data-status-icon]'))return;
-  const scope=adminControlScope(event.target);
+  // A "remove" button is already gone with its row when this runs.
+  const scope=adminControlScope(event.composedPath().find(node=>node instanceof Element&&node.isConnected));
   if(scope)queueMicrotask(()=>adminMarkScope(scope));
  });
  document.getElementById('admin-dirty-save')?.addEventListener('click',()=>void adminSaveDirtyScopes());
@@ -539,7 +592,7 @@ function renderClassicPageOutline(view,subview){
  aside.replaceChildren();
  if(view==='quick'||view==='navigation'){aside.hidden=true;return}
  const active=document.querySelector('[data-admin-view="'+view+'"]');
- const fields=[...(active?.querySelectorAll(':scope > fieldset:not([hidden])')||[])].filter(item=>!item.hidden&&(item.dataset.adminSubview===subview||(view==='network'&&subview==='wifi'&&item.querySelector(':scope > legend')?.dataset.i18n==='network_status_title')));
+ const fields=[...(active?.querySelectorAll(':scope > fieldset:not([hidden])')||[])].filter(item=>!item.hidden&&(item.dataset.adminSubview===subview));
  if(fields.length<2){aside.hidden=true;return}
  aside.hidden=false;
  const title=document.createElement('strong');title.textContent=t('admin_page_outline','Auf dieser Seite');aside.append(title);

@@ -58,6 +58,7 @@ type standbyState struct {
 	since               time.Time
 	touch               []*os.File
 	lastToggle          time.Time
+	wokeAt              time.Time // end of the last standby
 	pressedAt           time.Time
 	longFired           bool
 	shutdownPending     bool // a recognized hold is already scheduling poweroff
@@ -355,6 +356,7 @@ func (a *API) exitStandby(reason string, since time.Time) error {
 	_, _ = a.SetLEDBrightness(store.EffectiveIlluminationBrightnessAt(settings.Display, settings.Illumination, false, now))
 	a.noteUIActivity() // the UI resets its idle timer and wakes its display state
 	a.standby.active = false
+	a.standby.wokeAt = time.Now()
 	// A session paused by standby must resume at the box volume, whoever
 	// resumes it (box, phone, Connect).
 	go a.pushBoxVolumeToSpotify("standby left")
@@ -471,6 +473,12 @@ var playHardwarePowerButtonSound = func(a *API) {
 // power button. logind ignores the key only in standby mode, so without it
 // nothing happens here and logind shuts the box down as before.
 func (a *API) handlePowerButton(pressed bool) {
+	// A press that silences an alarm is used up: it neither blanks the box nor
+	// switches it off. The release then finds no started press.
+	if pressed && a.stopRingingAlarm() {
+		notePowerEvent("press (stopped the alarm)")
+		return
+	}
 	settings := a.standbySettings()
 	if !settings.Power.StandbyEnabled {
 		if pressed {

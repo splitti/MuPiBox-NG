@@ -37,7 +37,9 @@ ExecStartPre=/opt/mupibox-release/current/scripts/wait-touch-ready.sh
 # The native screen and backend share the service account. Rotate the narrowly
 # scoped power capability on every UI start, before Qt loads the scene.
 ExecStartPre=-/bin/sh -ec 'umask 077; cat /proc/sys/kernel/random/uuid > /run/mupibox-ui/display-power.new; mv -f /run/mupibox-ui/display-power.new /run/mupibox-ui/display-power.txt'
-ExecStart=/usr/lib/qt6/bin/qmlscene /opt/mupibox-release/current/ui/qtquick/Main.qml
+# The script chooses the output (NG#27). The UI starts without it too: after a
+# rollback this unit can still be active while the older release has no script.
+ExecStart=/bin/sh -c 's=/opt/mupibox-release/current/scripts/ui-start.sh; [ -r $$s ] && exec /bin/sh $$s "$$@"; exec "$$@"' sh /usr/lib/qt6/bin/qmlscene /opt/mupibox-release/current/ui/qtquick/Main.qml
 # SRV-002: a single/occasional qmlscene crash must recover immediately
 # (RestartSec=2, unchanged); several crashes in a row back off geometrically
 # instead of hammering restarts at a fixed 2s cadence forever -- 2s, then

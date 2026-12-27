@@ -60,6 +60,8 @@ type Manager struct {
 
 	// Serialize supplicant mutations, including background scan-hint saves.
 	wpaMu sync.Mutex
+	// wpaBehind: supplicants that have not read the latest saved networks.
+	wpaBehind map[string]bool
 
 	// btCache holds the last known-devices answer so the touch UI's status
 	// poll does not start three bluetoothctl processes on every request.
@@ -103,6 +105,8 @@ type WiFiAdapter struct {
 	Onboard   bool   `json:"onboard"`
 	Bus       string `json:"bus,omitempty"`
 	Connected bool   `json:"connected"`
+	// Additional: runs next to the main connection.
+	Additional bool `json:"additional,omitempty"`
 }
 
 type NetworkAdapter struct {
@@ -117,6 +121,8 @@ type NetworkAdapter struct {
 	Connected bool   `json:"connected"`
 	Preferred bool   `json:"preferred"`
 	Selected  bool   `json:"selected"`
+	// Additional: runs next to the main connection.
+	Additional bool `json:"additional,omitempty"`
 }
 
 type WiFiConnectRequest struct {
@@ -284,7 +290,7 @@ func (m *Manager) ListWiFiAdapters() ([]WiFiAdapter, error) {
 		adapters = append(adapters, WiFiAdapter{
 			Interface: name, MAC: readTrimmed(filepath.Join(base, "address")), Driver: driver, State: state,
 			Managed: managed, Usable: active && (managed || state == "up"), Active: active,
-			Enabled: DietPiInterfaceEnabled(m.interfacesDir(), m.interfacesFile(), name),
+			Enabled: DietPiInterfaceEnabled(m.interfacesDir(), m.interfacesFile(), name), Additional: m.isAdditional(name),
 			Onboard: IsOnboardBus(bus), Bus: bus, Connected: m.hasIPv4(name),
 		})
 	}
@@ -451,9 +457,10 @@ func (m *Manager) ApplyIPv4(ctx context.Context, config IPv4Config) error {
 	defer connection.Close()
 	_ = connection.SetDeadline(time.Now().Add(70 * time.Second))
 	payload := struct {
-		Action string `json:"action"`
+		Action   string `json:"action"`
+		ChangeID string `json:"change_id,omitempty"`
 		IPv4Config
-	}{Action: "ipv4-config", IPv4Config: config}
+	}{Action: "ipv4-config", ChangeID: networkChangeID(ctx), IPv4Config: config}
 	if err = json.NewEncoder(connection).Encode(payload); err != nil {
 		return err
 	}
@@ -480,9 +487,10 @@ func (m *Manager) ApplyWiFiProfiles(ctx context.Context, profiles []WiFiProfileC
 	_ = connection.SetDeadline(time.Now().Add(20 * time.Second))
 	request := struct {
 		Action        string              `json:"action"`
+		ChangeID      string              `json:"change_id,omitempty"`
 		Profiles      []WiFiProfileConfig `json:"profiles"`
 		WiFiPowerSave bool                `json:"wifi_power_save"`
-	}{Action: "wifi-profiles", Profiles: profiles, WiFiPowerSave: powerSave}
+	}{Action: "wifi-profiles", ChangeID: networkChangeID(ctx), Profiles: profiles, WiFiPowerSave: powerSave}
 	if err = json.NewEncoder(connection).Encode(request); err != nil {
 		return err
 	}
@@ -517,6 +525,9 @@ func (m *Manager) SyncWiFiProfileIDs(ctx context.Context, iface string, profiles
 	if _, err := r.LookPath("wpa_cli"); err != nil {
 		// NetworkManager-only hosts have no supplicant configuration to sync.
 		return nil
+	}
+	if err := m.refreshSupplicant(ctx, iface); err != nil {
+		return err
 	}
 	output, err := r.Run(ctx, "", "wpa_cli", "-i", iface, "list_networks")
 	if err != nil {
@@ -1565,6 +1576,9 @@ func (m *Manager) SetSavedWiFiPriority(ctx context.Context, iface, ssid string, 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	r := m.runner()
+	if err := m.refreshSupplicant(ctx, iface); err != nil {
+		return err
+	}
 	output, err := r.Run(ctx, "", "wpa_cli", "-i", iface, "list_networks")
 	if err != nil || !strings.HasPrefix(output, "network id") {
 		return errors.New("could not list saved Wi-Fi networks")
@@ -1675,6 +1689,9 @@ func (m *Manager) ForgetWiFi(ctx context.Context, iface, ssid string) error {
 		return errors.New("invalid Wi-Fi interface or SSID")
 	}
 	r := m.runner()
+	if err := m.refreshSupplicant(ctx, iface); err != nil {
+		return err
+	}
 	output, err := r.Run(ctx, "", "wpa_cli", "-i", iface, "list_networks")
 	if err != nil {
 		return err
@@ -1833,6 +1850,9 @@ func (m *Manager) connectWPA(ctx context.Context, request WiFiConnectRequest, if
 		return err
 	}
 	r := m.runner()
+	if err := m.refreshSupplicant(ctx, iface); err != nil {
+		return err
+	}
 	output, err := r.Run(ctx, "", "wpa_cli", "-i", iface, "list_networks")
 	if err != nil || !strings.HasPrefix(output, "network id") {
 		return errors.New("could not list saved Wi-Fi networks")

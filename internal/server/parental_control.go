@@ -58,6 +58,9 @@ type ParentalControlStatus struct {
 	AllowUntil                       string           `json:"allow_until,omitempty"`
 	TouchSleepEnabled                bool             `json:"touch_sleep_enabled"`
 	TouchSleepPINRequired            bool             `json:"touch_sleep_pin_required"`
+	TouchAlarmSetup                  bool             `json:"touch_alarm_setup,omitempty"`
+	// TouchPINSet: the switch-off symbol appears only with a PIN to ask for.
+	TouchPINSet                      bool             `json:"touch_pin_set,omitempty"`
 	SleepTimerEndsAt                 string           `json:"sleep_timer_ends_at,omitempty"`
 	SleepReleaseAt                   string           `json:"sleep_release_at,omitempty"`
 	SleepTimerRemaining              int64            `json:"sleep_timer_remaining_seconds"`
@@ -619,7 +622,8 @@ func parentalProviderBlocked(settings store.ParentalControlSettings, provider st
 	}
 	provider = strings.TrimSpace(provider)
 	for _, blocked := range settings.BlockedProviders {
-		if blocked == provider {
+		// USB media count as local media: whoever blocks those blocks both.
+		if blocked == provider || blocked == "local-library" && (provider == usbProvider || provider == "usb") {
 			return true
 		}
 	}
@@ -667,7 +671,7 @@ func (a *API) parentalPlaybackAllowed(provider string) error {
 func parentalProviderForTarget(target PlaybackTarget) string {
 	if target.Resume != nil {
 		switch target.Resume.Provider {
-		case "local", "nas":
+		case "local", "nas", "usb":
 			return "local-library"
 		default:
 			return target.Resume.Provider
@@ -675,7 +679,7 @@ func parentalProviderForTarget(target PlaybackTarget) string {
 	}
 	if target.Provider != "" {
 		switch target.Provider {
-		case "local", "nas", "local-library", "nas-library":
+		case "local", "nas", "usb", "local-library", "nas-library", usbProvider:
 			return "local-library"
 		case "collection":
 			return ""
@@ -692,7 +696,9 @@ func parentalProviderForTarget(target PlaybackTarget) string {
 		return "podcast"
 	case strings.HasPrefix(target.Type, "audible-"):
 		return "audible"
-	case target.Type == "radio-station":
+	case target.Type == audiobookshelfTargetType:
+		return absProvider
+	case target.Type == "radio-station" || target.Type == radioCatalogType:
 		return "radio"
 	case target.Type == "local-folder" || target.Type == "local-track" || target.Type == "local-playlist":
 		return "local-library"
@@ -713,6 +719,8 @@ func parentalProviderForCommand(cmd core.Command) string {
 		return "audible"
 	case "jellyfin":
 		return "jellyfin"
+	case absProvider:
+		return absProvider
 	case "tidal":
 		return "tidal"
 	default:
@@ -790,6 +798,8 @@ func parentalProviderForPath(path string) string {
 		return "music-assistant"
 	case strings.HasPrefix(path, "/api/external/jellyfin/"):
 		return "jellyfin"
+	case strings.HasPrefix(path, "/api/audiobookshelf/"):
+		return absProvider
 	case path == "/api/piano/prepare", path == "/api/piano/note":
 		return "piano"
 	case path == "/api/games/prepare", path == "/api/games/note":
@@ -866,7 +876,7 @@ func (a *API) currentLocalProvider() string {
 	switch provider := strings.TrimSpace(status.Queue[status.Index].Provider); provider {
 	case "", "local":
 		return "local-library"
-	case "radio", "podcast", "audible", "ard-sounds", "jellyfin":
+	case "radio", "podcast", "audible", "ard-sounds", "jellyfin", absProvider:
 		return provider
 	default:
 		return "local-library"

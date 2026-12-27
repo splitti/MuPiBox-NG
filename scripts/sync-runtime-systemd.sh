@@ -110,8 +110,12 @@ mupibox_groups_changed=0
 if ! getent group spi >/dev/null; then
     groupadd --system spi
 fi
+# PN532 readers may sit on I2C1; see deploy/92-mupibox-pn532-i2c.rules.
+if ! getent group i2c >/dev/null; then
+    groupadd --system i2c
+fi
 if getent passwd mupibox >/dev/null; then
-    for group in audio video render input tty dialout netdev bluetooth gpio spi cdrom; do
+    for group in audio video render input tty dialout netdev bluetooth gpio spi i2c cdrom; do
         getent group "$group" >/dev/null || continue
         if ! id -nG mupibox | tr ' ' '\n' | grep -qx "$group"; then
             usermod -a -G "$group" mupibox
@@ -133,6 +137,46 @@ if [[ -f "$ROOT/deploy/91-mupibox-rc522-spi.rules" ]]; then
             udevadm trigger --subsystem-match=spidev >/dev/null 2>&1 || true
         fi
         echo "MuPiBox: RC522 SPI access rules installed."
+    fi
+fi
+
+# Keys of Bluetooth devices must not reach the host's power key handling.
+if [[ -f "$ROOT/deploy/69-mupibox-bt-input.rules" ]]; then
+    install -d -m 0755 /etc/udev/rules.d
+    bt_rule=/etc/udev/rules.d/69-mupibox-bt-input.rules
+    rm -f /etc/udev/rules.d/93-mupibox-bt-input.rules   # 1.2.0 test builds: had no effect
+    if ! cmp -s "$ROOT/deploy/69-mupibox-bt-input.rules" "$bt_rule"; then
+        install -m 0644 "$ROOT/deploy/69-mupibox-bt-input.rules" "$bt_rule"
+        if command -v udevadm >/dev/null 2>&1; then
+            udevadm control --reload-rules >/dev/null 2>&1 || true
+            udevadm trigger --subsystem-match=input >/dev/null 2>&1 || true
+        fi
+        echo "MuPiBox: Bluetooth input rules installed."
+    fi
+fi
+
+# The /dev/i2c-1 node needs the i2c-dev module; loading it enables no bus.
+if [[ -f "$ROOT/deploy/92-mupibox-pn532-i2c.rules" ]]; then
+    install -d -m 0755 /etc/udev/rules.d /etc/modules-load.d
+    i2c_rule=/etc/udev/rules.d/92-mupibox-pn532-i2c.rules
+    if ! cmp -s "$ROOT/deploy/92-mupibox-pn532-i2c.rules" "$i2c_rule"; then
+        install -m 0644 "$ROOT/deploy/92-mupibox-pn532-i2c.rules" "$i2c_rule"
+        echo i2c-dev > /etc/modules-load.d/mupibox-pn532-i2c.conf
+        modprobe i2c-dev >/dev/null 2>&1 || true
+        if command -v udevadm >/dev/null 2>&1; then
+            udevadm control --reload-rules >/dev/null 2>&1 || true
+            udevadm trigger --subsystem-match=i2c-dev >/dev/null 2>&1 || true
+        fi
+        echo "MuPiBox: PN532 I2C access rules installed."
+    fi
+fi
+
+# DHCP on an additional network adapter leaves the DNS servers alone.
+if [[ -f "$ROOT/deploy/dhclient-additional" && -d /etc/dhcp ]]; then
+    dhcp_hook=/etc/dhcp/dhclient-enter-hooks.d/zz-mupibox-additional
+    if ! cmp -s "$ROOT/deploy/dhclient-additional" "$dhcp_hook"; then
+        install -D -m 0644 "$ROOT/deploy/dhclient-additional" "$dhcp_hook"
+        echo "MuPiBox: DHCP hook for additional network adapters installed."
     fi
 fi
 

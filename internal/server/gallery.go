@@ -207,6 +207,7 @@ type galleryRuntime struct {
 	nasClaims     map[string]map[uint64]time.Time // running resolutions per share
 	nasClaimSeq   uint64
 	immich        immichRuntime
+	nextcloud     nextcloudRuntime
 }
 
 func gallerySelectedKey(relative string) string {
@@ -1100,6 +1101,7 @@ type galleryImmichResult struct {
 
 func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 	a.registerGalleryImmichRoutes(mux)
+	a.registerGalleryNextcloudRoutes(mux)
 	a.registerGalleryLocalRoutes(mux)
 	mux.HandleFunc("GET /api/gallery/albums", func(w http.ResponseWriter, r *http.Request) {
 		enabled, nasFolder := a.gallerySettings()
@@ -1122,6 +1124,14 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 			go func() {
 				albums, err := a.galleryImmichAlbums(ctx)
 				immich <- galleryImmichResult{albums: albums, err: err}
+			}()
+		}
+		var nextcloud chan galleryImmichResult
+		if login, active := a.nextcloudActive(); active {
+			nextcloud = make(chan galleryImmichResult, 1)
+			go func() {
+				albums, err := a.galleryNextcloudAlbums(ctx, login)
+				nextcloud <- galleryImmichResult{albums: albums, err: err}
 			}()
 		}
 		collectNAS := a.galleryStartNAS(nasFolder, true)
@@ -1155,6 +1165,14 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 			if result := <-immich; result.err != nil {
 				unavailable = true
 				warnings = append(warnings, immichWarning(result.err))
+			} else {
+				albums = append(albums, result.albums...)
+			}
+		}
+		if nextcloud != nil {
+			if result := <-nextcloud; result.err != nil {
+				unavailable = true
+				warnings = append(warnings, result.err.Error())
 			} else {
 				albums = append(albums, result.albums...)
 			}

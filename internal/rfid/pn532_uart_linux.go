@@ -27,6 +27,7 @@ var errPN532Timeout = errors.New("pn532: serial timeout")
 // device. USB-C PN532 boards with an onboard USB-to-UART bridge (commonly
 // CH340/CH340E) therefore need only one USB cable and consume no GPIOs.
 type PN532UARTReader struct {
+	removal    removalWatch
 	readerID   string
 	devicePath string
 	name       string
@@ -115,7 +116,7 @@ func (r *PN532UARTReader) Info() ReaderInfo {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return ReaderInfo{
-		ReaderID: r.readerID, Type: r.readerType, DevicePath: r.devicePath,
+		ReaderID: r.readerID, ReportsRemoval: true, Type: r.readerType, DevicePath: r.devicePath,
 		Name: r.name, Status: r.status, LastTagUID: r.lastTagUID, LastSeenAt: r.lastSeenAt,
 	}
 }
@@ -191,6 +192,7 @@ func (r *PN532UARTReader) readLoop() {
 				// No target / transient serial silence is not a fatal reader
 				// failure. Keep polling and let the next command recover.
 				presentUID = ""
+				r.removal.unclear()
 				consecutiveErrors++
 				if consecutiveErrors < 3 {
 					continue
@@ -206,6 +208,7 @@ func (r *PN532UARTReader) readLoop() {
 			}
 			consecutiveErrors = 0
 			presentUID = ""
+			r.removal.unclear()
 			continue
 		}
 		consecutiveErrors = 0
@@ -213,13 +216,18 @@ func (r *PN532UARTReader) readLoop() {
 		uid, found, err := parsePN532ISO14443AUID(payload)
 		if err != nil {
 			presentUID = ""
+			r.removal.unclear()
 			continue
 		}
 		if !found {
 			presentUID = ""
+			if !r.removal.emitRemoval(r.readerID, r.debouncer, r.events, r.done) {
+				return
+			}
 			time.Sleep(80 * time.Millisecond)
 			continue
 		}
+		r.removal.seen(uid)
 		if uid == presentUID {
 			time.Sleep(80 * time.Millisecond)
 			continue
@@ -473,3 +481,6 @@ func drainSerial(fd int) {
 
 // pn532BaudRate is kept as a named protocol constant for diagnostics/tests.
 var _ = pn532BaudRate
+
+// ReportRemovals implements RemovalReporter.
+func (r *PN532UARTReader) ReportRemovals(wanted func() bool) { r.removal.report(wanted) }

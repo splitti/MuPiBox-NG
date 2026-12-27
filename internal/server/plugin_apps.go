@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"regexp"
 	"strconv"
 	"strings"
@@ -120,6 +121,7 @@ func pluginWallpaperFrameStyle(host, path, adjustment string) (string, string) {
 	return "http://" + host + strings.SplitN(path, "?", 2)[0], style
 }
 
+var pluginAppManagersMu sync.Mutex
 var pluginAppManagers sync.Map // canonical install root => one synchronized package manager
 
 // Replaceable in isolated tests; no user-controlled catalog URL in production.
@@ -143,8 +145,16 @@ func pluginAppManager() *pluginapps.Manager {
 	if existing, ok := pluginAppManagers.Load(root); ok {
 		return existing.(*pluginapps.Manager)
 	}
-	actual, _ := pluginAppManagers.LoadOrStore(root, &pluginapps.Manager{Root: root})
-	return actual.(*pluginapps.Manager)
+	// One creator: a second one would take a running installation for a leftover.
+	pluginAppManagersMu.Lock()
+	defer pluginAppManagersMu.Unlock()
+	if existing, ok := pluginAppManagers.Load(root); ok {
+		return existing.(*pluginapps.Manager)
+	}
+	manager := &pluginapps.Manager{Root: root}
+	manager.Recover()
+	pluginAppManagers.Store(root, manager)
+	return manager
 }
 
 // Replacing or removing an app invalidates its parent-granted camera trust.
@@ -204,6 +214,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 	}
 	a.registerPluginAppsTouchRoutes(mux, manager)
 	webShares := a.registerPluginAppsShareRoutes(mux, manager)
+	a.webShares.Store(webShares)
 	a.registerPluginAutostartRoutes(mux, manager)
 	a.registerPluginAdminSettingsRoutes(mux, manager)
 	a.registerPluginAdminPageRoutes(mux, manager)
@@ -211,18 +222,25 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 	a.registerPluginAppSecurityRoutes(mux, manager)
 	a.registerCommunityLinksRoutes(mux)
 	a.registerChildHARoutes(mux)
+	a.registerIntegrationRoutes(mux, manager)
 	a.registerPluginPrerequisiteRoutes(mux)
 	catalogService := newPluginAppCatalogService()
+	catalogService.HostVersion = a.Version
 	catalogService.AllowNotes = func() bool {
 		return manager.Root == pluginapps.NotesAppsDir && qtguest.Available()
 	}
 	a.registerPluginRatingRoutes(mux, catalogService)
+	a.registerPluginUpdateRoutes(mux, catalogService, manager)
 	mux.HandleFunc("GET /api/admin/plugin-apps/catalog", func(w http.ResponseWriter, r *http.Request) {
 		if !a.requireAdminProtected(w, r) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		catalog, err := catalogService.Fetch(r.Context())
+		maxAge := pluginCatalogMaxAge
+		if r.URL.Query().Get("fresh") == "1" {
+			maxAge = 0
+		}
+		catalog, err := catalogService.Cached(r.Context(), maxAge)
 		if err != nil {
 			problem(w, http.StatusBadGateway, err)
 			return
@@ -296,7 +314,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			problem(w, http.StatusNotFound, errors.New("unknown app"))
 			return
 		}
-		catalog, err := catalogService.Fetch(r.Context())
+		catalog, err := catalogService.Cached(r.Context(), pluginCatalogMaxAge)
 		if err != nil {
 			problem(w, http.StatusBadGateway, err)
 			return
@@ -306,9 +324,17 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			problem(w, http.StatusNotFound, errors.New("app not in official catalog"))
 			return
 		}
+		if entry.Incompatible {
+			problem(w, http.StatusConflict, pluginapps.ErrIncompatible)
+			return
+		}
 		packageBytes, err := catalogService.Download(r.Context(), entry)
 		if err != nil {
 			problem(w, http.StatusBadGateway, err)
+			return
+		}
+		if err := pluginapps.CheckHost(packageBytes, a.Version); err != nil {
+			problem(w, http.StatusConflict, err)
 			return
 		}
 		manifest, err := pluginapps.InspectCatalog(packageBytes, entry)
@@ -348,7 +374,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			problem(w, 400, errors.New("unexpected additional JSON"))
 			return
 		}
-		catalog, err := catalogService.Fetch(r.Context())
+		catalog, err := catalogService.Cached(r.Context(), pluginCatalogMaxAge)
 		if err != nil {
 			problem(w, 502, err)
 			return
@@ -362,62 +388,10 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			problem(w, http.StatusConflict, errors.New("catalog changed since confirmation; reload before installing"))
 			return
 		}
-		// An update requesting more permissions requires a fresh, explicit approval.
-		if !pluginapps.SamePermissions(input.ApprovedPermissions, entry.Permissions) {
-			problem(w, 403, errors.New("catalog permissions not explicitly approved"))
-			return
-		}
-		if input.UpdateOnly {
-			current, err := manager.Lookup(id)
-			if err != nil || pluginapps.CompareVersions(current.Version, entry.Version) >= 0 {
-				problem(w, 409, errors.New("app no longer installed or update no longer newer"))
-				return
-			}
-		}
-		if installed, err := manager.Lookup(id); err == nil && pluginapps.CompareVersions(installed.Version, entry.Version) > 0 {
-			problem(w, 409, errors.New("refusing to downgrade an installed app"))
-			return
-		} else if err != nil && !os.IsNotExist(err) {
-			problem(w, 500, err)
-			return
-		}
-		packageBytes, err := catalogService.Download(r.Context(), entry)
+		installed, err := a.installCatalogApp(r.Context(), catalogService, manager, entry, input.ApprovedPermissions, input.UpdateOnly, nil)
 		if err != nil {
-			problem(w, 502, err)
+			problem(w, catalogInstallStatus(err), err)
 			return
-		}
-		// Official catalog category is a first-install hint only. Never
-		// override a user-selected category during a later app update.
-		customPresentation := manager.HasSavedSettings(id)
-		if err := a.revokePluginCameraApproval(id); err != nil {
-			problem(w, 500, err)
-			return
-		}
-		touchCameraSessions.revokeApp(id)
-		pluginTouchTokens.revokeApp(id)
-		if err := a.pluginTimers.clearApp(id); err != nil {
-			problem(w, 500, errors.New("could not persist timer removal"))
-			return
-		}
-		install := manager.InstallCatalog
-		if input.UpdateOnly {
-			install = manager.UpdateCatalog
-		}
-		installed, err := install(packageBytes, input.ApprovedPermissions, entry)
-		if err != nil {
-			problem(w, 400, err)
-			return
-		}
-		if err := preparePluginSharedDirectories(manager, installed.ID); err != nil {
-			log.Printf("CommunityApps: cannot prepare app %s: %v", installed.ID, err)
-		}
-		if !customPresentation && installed.Category == "" &&
-			pluginapps.ValidCategory(entry.Category) && entry.Category != "games" {
-			presentation := installed.Settings
-			presentation.Category = entry.Category
-			if saved, err := manager.SetSettings(id, presentation); err == nil {
-				installed.Settings = saved
-			}
 		}
 		jsonResponse(w, http.StatusCreated, installed)
 	})
@@ -427,7 +401,29 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			problem(w, 500, err)
 			return
 		}
-		jsonResponse(w, 200, map[string]any{"apps": apps, "api_version": "1", "runtime": "web", "runtimes": []string{"web", "qtquick-scene"}, "touch_runtime": "QtQuick/QtWebEngine"})
+		// Apps for an integration tell when it still has to be set up.
+		type listed struct {
+			pluginapps.App
+			NeedsSetup bool `json:"needs_setup,omitempty"`
+		}
+		list := make([]listed, len(apps))
+		for i, app := range apps {
+			list[i] = listed{App: app, NeedsSetup: slices.ContainsFunc(app.Permissions, func(p string) bool { return !a.integrationConfigured(p) })}
+		}
+		jsonResponse(w, 200, map[string]any{"apps": list, "api_version": "1", "runtime": "web", "runtimes": []string{"web", "qtquick-scene"}, "touch_runtime": "QtQuick/QtWebEngine"})
+	})
+	// Parents see the picture of an app that is switched off or locked for
+	// children right now. Nothing but the declared raster cover is served.
+	mux.HandleFunc("GET /api/admin/plugin-apps/{id}/cover", func(w http.ResponseWriter, r *http.Request) {
+		file, err := manager.CoverFile(r.PathValue("id"))
+		if err != nil {
+			problem(w, http.StatusNotFound, os.ErrNotExist)
+			return
+		}
+		w.Header().Set("Content-Type", mime.TypeByExtension(strings.ToLower(filepath.Ext(file))))
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		w.Header().Set("Cache-Control", "private, no-cache")
+		http.ServeFile(w, r, file)
 	})
 	mux.HandleFunc("POST /api/admin/plugin-apps/inspect", func(w http.ResponseWriter, r *http.Request) {
 		if !a.requireAdminProtected(w, r) {
@@ -436,6 +432,10 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		bytes, err := io.ReadAll(http.MaxBytesReader(w, r.Body, pluginapps.MaxArchiveBytes+1))
 		if err != nil {
 			problem(w, 400, err)
+			return
+		}
+		if err := pluginapps.CheckHost(bytes, a.Version); err != nil {
+			problem(w, http.StatusConflict, err)
 			return
 		}
 		manifest, err := pluginapps.Inspect(bytes)
@@ -477,28 +477,22 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			problem(w, 400, errors.New("approved_permissions must be a JSON array"))
 			return
 		}
+		// Before anything of an installed version is touched.
+		if err := pluginapps.CheckHost(blob, a.Version); err != nil {
+			problem(w, http.StatusConflict, err)
+			return
+		}
 		manifest, err := pluginapps.Inspect(blob)
 		if err != nil {
 			problem(w, 400, err)
 			return
 		}
-		if err := a.revokePluginCameraApproval(manifest.ID); err != nil {
-			problem(w, 500, err)
-			return
-		}
-		touchCameraSessions.revokeApp(manifest.ID)
-		pluginTouchTokens.revokeApp(manifest.ID)
-		if err := a.pluginTimers.clearApp(manifest.ID); err != nil {
-			problem(w, 500, errors.New("could not persist timer removal"))
-			return
-		}
-		installed, err := manager.Install(blob, approved)
+		installed, err := a.installPluginApp(manager, manifest.ID, func() (pluginapps.App, error) {
+			return manager.Install(blob, approved, a.pluginInstallOptions())
+		})
 		if err != nil {
-			problem(w, 400, err)
+			problem(w, pluginInstallStatus(err), err)
 			return
-		}
-		if err := preparePluginSharedDirectories(manager, installed.ID); err != nil {
-			log.Printf("CommunityApps: cannot prepare app %s: %v", installed.ID, err)
 		}
 		jsonResponse(w, 201, installed)
 	})
@@ -535,27 +529,14 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			problem(w, 400, errors.New("enabled is required"))
 			return
 		}
-		if err := a.pluginTimers.clearApp(r.PathValue("id")); err != nil {
-			problem(w, 500, errors.New("could not persist timer removal"))
+		if err := a.setPluginAppEnabled(manager, r.PathValue("id"), *input.Enabled); err != nil {
+			problem(w, pluginInstallStatus(err), err)
 			return
-		}
-		if err := manager.SetEnabled(r.PathValue("id"), *input.Enabled); err != nil {
-			problem(w, 400, err)
-			return
-		}
-		if !*input.Enabled {
-			pluginTouchTokens.revokeApp(r.PathValue("id"))
-			webShares.revokeApp(r.PathValue("id"))
 		}
 		app, err := manager.Lookup(r.PathValue("id"))
 		if err != nil {
 			problem(w, 404, err)
 			return
-		}
-		if *input.Enabled {
-			if err := preparePluginSharedDirectories(manager, app.ID); err != nil {
-				log.Printf("CommunityApps: cannot prepare app %s: %v", app.ID, err)
-			}
 		}
 		jsonResponse(w, 200, app)
 	})
@@ -568,6 +549,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			return
 		}
 		touchCameraSessions.revokeApp(r.PathValue("id"))
+		a.statusBarForget(r.PathValue("id"))
 		pluginTouchTokens.revokeApp(r.PathValue("id"))
 		if err := webShares.revokeAll(r.PathValue("id")); err != nil {
 			problem(w, 500, errors.New("could not revoke the registered browsers"))
@@ -577,6 +559,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 			problem(w, 404, err)
 			return
 		}
+		a.integrationsChanged()
 		// Again for a browser that was paired while the app was removed.
 		if err := webShares.revokeAll(r.PathValue("id")); err != nil {
 			log.Printf("CommunityApps: cannot revoke registered browsers: %v", err)
@@ -756,7 +739,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 	})
 }
 
-const pluginAppRunnerPage = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>MuPiBox Community App</title><style>html,body{margin:0;height:100%;background:#101e36;color:white;font-family:system-ui}body{display:flex;flex-direction:column}header{display:flex;justify-content:space-between;align-items:center;padding:7px 14px;font-size:14px}button{background:#4d8cff;color:#fff;border:0;padding:7px 16px;border-radius:8px}iframe{flex:1;border:0;width:100%;min-height:0}#status{font-size:12px;color:#cdd6e0;margin-left:12px}</style></head><body data-app-id="{{.AppID}}" data-entry="{{.Entry}}" data-controller="{{.Controller}}"{{if .Shared}} data-shared="true" data-share-message="{{.SessionRestart}}"{{end}}><header><span>MuPiBox · Community App <span id="status"></span></span><button id="close" type="button">Schließen</button></header><iframe id="game" title="Community App" sandbox="allow-scripts"></iframe><script src="{{if .Shared}}/plugin-apps/share-assets/runner.js{{else}}/plugin-apps/runner.js{{end}}"></script></body></html>`
+const pluginAppRunnerPage = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>MuPiBox Community App</title><style>html,body{margin:0;height:100%;background:#101e36;color:white;font-family:system-ui}body{display:flex;flex-direction:column}header{display:flex;justify-content:space-between;align-items:center;padding:7px 14px;font-size:14px}button{background:#4d8cff;color:#fff;border:0;padding:7px 16px;border-radius:8px}iframe{flex:1;border:0;width:100%;min-height:0}#status{font-size:12px;color:#cdd6e0;margin-left:12px}</style></head><body data-app-id="{{.AppID}}" data-entry="{{.Entry}}" data-controller="{{.Controller}}"{{if .Shared}} data-shared="true" data-share-message="{{.SessionRestart}}"{{end}}><header><span>MuPiBox · Community App <span id="status"></span></span>{{if .Shared}}<button id="sound" type="button" hidden>{{.SoundLabel}}</button>{{end}}<button id="close" type="button">Schließen</button></header><iframe id="game" title="Community App" sandbox="allow-scripts"></iframe><script src="{{if .Shared}}/plugin-apps/share-assets/runner.js{{else}}/plugin-apps/runner.js{{end}}"></script></body></html>`
 
 // The iframe does NOT get allow-same-origin. The parent retains the Admin
 // cookie; the app never sees it. Only message.source is trusted, not app input.
@@ -909,6 +892,55 @@ async function sharedRequest(payload){
  if(!response.ok)throw Error("shared file HTTP "+response.status);
  return {blob:await response.blob()};
 }
+// A paired browser plays the app's own recordings itself. The box approves the
+// title and hands out the file; its own playback is not touched. One recording
+// at a time, and it ends with the page.
+const soundButton=document.querySelector("#sound");
+let recordingAudio=null,recordingRun=null;
+function endRecording(run,state){
+ if(!run||run.done)return false;
+ run.done=true;run.state=state;
+ if(run.url)URL.revokeObjectURL(run.url);
+ if(recordingRun===run&&recordingAudio){recordingAudio.onended=recordingAudio.onerror=null;recordingAudio.pause();recordingAudio.removeAttribute("src")}
+ if(soundButton)soundButton.hidden=true;
+ for(const wake of run.waiting.splice(0))wake();
+ return true;
+}
+async function startRecording(payload){
+ endRecording(recordingRun,"stopped");
+ const run={id:Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join(""),state:"playing",done:false,url:"",waiting:[]};
+ recordingRun=run;
+ try{
+  const {blob}=await sharedRequest(payload);
+  if(run.done)throw Error("recording was stopped");
+  run.url=URL.createObjectURL(blob);
+  recordingAudio=recordingAudio||new Audio();
+  recordingAudio.onended=()=>endRecording(run,"completed");
+  recordingAudio.onerror=()=>endRecording(run,"error");
+  recordingAudio.src=run.url;
+  try{await recordingAudio.play()}catch(error){
+   if(run.done)throw Error(run.state==="error"?"recording could not be played":"recording was stopped");
+   // Browsers want a touch before the first sound of a page.
+   if(!error||error.name!=="NotAllowedError"||!soundButton)throw Error("recording could not be played");
+   soundButton.hidden=false;
+   soundButton.onclick=()=>{soundButton.hidden=true;recordingAudio.play().catch(()=>endRecording(run,"error"))};
+  }
+  return {playing:true,request_id:run.id};
+ }catch(error){endRecording(run,"error");throw error}
+}
+async function recordingRequest(method,payload){
+ const run=recordingRun,wanted=payload&&payload.request_id;
+ if(method==="audio.recording.stop"){
+  const mine=!!run&&(!wanted||wanted===run.id);
+  return {ok:true,stopped:mine&&endRecording(run,"stopped")};
+ }
+ if(method==="audio.recording.wait"){
+  if(!run||run.id!==wanted)return {state:"stopped",done:true,request_id:wanted};
+  if(!run.done)await new Promise(resolve=>{run.waiting.push(resolve);setTimeout(resolve,15000)});
+  return {state:run.state,done:run.done,request_id:run.id};
+ }
+ return {state:run?run.state:"idle",playing:!!run&&!run.done,request_id:run?run.id:""};
+}
 async function photoAlbumRequest(method,payload){
  if(!touch)throw Error("Photo album is available only on the local touchscreen");
  const response=await fetch("/api/plugin-apps/touch/"+encodeURIComponent(id)+"/gallery",{
@@ -957,7 +989,7 @@ if(touch)window.addEventListener("mupi-timer-due",e=>{
 window.addEventListener("message",async(e)=>{
  if(e.source!==frame.contentWindow || !e.data || e.data.kind!=="mupi.invoke")return;
  const {seq,method,payload}=e.data;
-if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.capabilities","device.info","device.system","device.display","device.audio","device.metrics","library.folders","library.tracks","library.play","playback.status","playback.queue","playback.transport","playback.control","playback.seek","playback.volume","playback.select","optical.list","optical.disc","optical.play","optical.status","optical.transport","optical.seek","optical.metadata","optical.drive","storage.get","storage.set","config.get","timer.set","timer.list","timer.cancel","audio.note","audio.chord","audio.clip","audio.sample.prepare", "audio.sample.play","audio.sample.stop","audio.sample.volume","audio.music.prepare","audio.music.pause","audio.music.resume","audio.music.hold","audio.music.restore","audio.music.play","audio.music.stop","audio.music.volume","camera.list","camera.modes","camera.start","camera.preview","camera.capture","camera.stop","photos.save","photos.list","photos.get","photos.delete","photos.album.list","photos.album.page","photos.album.get","photos.album.import","shared.list","shared.read","covers.sample","coloring.list","coloring.get","audio.recording.play","audio.recording.stop","audio.recording.wait","audio.recording.status","tts.status","tts.speak","tts.stop","tts.wait","tts.prepare","links.list","links.open","homeassistant.list","homeassistant.command","weather.forecast","app.exit"].includes(method))return;
+if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.capabilities","app.status","device.info","device.system","device.display","device.audio","device.metrics","library.folders","library.tracks","library.play","playback.status","playback.queue","playback.transport","playback.control","playback.seek","playback.volume","playback.select","optical.list","optical.disc","optical.play","optical.status","optical.transport","optical.seek","optical.metadata","optical.drive","storage.get","storage.set","config.get","timer.set","timer.list","timer.cancel","statusbar.set","statusbar.clear","audio.note","audio.chord","audio.clip","audio.sample.prepare", "audio.sample.play","audio.sample.stop","audio.sample.volume","audio.music.prepare","audio.music.pause","audio.music.resume","audio.music.hold","audio.music.restore","audio.music.play","audio.music.stop","audio.music.volume","camera.list","camera.modes","camera.start","camera.preview","camera.capture","camera.stop","photos.save","photos.list","photos.get","photos.delete","photos.album.list","photos.album.page","photos.album.get","photos.album.import","shared.list","shared.read","covers.sample","coloring.list","coloring.get","audio.recording.play","audio.recording.stop","audio.recording.wait","audio.recording.status","tts.status","tts.speak","tts.stop","tts.wait","tts.prepare","links.list","links.open","homeassistant.list","homeassistant.command","wled.list","wled.command","audiobookshelf.books","audiobookshelf.cover","audiobookshelf.play","tidal.tiles","tidal.browse","tidal.cover","tidal.play","weather.forecast","app.exit"].includes(method))return;
  if(inFlight>=16)return;
  inFlight++;
  try{
@@ -969,6 +1001,11 @@ if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.cap
   }
   if(method==="shared.read"){
    const result=await sharedRequest(payload);
+   frame.contentWindow.postMessage({kind:"mupi.reply",seq,data:result},"*");
+   return;
+  }
+  if(shared&&method.startsWith("audio.recording.")&&method!=="audio.recording.play"){
+   const result=await recordingRequest(method,payload);
    frame.contentWindow.postMessage({kind:"mupi.reply",seq,data:result},"*");
    return;
   }
@@ -984,7 +1021,7 @@ if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.cap
     method:"POST",headers,
     body:JSON.stringify({method,payload})
   });
-  const data=await response.json();
+  let data=await response.json();
   if(!response.ok){
    if(shared&&response.status===403&&data.error==="community app session expired or revoked"){
     status.textContent=document.body.dataset.shareMessage;
@@ -998,6 +1035,7 @@ if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.cap
    if(method.startsWith("library."))error.status=response.status;
    throw error;
   }
+  if(shared&&method==="audio.recording.play")data=await startRecording(payload);
   frame.contentWindow.postMessage({kind:"mupi.reply",seq,data},"*");
  }catch(error){frame.contentWindow.postMessage({kind:"mupi.reply",seq,error:String(error.message||error),status:error.status},"*")}
  finally{inFlight=Math.max(0,inFlight-1)}
@@ -1005,6 +1043,7 @@ if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.cap
 frame.addEventListener("load",()=>{ready=true;status.textContent="";emit("lifecycle.resume",{})});
 window.addEventListener("pagehide",()=>{
  emit("lifecycle.pause",{});
+ endRecording(recordingRun,"stopped");
  // A remote Admin preview also owns audio; it must stop on navigation.
  if(!touch&&!shared)void fetch("/api/admin/plugin-apps/"+encodeURIComponent(id)+"/bridge",{
    method:"POST",headers:{"Content-Type":"application/json"},keepalive:true,
@@ -1118,7 +1157,7 @@ window.addEventListener("message",(e)=>{
 // documents themselves remain confined to the existing opaque-origin iframe.
 type pluginHostPageData struct {
 	AppID, AppName, Entry, Controller, Background, CameraAuto, TouchToken, AssetLease string
-	SessionRestart                                                                    string
+	SessionRestart, SoundLabel                                                        string
 	Shared                                                                            bool
 }
 

@@ -488,7 +488,7 @@ func (a *API) executeResume(ctx context.Context, target ResumeTarget) (string, a
 		return "", nil, err
 	}
 	switch target.Provider {
-	case "local", "nas":
+	case "local", "nas", "usb":
 		if a.Player == nil {
 			return "", nil, errors.New("player unavailable")
 		}
@@ -690,7 +690,10 @@ func (a *API) localResumeItem(progress store.Progress) (HomeItem, bool) {
 	if provider == "" {
 		provider = "local"
 	}
-	if provider != "local" && provider != "nas" {
+	if provider != "local" && provider != "nas" && provider != "usb" {
+		return HomeItem{}, false
+	}
+	if provider == "usb" && !a.usbMediaVisible() {
 		return HomeItem{}, false
 	}
 	target := &ResumeTarget{
@@ -832,7 +835,7 @@ func (a *API) buildResumeItems(limit int) []HomeItem {
 		var item HomeItem
 		var ok bool
 		switch progress.Provider {
-		case "local", "nas":
+		case "local", "nas", "usb":
 			item, ok = a.localResumeItem(progress)
 		case "spotify":
 			item, ok = a.spotifyResumeItem(progress)

@@ -23,6 +23,7 @@ import (
 	"mupibox/internal/audio"
 	"mupibox/internal/audioanalysis"
 	"mupibox/internal/btaudio"
+	"mupibox/internal/certificate"
 	"mupibox/internal/connectivity"
 	"mupibox/internal/core"
 	"mupibox/internal/discovery"
@@ -361,9 +362,10 @@ func run() error {
 			return activeWiFiInterface(connectivityManager, settings.WiFi)
 		})
 		go func() {
-			prepareWiFiRoaming(ctx, connectivityManager, settings.WiFi)
-			if settings.WiFi.PrimaryMAC != "" || settings.WiFi.PrimaryInterface != "" {
-				keepPreferredWiFi(ctx, connectivityManager, settings.WiFi)
+			wifi := settingsAfterNetworkChange(ctx, stateStore, connectivityManager, settings.WiFi)
+			prepareWiFiRoaming(ctx, connectivityManager, wifi)
+			if wifi.PrimaryMAC != "" || wifi.PrimaryInterface != "" {
+				keepPreferredWiFi(ctx, connectivityManager, wifi)
 			}
 		}()
 		if settings.Samba.Enabled {
@@ -488,11 +490,13 @@ func run() error {
 	api.StartSendspinActivityMonitor(ctx)
 	api.StartParentalControlMonitor(ctx)
 	api.StartHAPoweroffTimerMonitor(ctx)
+	api.StartAlarmMonitor(ctx)
 	api.StartSmartHomeMQTT()
 	api.StartSmartHomeTelegram()
 	api.StartSmartAlbumStop()
 	api.StartMuPiHATBatteryMonitor(ctx)
 	api.StartStandbyManager(ctx)
+	api.StartWLED(ctx)
 	// Route a disconnected selected Bluetooth output back to the local speaker.
 	// Starting after the standby manager lets us distinguish a real disconnect
 	// from intentionally powering Bluetooth down during standby.
@@ -610,6 +614,9 @@ func run() error {
 				log.Printf("rfid reader unavailable, continuing without it: %v", err)
 			}
 		}
+		if err := api.StartRemote(); err != nil {
+			log.Printf("remote control unavailable, continuing without it: %v", err)
+		}
 		startupMark("hardware-ready")
 	}
 	// TTS/Piper is deliberately not part of the interactive boot path.
@@ -669,9 +676,10 @@ func run() error {
 		log.Printf("Ignoring invalid additional hostnames: %v", hostErr)
 		additionalHosts = nil
 	}
+	publicCertificate := &certificate.Live{Path: certificate.LiveFile}
 	if api.HAV1 != nil {
 		if boxID, idErr := stateStore.GetOrCreateBoxID(); idErr == nil {
-			if err := homeAssistantTLS(ctx, handler, api.HAV1, boxID, settings.SmartHome.HomeAssistantDiscovery == "enabled", additionalHosts...); err != nil {
+			if err := homeAssistantTLS(ctx, handler, api.HAV1, boxID, settings.SmartHome.HomeAssistantDiscovery == "enabled", publicCertificate, additionalHosts...); err != nil {
 				log.Printf("HA v1 HTTPS disabled: %v", err)
 			}
 		}
@@ -679,7 +687,9 @@ func run() error {
 	startupMark("ha-tls-ready")
 	go remoteclient.New(stateStore, handler).Run(ctx)
 	// LAN HTTP and both HTTPS listeners enforce the configured Host policy.
-	httpServer := &http.Server{Addr: cfg.Listen, Handler: server.RejectForeignHosts(handler, additionalHosts...), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	httpServer := &http.Server{Addr: cfg.Listen, Handler: server.RejectForeignHostsExcept(handler, publicCertificate.Allows, additionalHosts...), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	// Port 80 forwards to this listener: those requests are not local.
+	httpServer.Handler, httpServer.ConnContext = server.MarkForwarded(httpServer.Handler), server.ForwardedConnContext
 	shutdownDone := make(chan struct{})
 	go func() {
 		defer close(shutdownDone)
@@ -691,6 +701,7 @@ func run() error {
 		}
 	}()
 	go startHardware()
+	go api.RunUSBMedia(ctx)
 	startupPlaybackDone := make(chan struct{})
 	go func() { defer close(startupPlaybackDone); api.RunStartupPlayback(ctx) }()
 	startupMark("http-listen")
@@ -857,6 +868,37 @@ func storedWiFiProfileConfigs(profiles map[string]store.WiFiNetworkSettings) []c
 		})
 	}
 	return result
+}
+
+// settingsAfterNetworkChange waits while a network change is open: the previous
+// configuration may be on its way back, and nothing here must get in between.
+// It returns the settings that go with the outcome.
+func settingsAfterNetworkChange(ctx context.Context, st *store.Store, manager *connectivity.Manager, current store.WiFiSettings) store.WiFiSettings {
+	for unknown, waited := 0, false; ctx.Err() == nil; waited = true {
+		open, err := server.SettleNetworkChange(ctx, st, manager)
+		if err != nil && !open && !errors.Is(err, connectivity.ErrNetworkUnsupported) {
+			// The agent may still be starting. Do not wait for it forever.
+			if unknown++; unknown > 15 {
+				log.Printf("Wi-Fi startup: last network change unknown: %v", err)
+				break
+			}
+		} else if !open {
+			break
+		}
+		if !waited {
+			log.Print("Wi-Fi startup: waiting for the last network change")
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(2 * time.Second):
+		}
+	}
+	if st != nil {
+		if settings, ok, err := st.LoadBoxSettings(); err == nil && ok {
+			return settings.WiFi
+		}
+	}
+	return current
 }
 
 func prepareWiFiRoaming(ctx context.Context, manager *connectivity.Manager, settings store.WiFiSettings) {
@@ -1086,7 +1128,7 @@ func keepPreferredWiFi(ctx context.Context, manager *connectivity.Manager, setti
 	// profile. In the normal one-adapter case no DHCP detour is needed.
 	otherWiFiEnabled := false
 	for _, adapter := range adapters {
-		if adapter.Interface != preferred && adapter.Enabled {
+		if adapter.Interface != preferred && adapter.Enabled && !adapter.Additional {
 			otherWiFiEnabled = true
 			break
 		}

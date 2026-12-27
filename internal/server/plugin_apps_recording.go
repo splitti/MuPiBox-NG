@@ -59,6 +59,32 @@ func pluginRecordingCopy(manager *pluginapps.Manager, id, name string) (string, 
 	return file.Name(), nil
 }
 
+// approveSharedRecording lets a paired browser play a recording itself. The
+// box stays silent: the browser reads the file through its own session, which
+// ends with the pairing.
+func (a *API) approveSharedRecording(w http.ResponseWriter, id string, raw json.RawMessage, directories []string, permitted bool) {
+	if !permitted || len(directories) == 0 {
+		problem(w, http.StatusForbidden, errors.New("recordings not authorized for this session"))
+		return
+	}
+	var input struct {
+		Path string `json:"path"`
+	}
+	if json.Unmarshal(raw, &input) != nil {
+		problem(w, http.StatusBadRequest, errors.New("invalid recording request"))
+		return
+	}
+	if ext := strings.ToLower(path.Ext(input.Path)); ext != ".ogg" && ext != ".webm" {
+		problem(w, http.StatusNotFound, errPluginRecording)
+		return
+	}
+	if data, _, err := pluginSharedRead(id, input.Path, directories); err != nil || adminValidateFileData(input.Path, data) != nil {
+		problem(w, http.StatusNotFound, errPluginRecording)
+		return
+	}
+	jsonResponse(w, http.StatusOK, map[string]any{"output": "browser"})
+}
+
 // handlePluginRecording is called for a local display session with the audio
 // and shared-assets permissions.
 func (a *API) handlePluginRecording(w http.ResponseWriter, r *http.Request, manager *pluginapps.Manager, id, method string, raw json.RawMessage) {

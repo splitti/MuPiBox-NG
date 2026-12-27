@@ -8,7 +8,7 @@ const profileProgressPrefix = "@mupibox-profile:"
 
 func ProfileLocalProvider(provider string) bool {
 	switch provider {
-	case "local", "nas", "podcast", "ard-sounds", "jellyfin", "tidal", "spotify", "audible":
+	case "local", "nas", "usb", "podcast", "ard-sounds", "jellyfin", "tidal", "spotify", "audible":
 		return true
 	}
 	return false

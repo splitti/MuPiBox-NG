@@ -1,0 +1,4 @@
+# PN532 over I2C1: the mupibox service may open that one bus (group i2c).
+# The MuPiHAT charger sits on the same bus. I2C stays disabled until an
+# administrator sets dtparam=i2c_arm=on.
+SUBSYSTEM=="i2c-dev", KERNEL=="i2c-1", GROUP="i2c", MODE="0660"

@@ -31,7 +31,9 @@ jobs:
         with:
           node-version: '22'
       - name: Verify Go dependencies
-        run: go mod download && go mod verify
+        run: |
+          go mod download && go mod verify
+          cd cmd/mupibox-acme && go mod download && go mod verify
       - name: All Go tests
         env:
           CGO_ENABLED: '1'
@@ -39,7 +41,9 @@ jobs:
       - name: Race detector, all packages
         env:
           CGO_ENABLED: '1'
-        run: go test -race -count=1 -timeout=1500s ./...
+        run: |
+          go test -race -count=1 -timeout=1500s ./...
+          cd cmd/mupibox-acme && go test -race -count=1 ./...
       # Needs no Go step, so it also reports after a Go or race failure.
       - name: All Node test files on Node 22
         if: ${{ !cancelled() }}

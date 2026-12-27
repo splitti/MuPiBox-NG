@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
@@ -306,6 +305,10 @@ func (a *API) executePlaybackTarget(ctx context.Context, target PlaybackTarget, 
 			return err
 		}
 		return a.Player.Execute(core.Command{Action: "radio", StreamURL: station.StreamURL, Title: station.DisplayName, TrackID: station.ID, Cover: a.radioStationCover(station)})
+	case audiobookshelfTargetType:
+		return a.absPlay(ctx, target.ID, target.Restart)
+	case radioCatalogType:
+		return a.playRadioCatalogStation(ctx, target)
 	case "local-track":
 		if a.Player == nil {
 			return errors.New("player unavailable")
@@ -357,6 +360,9 @@ func (a *API) executePlaybackTarget(ctx context.Context, target PlaybackTarget, 
 		if strings.TrimSpace(target.URI) == "" {
 			return errors.New("Music Assistant playback target is missing provider URI")
 		}
+		if a.tidalOverMusicAssistantBlocked(target.URI, target.ContextURI) {
+			return errors.New("parental control: provider tidal is blocked")
+		}
 		if target.Type == "track" && strings.TrimSpace(target.ContextURI) != "" {
 			return a.musicAssistantPlayWithUIResult(ctx, target.ContextURI, target.URI, openNowPlaying)
 		}
@@ -369,7 +375,7 @@ func (a *API) executePlaybackTarget(ctx context.Context, target PlaybackTarget, 
 		if err := a.pauseSpotifyIfPlaying("jellyfin"); err != nil {
 			return err
 		}
-		streamURL := "http://127.0.0.1:8090/api/external/jellyfin/stream/" + url.PathEscape(target.ID)
+		streamURL := a.jellyfinStreamURL(target.ID)
 		return a.Player.Execute(core.Command{Action: "jellyfin", StreamURL: streamURL, TrackID: "jellyfin:" + target.ID, Title: target.Name, Cover: target.Cover, ContextID: "jellyfin", ContextTitle: "Jellyfin", Restart: target.Restart})
 	}
 	return fmt.Errorf("unknown playback target type %q", target.Type)

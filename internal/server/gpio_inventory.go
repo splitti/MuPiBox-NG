@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mupibox/internal/rfid"
 	"errors"
 	"net/http"
 	"os"
@@ -148,10 +149,22 @@ func buildGPIOInventory(settings store.BoxSettings, raw, path string) gpioInvent
 			result.SPIEnabled = true
 		}
 	}
-	if settings.RFID.Enabled && (settings.RFID.SelectedReaderType == "rc522-spi" || settings.RFID.SelectedReaderType == "pn532-spi") {
+	if settings.RFID.Enabled && (settings.RFID.SelectedReaderType == "rc522-spi" || settings.RFID.SelectedReaderType == "pn532-spi" || settings.RFID.SelectedReaderType == "pn5180-spi") {
 		spiOwner := "RC522 SPI0"
 		if settings.RFID.SelectedReaderType == "pn532-spi" {
 			spiOwner = "PN532 SPI0"
+		}
+		if settings.RFID.SelectedReaderType == "pn5180-spi" {
+			spiOwner = "PN5180 SPI0"
+			busy, reset := settings.RFID.BusyPin, settings.RFID.ResetPin
+			if busy == 0 {
+				busy = rfid.PN5180DefaultBusyPin
+			}
+			if reset == 0 {
+				reset = rfid.PN5180DefaultResetPin
+			}
+			claim(busy, "PN5180 BUSY", "input")
+			claim(reset, "PN5180 RST", "output")
 		}
 		for _, pin := range []int{9, 10, 11} {
 			claim(pin, spiOwner, "spi")
@@ -161,6 +174,10 @@ func buildGPIOInventory(settings store.BoxSettings, raw, path string) gpioInvent
 			selectPin = 7
 		}
 		claim(selectPin, spiOwner+" CS", "spi")
+	}
+	if settings.RFID.Enabled && settings.RFID.SelectedReaderType == "pn532-i2c" {
+		claim(2, "PN532 I2C SDA", "i2c")
+		claim(3, "PN532 I2C SCL", "i2c")
 	}
 	if settings.RFID.Enabled && settings.RFID.SelectedReaderType == "pn532-gpio-uart" {
 		claim(14, "PN532 UART TX", "uart")

@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"mupibox/internal/classicmigration"
 	"mupibox/internal/store"
 )
 
@@ -104,6 +105,9 @@ type backupSection struct {
 	media  bool // only with include_media
 	keep   func(name string) bool
 	mode   os.FileMode
+	// For sections with folders: which paths below root belong to it.
+	only           func(relative string) bool
+	skipUnreadable bool // leave out what this process may not read
 }
 
 // userStateFiles are the uploaded images and layouts kept next to the
@@ -180,6 +184,10 @@ func addBackupSection(archive *zip.Writer, section backupSection) error {
 			if errors.Is(walkErr, os.ErrNotExist) {
 				return nil
 			}
+			if section.skipUnreadable && errors.Is(walkErr, os.ErrPermission) {
+				log.Printf("backup: left out: %v", walkErr)
+				return nil
+			}
 			return walkErr
 		}
 		if entry.IsDir() {
@@ -195,8 +203,15 @@ func addBackupSection(archive *zip.Writer, section backupSection) error {
 		if err != nil || !filepath.IsLocal(relative) {
 			return errors.New("backup path escaped its root")
 		}
+		if section.only != nil && !section.only(filepath.ToSlash(relative)) {
+			return nil
+		}
 		err = addZipFile(archive, section.prefix+filepath.ToSlash(relative), filePath, section.name != "state")
 		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if section.skipUnreadable && errors.Is(err, os.ErrPermission) {
+			log.Printf("backup: left out: %v", err)
 			return nil
 		}
 		return err
@@ -252,6 +267,11 @@ func (a *API) downloadBackup(w http.ResponseWriter, r *http.Request) {
 	if contentsOnly {
 		prefix = "mupibox-inhalte-"
 	}
+	if !contentsOnly {
+		// Contents may be passed on to other families. Apps, their data and
+		// photos are not among them.
+		manifest.Sections = append(manifest.Sections, "apps", "app_data", "themes", "integrations")
+	}
 	filename := prefix + time.Now().UTC().Format("20060102-150405") + ".zip"
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
@@ -272,6 +292,9 @@ func (a *API) downloadBackup(w http.ResponseWriter, r *http.Request) {
 		if err = addBackupSection(archive, section); err != nil {
 			err = fmt.Errorf("%s: %w", section.name, err)
 		}
+	}
+	if err == nil && !contentsOnly {
+		err = a.addAppsToBackup(archive, includeMedia)
 	}
 	if err == nil {
 		err = archive.Close()
@@ -388,6 +411,7 @@ type restoreEntry struct {
 type restorePlan struct {
 	database     *zip.File
 	entries      []restoreEntry
+	apps         appRestorePlan
 	contentsOnly bool
 }
 
@@ -424,6 +448,9 @@ func (a *API) planRestore(archive *zip.Reader, includeMedia bool) (restorePlan, 
 			}
 			plan.database = entry
 		default:
+			if plan.apps.add(entry, includeMedia) {
+				continue
+			}
 			for _, section := range sections {
 				relative, ok := strings.CutPrefix(clean, section.prefix)
 				if !ok {
@@ -463,6 +490,34 @@ func verifyRestoreArchive(plan restorePlan, stagingDir string) error {
 	for _, entry := range plan.entries {
 		files = append(files, entry.file)
 		need[entry.section.root] += entry.file.UncompressedSize64
+	}
+	if plan.apps.present {
+		files = append(files, plan.apps.files()...)
+		root := pluginAppManager().Root
+		if err := os.MkdirAll(root, 0700); err != nil {
+			return err
+		}
+		need[root] += plan.apps.expanded
+		for _, list := range plan.apps.data {
+			for _, item := range list {
+				need[root] += item.file.UncompressedSize64
+			}
+		}
+		if len(plan.apps.shared) > 0 {
+			root = pluginSharedRoot()
+			for _, list := range plan.apps.shared {
+				for _, entry := range list {
+					need[root] += entry.file.UncompressedSize64
+				}
+			}
+		}
+		if len(plan.apps.themes) > 0 {
+			root = themePackManager().Root
+			if err := os.MkdirAll(root, 0750); err != nil {
+				return err
+			}
+			need[root] += plan.apps.themeBytes
+		}
 	}
 	// Sum per filesystem: several roots usually share the data partition.
 	perDevice := map[uint64]uint64{}
@@ -595,6 +650,12 @@ func (a *API) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	a.restoreMu.Lock()
 	defer a.restoreMu.Unlock()
+	// A new update cannot start before restoreMu is free again.
+	if a.pluginUpdates.running() {
+		drainUpload(r)
+		a.pluginUpdatesIdle(w)
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxRestoreSize)
 	multipartReader, err := r.MultipartReader()
 	if err != nil {
@@ -671,7 +732,73 @@ func (a *API) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	defer reader.Close()
 	includeMedia := r.URL.Query().Get("include_media") == "true" || r.URL.Query().Get("include_media") == "1"
-	plan, err := a.planRestore(&reader.Reader, includeMedia)
+	var plan restorePlan
+	var classicReport map[string]int
+	if classicmigration.IsClassic(&reader.Reader) {
+		for _, entry := range reader.File {
+			if entry.Name == "manifest.json" || entry.Name == "database/mupibox.db" {
+				problem(w, 400, errors.New("ambiguous Classic/NG archive"))
+				return
+			}
+		}
+		converted, readErr := classicmigration.Read(&reader.Reader)
+		if readErr != nil {
+			problem(w, 400, readErr)
+			return
+		}
+		classicReport = converted.Report.Portable()
+		if r.URL.Query().Get("classic_import") != "true" {
+			jsonResponse(w, 200, map[string]any{"classic_preview": true, "report": classicReport})
+			return
+		}
+		// Never restore Classic settings as NG settings. Build a fresh,
+		// sanitized content database in staging; reuse the standard restore
+		// checks, safety snapshot and media installation for the import.
+		snapshot := filepath.Join(tempDir, "classic-content.db")
+		if err = converted.WriteDatabase(filepath.Join(tempDir, "classic-work.db"), snapshot); err != nil {
+			problem(w, 400, err)
+			return
+		}
+		convertedZIP := filepath.Join(tempDir, "classic-content.zip")
+		if err = classicmigration.WriteBackup(convertedZIP, snapshot, nil); err != nil {
+			restoreProblem(w, 500, err)
+			return
+		}
+		convertedReader, openErr := zip.OpenReader(convertedZIP)
+		if openErr != nil {
+			problem(w, 500, openErr)
+			return
+		}
+		defer convertedReader.Close()
+		plan, err = a.planRestore(&convertedReader.Reader, false)
+		if err == nil && includeMedia && len(converted.Media) > 0 {
+			var section *backupSection
+			for _, candidate := range a.backupSections() {
+				if candidate.name == "media" {
+					section = &candidate
+					break
+				}
+			}
+			if section == nil {
+				err = errors.New("local music directory is not configured")
+			} else {
+				for _, media := range converted.Media {
+					target, targetErr := archiveDestination(section.root, media.Relative)
+					if targetErr != nil {
+						err = targetErr
+						break
+					}
+					plan.entries = append(plan.entries, restoreEntry{file: media.Entry, section: *section, target: target})
+				}
+			}
+		}
+	} else {
+		if r.URL.Query().Get("classic_import") == "true" {
+			problem(w, 400, errors.New("expected a Classic backup"))
+			return
+		}
+		plan, err = a.planRestore(&reader.Reader, includeMedia)
+	}
 	if err != nil {
 		problem(w, 400, err)
 		return
@@ -685,6 +812,11 @@ func (a *API) restoreBackup(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		plan.entries = filtered
+		plan.apps = appRestorePlan{}
+	}
+	if err = plan.apps.check(a.Version); err != nil {
+		problem(w, 400, err)
+		return
 	}
 	if err = verifyRestoreArchive(plan, tempDir); err != nil {
 		restoreProblem(w, 400, err)
@@ -704,15 +836,24 @@ func (a *API) restoreBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	safety := filepath.Join(backupDir, "pre-restore-"+time.Now().UTC().Format("20060102-150405")+".db")
+	// What was counted since the last write belongs into the safety copy, and
+	// stays if only the contents are restored.
+	a.flushParentalRuntime()
+	a.flushSmartListening(time.Now())
 	if err = a.Store.Snapshot(safety); err != nil {
 		problem(w, 500, fmt.Errorf("create safety backup: %w", err))
 		return
 	}
+	revert := func() {
+		if err := a.swapDatabase(func() error { return a.Store.RestoreSnapshot(safety) }); err != nil {
+			log.Printf("restore: cannot return to the state before: %v", err)
+		}
+	}
 	// Continue with the import mode selected during archive validation.
 	if contentsOnly {
-		err = a.Store.RestoreContentSnapshot(database)
+		err = a.swapDatabase(func() error { return a.Store.RestoreContentSnapshot(database) })
 	} else {
-		err = a.Store.RestoreSnapshot(database)
+		err = a.swapDatabase(func() error { return a.Store.RestoreSnapshot(database) })
 	}
 	if err != nil {
 		problem(w, 400, err)
@@ -720,7 +861,7 @@ func (a *API) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	settings, ok, settingsErr := a.Store.LoadBoxSettings()
 	if settingsErr != nil || !ok {
-		_ = a.Store.RestoreSnapshot(safety)
+		revert()
 		if settingsErr == nil {
 			settingsErr = errors.New("restored backup has no box settings")
 		}
@@ -728,24 +869,25 @@ func (a *API) restoreBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if settingsErr = store.ValidateBoxSettings(settings); settingsErr != nil {
-		_ = a.Store.RestoreSnapshot(safety)
+		revert()
 		problem(w, 400, fmt.Errorf("invalid restored settings: %w", settingsErr))
 		return
 	}
 	if _, hostnameErr := a.Store.LoadAdditionalHostnames(); hostnameErr != nil {
-		_ = a.Store.RestoreSnapshot(safety)
+		revert()
 		problem(w, 400, fmt.Errorf("invalid restored additional hostnames: %w", hostnameErr))
 		return
 	}
 	restored := map[string]int{}
 	for done, entry := range plan.entries {
 		if err = installRestoreEntry(entry); err != nil {
-			_ = a.Store.RestoreSnapshot(safety)
+			revert()
 			restoreProblem(w, 500, fmt.Errorf("restore stopped after %d of %d files; settings were reverted: %w", done, len(plan.entries), err))
 			return
 		}
 		restored[entry.section.name]++
 	}
+	apps := a.restoreApps(&plan.apps)
 	if includeMedia {
 		if err = a.rescanLibrary(); err != nil {
 			problem(w, 500, err)
@@ -760,10 +902,19 @@ func (a *API) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	if !contentsOnly {
 		a.TTS = TTSConfig{Enabled: settings.TTS.Enabled, Language: settings.TTS.Language, Provider: settings.TTS.Provider}
 		a.Power = PowerConfig{IdleShutdownMinutes: settings.Power.IdleShutdownMinutes}
+		if a.SpotifyAuth != nil {
+			a.SpotifyAuth.SetClientID(settings.Providers.Spotify.ClientID)
+			if secret, _, err := a.Store.LoadSpotifyClientSecret(); err == nil {
+				a.SpotifyAuth.SetClientSecret(secret)
+			}
+		}
+		// The lights and the switch for apps come with the backup.
+		a.restartWLED(false)
+		a.integrationsChanged()
 		if err := a.clearAdminSessions(w, r); err != nil {
 			problem(w, http.StatusInternalServerError, fmt.Errorf("could not revoke admin sessions: %w", err))
 			return
 		}
 	}
-	jsonResponse(w, 200, map[string]any{"restored": true, "media_files": restored["media"], "files": restored, "safety_backup": filepath.Base(safety), "login_required": !contentsOnly, "contents_only": contentsOnly})
+	jsonResponse(w, 200, map[string]any{"restored": true, "media_files": restored["media"], "files": restored, "safety_backup": filepath.Base(safety), "login_required": !contentsOnly, "contents_only": contentsOnly, "classic_report": classicReport, "apps": apps})
 }

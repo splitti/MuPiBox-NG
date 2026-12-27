@@ -17,8 +17,10 @@ RuntimeDirectory=mupibox-system-agent mupibox-qt
 RuntimeDirectoryPreserve=restart
 RuntimeDirectoryMode=0770
 # Keep a tiny recovery snapshot across unexpected reboots during standby,
-# and the opt-in Waveshare 4.3" userspace touch driver choice.
-StateDirectory=mupibox-standby-bluetooth mupibox-wireguard mupibox-touch-driver
+# the opt-in Waveshare 4.3" userspace touch driver choice, and the DNS
+# credentials for the optional Let's Encrypt certificate. mupibox-network holds
+# the previous network configuration while a change waits for its confirmation.
+StateDirectory=mupibox-network mupibox-standby-bluetooth mupibox-wireguard mupibox-touch-driver mupibox-acme
 StateDirectoryMode=0700
 UMask=0007
 NoNewPrivileges=true
@@ -29,6 +31,9 @@ ReadWritePaths=/boot /etc/hosts /etc/network /etc/systemd/network /etc/modprobe.
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_KILL CAP_CHOWN CAP_FOWNER CAP_SYS_ADMIN
 ProtectKernelTunables=false
 RestrictSUIDSGID=true
+# The agent locks itself in memory while it guards an app guest: when memory
+# runs short, it must not wait for its own code from the card.
+LimitMEMLOCK=infinity
 
 [Install]
 WantedBy=multi-user.target

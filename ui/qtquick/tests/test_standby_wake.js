@@ -17,7 +17,7 @@ function apply(oldStandby, oldGeneration, nextStandby, nextGeneration) {
     screensaverActive: false, parentalLocked: false, touchSleepEnabled: false,
     requestPeriodicPoll(path, done) {
       assert.equal(path, '/api/ui-state');
-      done({standby: nextStandby, activity_generation: nextGeneration, restart_generation: 0});
+      done({standby: nextStandby, activity_generation: nextGeneration, restart_generation: 0, statusbar_revision: 7});
     },
     wakeDisplay() { this.wakeCount++ },
     updateIdlePlayback() {},
@@ -31,8 +31,9 @@ function apply(oldStandby, oldGeneration, nextStandby, nextGeneration) {
     presentRFIDPlayer() {}
   };
   const closedPopup = {opened: false, busy: false, close() {}};
-  const fn = new Function('root', 'Qt', 'uiRestartGeneration', 'remoteMessageID', 'profileSwitcher', 'sleepTimerDialog',
-    'return (' + refreshSource + ')')(root, {quit() { throw Error('unexpected quit') }}, 0, 0, closedPopup, closedPopup);
+  root.statusBarApps = {revision: 0};
+  const fn = new Function('root', 'Qt', 'uiRestartGeneration', 'remoteMessageID', 'profileSwitcher', 'sleepTimerDialog', 'statusBarApps',
+    'return (' + refreshSource + ')')(root, {quit() { throw Error('unexpected quit') }}, 0, 0, closedPopup, closedPopup, root.statusBarApps);
   fn();
   return root;
 }
@@ -45,4 +46,5 @@ result = apply(true, 2, true, 2);
 assert.equal(result.wakeCount, 0, 'standby must stay asleep while active');
 result = apply(false, 2, false, 2);
 assert.equal(result.wakeCount, 0, 'normal polling must not cause spurious wakes');
+assert.equal(result.statusBarApps.revision, 7, 'a new status bar revision reaches the symbols');
 console.log('Standby QML thaw/wake lifecycle: OK');

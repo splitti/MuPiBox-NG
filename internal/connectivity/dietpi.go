@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -104,4 +105,31 @@ func InterfaceHasGlobalIPv4(name string) bool {
 		}
 	}
 	return false
+}
+
+// InterfaceIsHotplug reports whether ifup@.service may bring the interface up:
+// it only accepts interfaces of the class "hotplug".
+func InterfaceIsHotplug(interfacesDir, mainFile, name string) bool {
+	for _, fp := range []string{filepath.Join(interfacesDir, name+".conf"), mainFile} {
+		for _, line := range fileLines(fp) {
+			if f := strings.Fields(line); len(f) > 1 && f[0] == "allow-hotplug" && slices.Contains(f[1:], name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// AdditionalMarker starts the line that identifies the drop-in of an adapter
+// running next to the main connection; its hardware address follows. The file
+// itself says so: every part of the box sees it without the settings, and an
+// older release that rewrites the file turns it into an ordinary adapter.
+const AdditionalMarker = "# mupibox-additional "
+
+// InterfaceIsAdditional reports whether the parent switched this adapter on in
+// addition to the main connection. After a change of the interface numbers the
+// file belongs to another adapter and does not count.
+func InterfaceIsAdditional(interfacesDir, sysClassNet, name string) bool {
+	mac := readTrimmed(filepath.Join(sysClassNet, name, "address"))
+	return mac != "" && slices.Contains(fileLines(filepath.Join(interfacesDir, name+".conf")), AdditionalMarker+strings.ToLower(mac))
 }

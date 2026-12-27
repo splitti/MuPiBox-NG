@@ -328,6 +328,7 @@ func (a *API) selectedNativeUIRotation(connectors []displayConnectorStatus, prof
 }
 
 func (a *API) registerDisplayRoutes(mux *http.ServeMux) {
+	a.registerDisplayOutputRoutes(mux, collectDisplayConnectors)
 	// Read-only and local-only: the native QML kiosk has no admin session.
 	// It needs the boot-time scene orientation before showing the player.
 	mux.HandleFunc("GET /api/ui/display-orientation", func(w http.ResponseWriter, r *http.Request) {

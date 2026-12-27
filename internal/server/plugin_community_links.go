@@ -1,8 +1,7 @@
 package server
 
-// MuPi Links / protected browser foundation.
-// Favorites are host-owned configuration. No untrusted plugin may open a
-// network URL while a request-level isolated browser is not available.
+// Settings of the links app. They belong to the box, not to the app: an app
+// can neither add an address nor open one. See plugin_links_guest.go.
 import (
 	"encoding/json"
 	"errors"
@@ -13,14 +12,29 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+
+	"mupibox/internal/linkfilter"
+	"mupibox/internal/qtguest"
+	"mupibox/internal/store"
 )
 
 type communityLink struct {
 	Title string `json:"title"`
 	URL   string `json:"url"`
+	// Symbol is one of communityLinkSymbols, empty for the globe.
+	Symbol string `json:"symbol,omitempty"`
+	// Hosts deliver parts of the page, like pictures. They cannot be visited.
+	Hosts []string `json:"hosts,omitempty"`
+	// Profiles limits a favorite to these children, empty for everybody.
+	Profiles []string `json:"profiles,omitempty"`
 }
+
+// communityLinkSymbols are drawn by CategorySymbol.qml.
+var communityLinkSymbols = []string{"animal", "bell", "book", "game", "heart", "info", "light", "moon", "music", "radio", "star"}
+
 type communityLinksConfig struct {
 	AllowedURLs []string        `json:"allowedUrls"`
 	Favorites   []communityLink `json:"favorites"`
@@ -67,6 +81,31 @@ func validateCommunityLink(raw communityLink) (communityLink, error) {
 	}
 	u.Host = strings.ToLower(u.Host)
 	raw.URL = u.String()
+	if raw.Symbol != "" && !slices.Contains(communityLinkSymbols, raw.Symbol) {
+		return raw, errors.New("unknown symbol")
+	}
+	if len(raw.Hosts) > qtguest.MaxLinkHosts {
+		return raw, fmt.Errorf("at most %d additional hosts", qtguest.MaxLinkHosts)
+	}
+	var hosts []string
+	for _, h := range raw.Hosts {
+		h = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(h)), ".")
+		if !linkfilter.ValidHost(h) {
+			return raw, fmt.Errorf("invalid additional host %q", h)
+		}
+		if !slices.Contains(hosts, h) {
+			hosts = append(hosts, h)
+		}
+	}
+	raw.Hosts = hosts
+	if len(raw.Profiles) > store.MaxParentalProfiles {
+		return raw, errors.New("too many profiles")
+	}
+	for _, id := range raw.Profiles {
+		if !store.ValidParentalProfileID(id) {
+			return raw, errors.New("invalid profile")
+		}
+	}
 	return raw, nil
 }
 func validateCommunityLinks(cfg communityLinksConfig) (communityLinksConfig, error) {
@@ -173,7 +212,19 @@ func (a *API) registerCommunityLinksRoutes(mux *http.ServeMux) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		jsonResponse(w, 200, cfg)
+		unsupported := []string{}
+		for _, link := range cfg.Favorites {
+			if _, err := qtguest.PageHosts(link.URL); err != nil {
+				unsupported = append(unsupported, link.URL)
+			}
+		}
+		jsonResponse(w, 200, struct {
+			communityLinksConfig
+			Blocked     map[string][]string `json:"blocked"`
+			Unsupported []string            `json:"unsupported"`
+			Symbols     []string            `json:"symbols"`
+			Missing     []string            `json:"missing"`
+		}{cfg, a.blockedHosts(cfg), unsupported, communityLinkSymbols, qtguest.MissingLinksComponents()})
 	})
 	mux.HandleFunc("PUT /api/admin/plugin-apps/links", func(w http.ResponseWriter, r *http.Request) {
 		if !a.requireAdminProtected(w, r) {
@@ -222,10 +273,9 @@ func (a *API) pluginCommunityLinks(w http.ResponseWriter, method string, payload
 			problem(w, 403, errors.New("URL not on parent whitelist"))
 			return
 		}
-		// A valid favorite is not enough: navigation, redirects, frame requests
-		// and subresources must be filtered by a separate isolated browser profile.
-		// Fail closed until that native intercepting runner exists.
-		problem(w, http.StatusNotImplemented, errors.New("isolated browser with request interceptor is not enabled yet"))
+		// An app never opens a page itself. The child taps in the list that
+		// the touch interface draws for the links app.
+		problem(w, http.StatusNotImplemented, errors.New("pages open from the links app on the touchscreen only"))
 		return
 	}
 	cfg, err := loadCommunityLinks()
@@ -233,6 +283,14 @@ func (a *API) pluginCommunityLinks(w http.ResponseWriter, method string, payload
 		problem(w, 500, err)
 		return
 	}
+	profile := a.parentalRuntimeSnapshot().ActiveProfile
+	seen := communityLinksConfig{AllowedURLs: []string{}, Favorites: []communityLink{}}
+	for _, link := range cfg.Favorites {
+		if linkVisible(link, profile) {
+			seen.AllowedURLs = append(seen.AllowedURLs, link.URL)
+			seen.Favorites = append(seen.Favorites, communityLink{Title: link.Title, URL: link.URL})
+		}
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	jsonResponse(w, 200, cfg)
+	jsonResponse(w, 200, seen)
 }

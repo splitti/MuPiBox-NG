@@ -40,6 +40,9 @@ func (s *Store) CreateRFIDRewardBinding(readerID, rawUID, name string, minutes i
 		return RFIDBinding{}, err
 	}
 	defer tx.Rollback()
+	if err := rfidTagFree(tx, uid, ""); err != nil {
+		return RFIDBinding{}, err
+	}
 	_, err = tx.Exec(`INSERT INTO rfid_bindings(id,reader_id,tag_uid,target_type,target_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`,
 		id, nullableString(readerID), uid, "reward-daily-time", "daily-time", now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
 	if err != nil {
@@ -206,12 +209,21 @@ func (s *Store) ChangeRFIDCardAction(id, targetType, targetID, name string, minu
 	}
 	defer tx.Rollback()
 	var oldType, uid string
-	if err := tx.QueryRow(`SELECT target_type,tag_uid FROM rfid_bindings WHERE id=?`, id).Scan(&oldType, &uid); err != nil {
+	if err := tx.QueryRow(`SELECT target_type,tag_uid FROM `+rfidAll+` WHERE id=?`, id).Scan(&oldType, &uid); err != nil {
 		return RFIDBinding{}, err
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if oldType == "reward-daily-time" && targetType != oldType {
+		if _, err := tx.Exec(`DELETE FROM rfid_reward_cards WHERE binding_id=?`, id); err != nil {
+			return RFIDBinding{}, err
+		}
+	}
+	// The reward refers to the binding, which must be in its table first.
+	if _, err := moveRFIDBindingTx(tx, id, "", targetType, targetID); err != nil {
+		return RFIDBinding{}, err
+	}
 	if targetType == "reward-daily-time" {
-		if oldType == "reward-daily-time" {
+		if oldType == targetType {
 			_, err = tx.Exec(`UPDATE rfid_reward_cards SET name=?,minutes=?,enabled=?,updated_at=? WHERE binding_id=?`, name, minutes, enabled, now, id)
 		} else {
 			var nextIssue int
@@ -221,15 +233,9 @@ func (s *Store) ChangeRFIDCardAction(id, targetType, targetID, name string, minu
     VALUES(?,?,?,?,?,?,?)`, id, name, minutes, nextIssue, enabled, now, now)
 			}
 		}
-	} else if oldType == "reward-daily-time" {
-		_, err = tx.Exec(`DELETE FROM rfid_reward_cards WHERE binding_id=?`, id)
-	}
-	if err != nil {
-		return RFIDBinding{}, err
-	}
-	_, err = tx.Exec(`UPDATE rfid_bindings SET target_type=?,target_id=?,updated_at=? WHERE id=?`, targetType, targetID, now, id)
-	if err != nil {
-		return RFIDBinding{}, err
+		if err != nil {
+			return RFIDBinding{}, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return RFIDBinding{}, err

@@ -74,6 +74,7 @@ func (a *API) registerPluginAppGrantRoutes(mux *http.ServeMux, manager *pluginap
 		if input.Permission == "optical-media" && !*input.Enabled && a.Player != nil {
 			_ = a.Player.Execute(core.Command{Action: "optical_stop"})
 		}
+		a.integrationsChanged()
 		// Revoke cached touch grants so a previously authorised local
 		// session cannot retain an old capability snapshot.
 		pluginTouchTokens.revokeApp(r.PathValue("id"))

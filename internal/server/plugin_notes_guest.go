@@ -77,7 +77,13 @@ func (a *API) serveNotesGuest(w http.ResponseWriter, r *http.Request, manager *p
 	if settings, ok, err := a.Store.LoadBoxSettings(); err == nil && ok {
 		volume = max(0, min(100, settings.Audio.StartupVolume, settings.Audio.MaxVolume))
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Minute)
+	session, end, ok := a.guests.begin(r.Context(), input.Socket)
+	if !ok {
+		notesLaunchProblem(w, 409, "launcher_rejected", "Lost Notes was closed again")
+		return
+	}
+	defer end()
+	ctx, cancel := context.WithTimeout(session, 90*time.Minute)
 	defer cancel()
 	dialer := net.Dialer{Timeout: 3 * time.Second}
 	raw, err := dialer.DialContext(ctx, "unix", qtguest.AgentSocket)
@@ -120,6 +126,8 @@ func (a *API) serveNotesGuest(w http.ResponseWriter, r *http.Request, manager *p
 		return
 	}
 	_ = conn.SetDeadline(time.Time{})
+	a.notesGuests.Add(1)
+	defer a.notesGuests.Add(-1)
 	// The HTTP connection is purely the local UI's lifecycle handle. Guest
 	// messages stay on the private agent connection and are never forwarded.
 	inputStream := struct {

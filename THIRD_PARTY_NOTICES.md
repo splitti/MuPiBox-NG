@@ -14,7 +14,7 @@ shipped as static asset files.
 
 | Component | Version | Purpose | License | Source |
 | --- | --- | --- | --- | --- |
-| github.com/mattn/go-sqlite3 | v1.14.53 | SQLite database driver (CGO) | MIT | github.com/mattn/go-sqlite3 |
+| github.com/mattn/go-sqlite3 | v1.14.55 | SQLite database driver (CGO) | MIT | github.com/mattn/go-sqlite3 |
 | github.com/coder/websocket | v1.8.16 | WebSocket client (Spotify/admin) | ISC | github.com/coder/websocket |
 | github.com/skip2/go-qrcode | v0.0.0-20200617195104-da1b6568686e | QR code generation for the on-device admin link | MIT | github.com/skip2/go-qrcode |
 | golang.org/x/sys | v0.51.0 | low-level syscalls | BSD-3-Clause | golang.org/x/sys |
@@ -22,12 +22,13 @@ shipped as static asset files.
 | github.com/miekg/dns | v1.1.27 | DNS message handling (via zeroconf) | BSD-3-Clause | github.com/miekg/dns |
 | github.com/cenkalti/backoff | v2.2.1+incompatible | retry backoff (via zeroconf) | MIT | github.com/cenkalti/backoff |
 | golang.org/x/net | v0.65.0 | IPv4/IPv6 multicast sockets (via zeroconf) | BSD-3-Clause | golang.org/x/net |
-| golang.org/x/crypto | v0.61.0 | HKDF for remote app encryption, ed25519 (via miekg/dns) | BSD-3-Clause | golang.org/x/crypto |
+| golang.org/x/crypto | v0.62.0 | HKDF for remote app encryption, ed25519 (via miekg/dns) | BSD-3-Clause | golang.org/x/crypto |
 | Sendspin player (MuPiBox variant) | v1.8.2-mupibox.6 | Music Assistant playback, separate process; downstream cubic volume curve and monotonic synchronization | Apache-2.0; linked module licenses in `LICENSES/sendspin-dependencies.txt` | github.com/Sendspin/sendspin-go, pinned commit 830294f67f2a19607a7cdab0e11a3a3f71bd2749; patches in `patches/sendspin-v1.8.2-mupibox-volume.patch`, `patches/sendspin-v1.8.2-mupibox-clock.patch` and `patches/sendspin-v1.8.2-mupibox-discovery.patch`, `patches/sendspin-v1.8.2-mupibox-dependencies.patch`, `patches/sendspin-v1.8.2-mupibox-idle.patch`, `patches/sendspin-v1.8.2-mupibox-order.patch` (included under LICENSES in device packages) |
 | github.com/eclipse/paho.mqtt.golang | v1.5.2 | MQTT client | EPL-2.0 OR EDL-1.0 | github.com/eclipse/paho.mqtt.golang (LICENSES/paho-mqtt-*.txt) |
 | github.com/gorilla/websocket | v1.5.3 | MQTT WebSocket dependency | BSD-2-Clause | github.com/gorilla/websocket (LICENSES/gorilla-websocket.txt) |
 | golang.org/x/sync | v0.19.0 | MQTT synchronization | BSD-3-Clause | golang.org/x/sync (LICENSES/go-x-sync.txt) |
 | Optional Sendspin C++ receiver | v1.0.1-mupibox.2 | Separate process for encrypted Music Assistant playback | Apache-2.0, with upstream dependency terms | LICENSES/sendspin-cpp-dependencies.txt; patches/ and scripts/build-sendspin-cpp-bookworm.sh |
+| lego, in the separate program `mupibox-acme` | v5.10.3 | Optional Let's Encrypt certificate over DNS-01; runs only while the feature is switched on | MIT; linked modules under MIT, BSD, Apache-2.0 and MPL-2.0 (hashicorp/go-retryablehttp, hashicorp/go-cleanhttp, nrdcg/desec), all unmodified, texts and source locations in `LICENSES/mupibox-acme-dependencies.txt` | github.com/go-acme/lego |
 | Go standard library and runtime | toolchain used for the release build | compiled into every MuPiBox binary | BSD-3-Clause (same text as golang.org/x/sys) | go.dev |
 | Press Start 2P font | — | retro theme UI font (`ui/qtquick/assets/PressStart2P-Regular.ttf`) | SIL Open Font License 1.1 | scripts/press-start-2p.txt |
 | wterm DOM renderer + Ghostty/WASM VT core | 0.5.5 | On-demand browser shell renderer (webui/static/admin/vendor/wterm), bundled from @wterm/dom, @wterm/core and @wterm/ghostty | Apache-2.0 | github.com/vercel-labs/wterm (LICENSES/wterm-apache-2.0.txt) |
@@ -395,6 +396,12 @@ Full OFL 1.1 text: `LICENSES/press-start-2p.txt` (must ship alongside the
 font file in any release artifact; the OFL forbids selling the font by
 itself but permits bundling it with software, which is what MuPiBox does).
 
+### Code ported from MuPiBox Classic
+
+The PN5180 reader (`internal/rfid/pn5180_spi_linux.go`) is a Go port of
+`extensions/nfc/pn5180.py` from MuPiBox Classic (github.com/splitti/MuPiBox),
+MIT License, Copyright MuPiBox.de (`LICENSES/mupibox-classic-mit.txt`).
+
 ## B. Downloaded from upstream by the installer (never bundled)
 
 MuPiBox's own tarball/artifact never contains these; the installer causes
@@ -556,6 +563,23 @@ directly imported/used it in-process, which is a materially different
 situation from invoking an independent tool like `mpv` as a subprocess.
 Replaced with MuPiBox's own `ui/qtquick/MupiKeyboard.qml`, which is covered
 by the PolyForm Noncommercial License 1.0.0).
+
+### Downloaded only when parents set up the TIDAL app
+
+Nothing of this is part of a MuPiBox-NG package. When parents set up the
+optional TIDAL app, the box downloads these exact files from PyPI, checked by
+hash (`internal/tidalapp/requirements.lock`), into a folder of their own. A
+separate Python process uses them unmodified; removing the setup deletes them.
+
+| Component | Version | License |
+| --- | --- | --- |
+| tidalapi | 0.8.11 | LGPL-3.0-or-later |
+| certifi | 2026.11.20 | MPL-2.0 |
+| requests | 2.34.2 | Apache-2.0 |
+| python-dateutil | 2.9.0.post0 | Apache-2.0 / BSD-3-Clause |
+| idna, isodate | 3.22, 0.7.2 | BSD-3-Clause |
+| typing-extensions | 4.16.0 | PSF-2.0 |
+| charset-normalizer, mpegdash, pyaes, ratelimit, six, urllib3 | 3.5.3, 0.4.1, 1.6.1, 2.2.1, 1.17.0, 2.8.0 | MIT |
 
 ## MuPiBox-NG's own code and original assets
 

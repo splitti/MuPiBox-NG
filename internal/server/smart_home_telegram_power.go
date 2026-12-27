@@ -30,9 +30,14 @@ func telegramPowerConfigKey(c telegramSettings) string {
 	return hex.EncodeToString(sum[:])
 }
 func (a *API) schedulePowerWithReason(ctx context.Context, action, reason string) error {
+	if action == "poweroff" || action == "reboot" {
+		a.wledPoweroff()
+	}
 	err := a.Connectivity.SchedulePower(ctx, action)
 	if err == nil {
 		a.recordTelegramPowerEvent(action, reason)
+	} else {
+		a.wledPowerFailed()
 	}
 	return err
 }

@@ -1,8 +1,8 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 const fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
-const source=fs.readFileSync(path.join(__dirname,"plugin-apps.js"),"utf8");
+const source=fs.readFileSync(path.join(__dirname,"../static/admin/plugin-apps.js"),"utf8");
 const start=source.indexOf("  const packagedCatalogIcons=new Set([");
-const stop=source.indexOf("  function renderCatalog(entries,installed){",start);
+const stop=source.indexOf("  const switchText = {",start);
 if(start<0||stop<0)throw Error("Unable to locate catalog artwork renderer");
 const code=source.slice(start,stop);
 function render(app,installed=[]){
@@ -20,7 +20,7 @@ test("installed card and catalog card use identical package cover",()=>{
  const installed={id:"community.mupi-wasserschlacht",name:"MuPi Water Battle",cover:"cover.jpg"};
  const listed={id:installed.id,name:installed.name,icon:"examples/mupi-wasserschlacht/cover.jpg"};
  const a=render(installed,[installed]),b=render(listed,[installed]);
- assert.equal(a.img.src,"/api/plugin-apps/assets/community.mupi-wasserschlacht/cover.jpg");
+ assert.equal(a.img.src,"/api/admin/plugin-apps/community.mupi-wasserschlacht/cover");
  assert.equal(b.img.src,a.img.src);
 });
 test("uninstalled card chooses vetted official manifest cover before bundled thumbnail",()=>{

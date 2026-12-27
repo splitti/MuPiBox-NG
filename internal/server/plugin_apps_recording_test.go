@@ -428,3 +428,75 @@ func TestRecordingCapabilityNeedsBothPermissions(t *testing.T) {
 		}
 	}
 }
+
+// A paired browser gets the permission and the file, and plays it itself. The
+// box, its player and its speech slot stay out of it.
+func TestSharedBrowserPlaysRecordingsItself(t *testing.T) {
+	rig := newRecordingRig(t)
+	bridge := func(id, body string, directories []string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/plugin-apps/share/"+id+"/bridge", strings.NewReader(body))
+		w := httptest.NewRecorder()
+		rig.api.handlePluginAppBridgeForView(w, req, rig.manager, id, true, directories)
+		return w
+	}
+	play := func(id, file string, directories []string) int {
+		return bridge(id, `{"method":"audio.recording.play","payload":{"path":"`+file+`"}}`, directories).Code
+	}
+	books := []string{"books"}
+	for file, want := range map[string]int{
+		"books/page1.ogg": 200, "books/page2.webm": 200, "books/playlist.ogg": 404, "books/song.mp3": 404,
+		"books/missing.ogg": 404, "books/link.ogg": 404, "private/page1.ogg": 404, "../books/page1.ogg": 404,
+	} {
+		if got := play(recordingApp, file, books); got != want {
+			t.Errorf("%s: %d, want %d", file, got, want)
+		}
+	}
+	if got := play(recordingApp, "books/page1.ogg", nil); got != 403 {
+		t.Error("without the approved folders:", got)
+	}
+	if got := play(recordingOther, "accessoires/own.ogg", []string{"accessoires"}); got != 403 {
+		t.Error("without the audio permission:", got)
+	}
+	for _, method := range []string{"stop", "wait", "status"} { // answered by the browser
+		if w := bridge(recordingApp, `{"method":"audio.recording.`+method+`","payload":{}}`, books); w.Code != 403 {
+			t.Error(method, w.Code)
+		}
+	}
+	if rig.backend() != nil {
+		t.Fatal("the box started a player")
+	}
+	available := func(id string, directories []string) bool {
+		var caps struct {
+			Methods []struct {
+				Method    string
+				Available bool
+			}
+		}
+		if err := json.Unmarshal(bridge(id, `{"method":"host.capabilities"}`, directories).Body.Bytes(), &caps); err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range caps.Methods {
+			if m.Method == "audio.recording.play" {
+				return m.Available
+			}
+			if m.Available && (m.Method == "audio.note" || m.Method == "tts.speak") {
+				t.Fatal("box audio offered to a browser:", m.Method)
+			}
+		}
+		return false
+	}
+	if !available(recordingApp, books) || available(recordingApp, nil) || available(recordingOther, []string{"accessoires"}) {
+		t.Fatal("the app cannot tell whether the browser may play")
+	}
+	settings, _, err := rig.db.LoadBoxSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Services.CommunityApps.Enabled = false
+	if err := rig.db.SaveBoxSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	if got := play(recordingApp, "books/page1.ogg", books); got != 403 {
+		t.Error("with community apps switched off:", got)
+	}
+}

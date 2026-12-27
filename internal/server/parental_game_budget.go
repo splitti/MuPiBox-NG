@@ -160,6 +160,14 @@ func (a *API) recordGameActivity(id string, now time.Time) {
 	}
 }
 
+// communityAppRunning says whether the app is on the box's screen now. The
+// local UI reports the shown app every two seconds.
+func (a *API) communityAppRunning(id string, now time.Time) bool {
+	a.gameActivityMu.Lock()
+	defer a.gameActivityMu.Unlock()
+	return id != "" && a.gameActivityID == id && now.Sub(a.gameActivityAt) <= 6*time.Second
+}
+
 func (a *API) gameActivityStatus(id string, now time.Time) map[string]any {
 	settings := a.parentalSettings()
 	runtime := a.parentalRuntimeSnapshot()

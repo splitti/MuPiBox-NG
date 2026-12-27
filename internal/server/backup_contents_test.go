@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -51,6 +52,9 @@ func newBackupFixture(t *testing.T) *backupFixture {
 	originalSounds := systemSoundDir
 	systemSoundDir = filepath.Join(dir, "sounds")
 	t.Cleanup(func() { systemSoundDir = originalSounds })
+	t.Setenv("MUPIBOX_PLUGIN_APPS_DIR", filepath.Join(dir, "plugin-apps"))
+	t.Setenv("MUPIBOX_THEMES_DIR", filepath.Join(dir, "themes"))
+	t.Setenv("MUPIBOX_PLUGIN_SHARED_ROOT", filepath.Join(dir, "shared"))
 	state := filepath.Join(dir, "state")
 	music := filepath.Join(dir, "music")
 	offline := filepath.Join(dir, "offline")
@@ -93,11 +97,12 @@ func newBackupFixture(t *testing.T) *backupFixture {
 
 func (f *backupFixture) download(t *testing.T, media bool) []byte {
 	t.Helper()
-	path := "/api/admin/backup"
-	if media {
-		path += "?include_media=true"
-	}
-	request := httptest.NewRequest(http.MethodGet, path, nil)
+	return f.downloadQuery(t, "include_media="+strconv.FormatBool(media))
+}
+
+func (f *backupFixture) downloadQuery(t *testing.T, query string) []byte {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodGet, "/api/admin/backup?"+query, nil)
 	request.AddCookie(f.session)
 	rec := httptest.NewRecorder()
 	f.handler.ServeHTTP(rec, request)
@@ -108,6 +113,11 @@ func (f *backupFixture) download(t *testing.T, media bool) []byte {
 }
 
 func (f *backupFixture) restore(t *testing.T, archive []byte, media bool) *httptest.ResponseRecorder {
+	t.Helper()
+	return f.restoreQuery(t, archive, "include_media="+strconv.FormatBool(media))
+}
+
+func (f *backupFixture) restoreQuery(t *testing.T, archive []byte, query string) *httptest.ResponseRecorder {
 	t.Helper()
 	var upload bytes.Buffer
 	writer := multipart.NewWriter(&upload)
@@ -121,11 +131,7 @@ func (f *backupFixture) restore(t *testing.T, archive []byte, media bool) *httpt
 	if err = writer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	path := "/api/admin/restore?include_media=false"
-	if media {
-		path = "/api/admin/restore?include_media=true"
-	}
-	request := httptest.NewRequest(http.MethodPost, path, &upload)
+	request := httptest.NewRequest(http.MethodPost, "/api/admin/restore?"+query, &upload)
 	request.Header.Set("Content-Type", writer.FormDataContentType())
 	request.AddCookie(f.session)
 	rec := httptest.NewRecorder()
@@ -154,7 +160,7 @@ func TestBackupRestoresUserFilesOutsideTheDatabase(t *testing.T) {
 	f := newBackupFixture(t)
 	full := f.download(t, true)
 	want := []string{
-		"database/mupibox.db",
+		"database/mupibox.db", "files/apps/index.json",
 		"files/artwork/0123abcd.jpg",
 		"files/offline-podcasts/ep1.json", "files/offline-podcasts/ep1.mp3",
 		"files/sounds/custom_ab12.json", "files/sounds/custom_ab12.mp3",

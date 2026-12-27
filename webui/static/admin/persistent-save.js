@@ -5,7 +5,7 @@
 // through that endpoint. Their existing button remains the only entry point.
 const ADMIN_SPECIAL_SAVE_IDS=[
  'save-password','save-system-password','hostname-save','additional-hostnames-save','timezone-save',
- 'save-network-adapter','connect-wifi','save-samba','splash-designer-save-draft','splash-designer-save-active',
+ 'save-samba','splash-designer-save-draft','splash-designer-save-active',
  'jellyfin-save-token','music-assistant-save-token','gallery-immich-save-key',
  'nas-save','spotify-save-client-id','spotify-save-soloist-key','eq-save',
  'audio-save-soundcard','audio-save-device','rfid-save-binding',

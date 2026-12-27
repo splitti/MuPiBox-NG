@@ -44,6 +44,8 @@ func (a *API) homeItemsForRow(row HomeRowConfig) []HomeItem {
 		items = a.radioItemsForRow(row)
 	case "music-assistant", "jellyfin":
 		items = a.externalContentItemsForRow(row)
+	case absProvider:
+		items = a.audiobookshelfItemsForRow(row)
 	case "tidal":
 		items = a.tidalHomeItemsForRow(row)
 	case "podcast":

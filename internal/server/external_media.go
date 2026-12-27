@@ -3,6 +3,9 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,6 +35,9 @@ type externalSearchItem struct {
 	Name        string `json:"name"`
 	Subtitle    string `json:"subtitle,omitempty"`
 	Cover       string `json:"cover,omitempty"`
+	// Creator is the artist alone, used to recognise the same work at
+	// several providers.
+	Creator string `json:"-"`
 }
 
 type externalContentCreateRequest struct {
@@ -286,6 +292,16 @@ func maImageURL(item maMediaItem) string {
 	return ""
 }
 
+func maCreator(item maMediaItem) string {
+	names := []string{}
+	for _, artist := range item.Artists {
+		if name := strings.TrimSpace(artist.Name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
 func maSubtitle(item maMediaItem) string {
 	parts := make([]string, 0, 2)
 	if len(item.Artists) > 0 {
@@ -319,7 +335,7 @@ func normalizeMAItem(item maMediaItem, fallbackType string) externalSearchItem {
 		Provider: "music-assistant", MediaType: mediaType,
 		ProviderID: providerID, ProviderURI: providerURI,
 		Name: strings.TrimSpace(item.Name), Subtitle: maSubtitle(item),
-		Cover: maImageURL(item), Source: strings.TrimSpace(item.Provider),
+		Cover: maImageURL(item), Source: strings.TrimSpace(item.Provider), Creator: maCreator(item),
 	}
 }
 
@@ -768,13 +784,20 @@ func jellyfinCoverPath(item jellyfinItem) string {
 	return "/api/external/jellyfin/image/" + url.PathEscape(item.ID) + "?tag=" + url.QueryEscape(item.PrimaryImageTag)
 }
 
+func jellyfinCreator(item jellyfinItem) string {
+	if artist := strings.TrimSpace(item.AlbumArtist); artist != "" {
+		return artist
+	}
+	return strings.Join(item.Artists, ", ")
+}
+
 func normalizeJellyfinItem(item jellyfinItem) externalSearchItem {
 	mediaType := jellyfinType(item)
 	return externalSearchItem{
 		Provider: "jellyfin", MediaType: mediaType, ProviderID: item.ID,
 		ProviderURI: "jellyfin://" + mediaType + "/" + item.ID,
 		Name:        strings.TrimSpace(item.Name), Subtitle: jellyfinSubtitle(item),
-		Cover: jellyfinCoverPath(item), Source: "Jellyfin",
+		Cover: jellyfinCoverPath(item), Source: "Jellyfin", Creator: jellyfinCreator(item),
 	}
 }
 
@@ -1087,6 +1110,23 @@ func (a *API) proxyExternalImage(w http.ResponseWriter, r *http.Request, provide
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, io.LimitReader(resp.Body, 8<<20))
+}
+
+// jellyfinStreamURL is the address the local player streams from. It carries a
+// key made at every start: the box's web port forwards to the core, so a
+// request from the network looks like one from the box itself.
+func (a *API) jellyfinStreamURL(itemID string) string {
+	return "http://127.0.0.1:8090/api/external/jellyfin/stream/" + a.localStreamKey() + "/" + url.PathEscape(itemID)
+}
+
+func (a *API) localStreamKey() string {
+	a.streamKeyOnce.Do(func() {
+		raw := make([]byte, 16)
+		if _, err := rand.Read(raw); err == nil {
+			a.streamKey = hex.EncodeToString(raw)
+		}
+	})
+	return a.streamKey
 }
 
 func (a *API) proxyJellyfinAudio(w http.ResponseWriter, r *http.Request, itemID string) {
@@ -1460,7 +1500,7 @@ func (a *API) registerExternalMediaRoutes(mux *http.ServeMux) {
 			problem(w, http.StatusConflict, err)
 			return
 		}
-		streamURL := "http://127.0.0.1:8090/api/external/jellyfin/stream/" + url.PathEscape(body.ProviderID)
+		streamURL := a.jellyfinStreamURL(body.ProviderID)
 		cmd := core.Command{
 			Action: "jellyfin", StreamURL: streamURL, TrackID: "jellyfin:" + body.ProviderID,
 			Title: body.Name, Cover: body.Cover, ContextID: "jellyfin", ContextTitle: "Jellyfin",
@@ -1481,7 +1521,12 @@ func (a *API) registerExternalMediaRoutes(mux *http.ServeMux) {
 		a.proxyExternalImage(w, r, provider, r.PathValue("id"))
 	})
 
-	mux.HandleFunc("GET /api/external/jellyfin/stream/{id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/external/jellyfin/stream/{key}/{id}", func(w http.ResponseWriter, r *http.Request) {
+		key := a.localStreamKey()
+		if key == "" || subtle.ConstantTimeCompare([]byte(r.PathValue("key")), []byte(key)) != 1 || !requestIsLoopback(r) {
+			problem(w, http.StatusForbidden, errors.New("local player only"))
+			return
+		}
 		a.proxyJellyfinAudio(w, r, r.PathValue("id"))
 	})
 }

@@ -175,7 +175,7 @@
     if(Array.from(selector.options).some(o=>o.value===previous))selector.value=previous;
     stylePreview();
   }
-  function cardFor(pack, isCatalog) {
+  function cardFor(pack) {
     const card = dom('article', null, 'plugin-app-card plugin-catalog-card');
     const info = dom('div',null,'plugin-app-details');
     info.append(dom('strong',pack.name));
@@ -187,30 +187,11 @@
       img.alt = '';
       img.loading = 'lazy';
       img.style.cssText = 'width:160px;max-width:100%;aspect-ratio:5/3;object-fit:cover;border-radius:8px';
-      if (!isCatalog) img.src = '/api/themes/'+encodeURIComponent(pack.id)+'/assets/'+pack.preview;
-      if (!isCatalog) info.prepend(img);
+      img.src = '/api/themes/'+encodeURIComponent(pack.id)+'/assets/'+pack.preview;
+      info.prepend(img);
     }
     const controls = dom('div',null,'plugin-app-actions');
-    if (isCatalog) {
-      const local = installed.find(p => p.id === pack.id);
-      const matching = local && local.version === pack.version;
-      const action = dom('button',matching?t('theme_status_installed'):local?t('theme_action_update'):t('theme_action_install'));
-      action.type = 'button'; action.disabled = !!matching;
-      action.addEventListener('click',async () => {
-        if (!confirm(t('theme_confirm_install'))) return;
-        action.disabled = true;
-        try {
-          await req('/api/admin/themes/catalog/'+encodeURIComponent(pack.id)+'/install',{
-            method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({version:pack.version,sha256:pack.sha256})
-          });
-          status(t('theme_status_install_done'));
-          await refreshInstalled();
-          await refreshCatalog();
-        } catch (e) {status(e.message,true)} finally {action.disabled=false}
-      });
-      controls.append(action);
-    } else {
+    {
       const choose = dom('button',t('theme_action_use'));
       choose.type='button';
       choose.addEventListener('click',() => {
@@ -243,7 +224,7 @@
     const target=$('community-themes-installed');
     if(target){
       target.replaceChildren();
-      installed.forEach(x=>target.append(cardFor(x,false)));
+      installed.forEach(x=>target.append(cardFor(x)));
       if (!installed.length) target.append(dom('p',t('theme_empty_installed'),'hint'));
     }
     syncSelector();
@@ -258,20 +239,24 @@
     }
     stylePreview();
   }
-  async function refreshCatalog() {
-    const target=$('community-themes-catalog');
-    if (!target) return;
-    target.replaceChildren(dom('p',t('theme_catalog_loading'),'hint'));
-    try {
+  // The community store offers the themes of the official catalog.
+  window.mupiThemes={
+    async load(){
+      await refreshInstalled();
       const data=await req('/api/admin/themes/catalog');
       catalog=Array.isArray(data.themes)?data.themes:[];
-      target.replaceChildren();
-      catalog.forEach(p=>target.append(cardFor(p,true)));
-      if(!catalog.length)target.append(dom('p',t('theme_catalog_empty'),'hint'));
-    }catch(e){
-      target.replaceChildren(dom('p',t('theme_catalog_unavailable'),'hint'));
+      return {catalog,installed};
+    },
+    async install(pack){
+      if(!confirm(t('theme_confirm_install')))return;
+      await req('/api/admin/themes/catalog/'+encodeURIComponent(pack.id)+'/install',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({version:pack.version,sha256:pack.sha256})
+      });
+      status(t('theme_status_install_done'));
+      await refreshInstalled();
     }
-  }
+  };
   async function install() {
     const input=$('community-themes-upload'), file=input?.files?.[0];
     if(!file){status(t('theme_select_package'),true);return}
@@ -301,12 +286,8 @@
     $('theme-night-reset')?.addEventListener('click',()=>void saveNightSettings(true));
     document.addEventListener('mupibox-admin-ready',()=>{nightThemeID='';void refreshInstalled().catch(e=>status(e.message,true))});
     void refreshInstalled().catch(e=>status(e.message,true));
-    window.addEventListener('hashchange',()=>{
-      if(location.hash.includes('/plugins'))void refreshCatalog();
-    });
-    if(location.hash.includes('/plugins')) void refreshCatalog();
   });
   async function refresh(){
-    try{await refreshInstalled();await refreshCatalog();status('')}catch(e){status(e.message,true)}
+    try{await refreshInstalled();status('')}catch(e){status(e.message,true)}
   }
 })();

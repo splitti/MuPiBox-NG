@@ -23,17 +23,19 @@ fi
 command -v "${CC:-cc}" >/dev/null || { echo "Required C compiler not found" >&2; exit 2; }
 stage="$(mktemp -d -- "$(dirname "$out")/.mupi-build.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
-for cmd in mupibox mupibox-system-agent mupibox-updater mupi-update mupibox-boot-confirm; do
+for cmd in mupibox mupibox-system-agent mupibox-updater mupi-update mupibox-boot-confirm mupibox-classic-migrate; do
     cgo=0
     [[ "$cmd" != mupibox ]] || cgo=1
     CGO_ENABLED="$cgo" go build -buildvcs=false -trimpath -ldflags "-X main.version=$version" -o "$stage/$cmd" "./cmd/$cmd"
 done
+# A module of its own: its dependencies stay out of the programs above.
+(cd cmd/mupibox-acme && CGO_ENABLED=0 go build -mod=readonly -buildvcs=false -trimpath -ldflags "-s -w -X main.version=$version" -o "$stage/mupibox-acme" .)
 printf '%s\n' "$version" > "$stage/VERSION"
 if git rev-parse --verify HEAD >/dev/null 2>&1; then
     git rev-parse HEAD > "$stage/SOURCE_COMMIT"
     if [[ -n "$(git status --porcelain)" ]]; then printf '%s\n' 'dirty source tree; not an official release' > "$stage/BUILD_STATUS"; fi
 fi
-(cd "$stage"; sha256sum mupibox mupibox-system-agent mupibox-updater mupi-update mupibox-boot-confirm > SHA256SUMS)
+(cd "$stage"; sha256sum mupibox mupibox-system-agent mupibox-updater mupi-update mupibox-boot-confirm mupibox-classic-migrate mupibox-acme > SHA256SUMS)
 [[ ! -e "$out" && ! -L "$out" ]] || { echo "Output already exists" >&2; exit 2; }
 mv -T -- "$stage" "$out"
 trap - EXIT

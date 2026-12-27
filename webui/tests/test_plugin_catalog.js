@@ -16,6 +16,9 @@ class FakeElement{
  }
  append(...children){this.children.push(...children)}
  replaceChildren(...children){this.children=children}
+ close(){}
+ showModal(){}
+ remove(){}
  setAttribute(name,value){this.attributes[name]=String(value)}
  addEventListener(event,cb){this.listeners[event]=cb}
  click(){return this.listeners.click?.()}
@@ -26,8 +29,12 @@ function traverse(e,predicate){
  return null;
 }
 function setup(initialInstalled=[],catalogOffline=false,withPrerequisites=false,likesOffline=false){
- const elements=Object.fromEntries(['plugin-apps-category-tiles','plugin-apps-search','plugin-apps-view','plugin-apps-update-all','plugin-apps-catalog','plugin-apps-status','plugin-apps-catalog-status','plugin-apps-refresh','plugin-apps-sort','plugin-apps-category','plugin-apps-install','plugin-apps-upload','plugin-apps-prerequisites-status','plugin-apps-install-webengine','plugin-apps-repair-camera','plugin-apps-rating-erase'].map(id=>[id,new FakeElement('div',id)]));
+ const elements=Object.fromEntries(['plugin-apps-category-tiles','plugin-apps-search','plugin-apps-view','plugin-apps-update-all','plugin-apps-catalog','plugin-apps-status','plugin-apps-catalog-status','plugin-apps-refresh','plugin-apps-sort','plugin-apps-install','plugin-apps-upload','plugin-apps-prerequisites-status','plugin-apps-install-webengine','plugin-apps-repair-camera','plugin-apps-rating-erase'].map(id=>[id,new FakeElement('div',id)]));
  const handlers={};
+ const themes={catalog:[],installed:[]};
+ const integrations={value:{}};
+ const body=new FakeElement('body');
+ const job={value:null};
  const requests=[];
  const fail={install:false,enabled:false,remove:false};
  const published=[{id:'community.tictactoe',name:'Tic Tac Toe',version:'0.1.0',author:'MuPiBox Community',description:'Two players',category:'games',permissions:['storage','controller'],sha256:'a'.repeat(64)},{id:'official.klang-memory',name:'Klang-Memory',version:'0.1.0',author:'MuPiBox Team',description:'Sound game',category:'games',permissions:['storage','controller','audio'],sha256:'b'.repeat(64)}];
@@ -35,12 +42,14 @@ function setup(initialInstalled=[],catalogOffline=false,withPrerequisites=false,
  const likes={};const counts={};
  const grants=Object.fromEntries(local.map(app=>[app.id,Object.fromEntries((app.permissions||[]).map(p=>[p,true]))]));
  const doc={
+  body,
   documentElement:{lang:'de'},
   getElementById:id=>elements[id]||null,
   createElement:tag=>new FakeElement(tag),
   createTextNode:text=>({textContent:text,children:[]}),
   addEventListener:(type,fn)=>handlers[type]=fn
  };
+ const routes=[];
  const window={
   addEventListener:(type,fn)=>handlers[type]=fn,
   confirm:()=>true,open:()=>{},location:{href:''}
@@ -52,6 +61,9 @@ function setup(initialInstalled=[],catalogOffline=false,withPrerequisites=false,
   };
   if(url==='/api/admin/plugin-apps/prerequisites/webengine/install' || url==='/api/admin/plugin-apps/prerequisites/camera/permissions')
    return{ok:true,status:202,json:async()=>({started:true})};
+  if(url==='/api/admin/integrations')return{ok:true,status:200,json:async()=>({integrations:integrations.value})};
+  if(url.startsWith('/api/admin/integrations/'))return{ok:true,status:200,json:async()=>({})};
+  if(url==='/api/admin/plugin-apps/updates/job')return{ok:true,status:200,json:async()=>({job:job.value})};
   if(url==='/api/admin/plugin-apps')return{ok:true,status:200,json:async()=>({apps:local})};
   if(/\/api\/admin\/plugin-apps\/[^/]+\/enabled$/.test(url)){
    if(fail.enabled)return{ok:false,status:500,json:async()=>({error:'toggle failed'})};
@@ -103,7 +115,7 @@ function setup(initialInstalled=[],catalogOffline=false,withPrerequisites=false,
    if(JSON.parse(options.body).liked){likes[id]=true;counts[id]=1;}else{delete likes[id];counts[id]=0;}
    return{ok:true,status:200,json:async()=>({likes:{...likes},liked:!!likes[id],count:counts[id],app_id:id})};
   }
-  if(url==='/api/admin/plugin-apps/catalog'){
+  if(url==='/api/admin/plugin-apps/catalog'||url==='/api/admin/plugin-apps/catalog?fresh=1'){
    if(catalogOffline)return{ok:false,status:502,json:async()=>({error:'offline'})};
    return{ok:true,status:200,json:async()=>({schema:1,apps:published})};
   }
@@ -128,25 +140,32 @@ function setup(initialInstalled=[],catalogOffline=false,withPrerequisites=false,
   }
   return{ok:false,status:404,json:async()=>({error:'unexpected route'})};
  };
+ window.mupiStore=require('../static/admin/store-model.js');
+ window.mupiThemes={load:async()=>({catalog:[...themes.catalog],installed:[...themes.installed]}),
+  install:async pack=>themes.installed.push({id:pack.id,name:pack.name,version:pack.version})};
+ window.setTimeout=()=>0;
+ const de=JSON.parse(fs.readFileSync(path.join(ROOT,'locales','de.json'),'utf8'));
  const code=fs.readFileSync(path.join(ROOT,'plugin-apps.js'),'utf8');
- vm.runInNewContext(code,{window,document:doc,navigator:{language:'de'},location:{hash:'#providers/plugins'},fetch,FormData:class {},console,encodeURIComponent,setTimeout:()=>0},{filename:'plugin-apps.js'});
+ vm.runInNewContext(code,{window,t:(key,fallback)=>de[key]||fallback||key,navigateAdmin:(...route)=>routes.push(route),document:doc,navigator:{language:'de'},location:{hash:'#providers/plugins'},fetch,FormData:class {},console,encodeURIComponent,setTimeout:()=>0},{filename:'plugin-apps.js'});
  const init=handlers.DOMContentLoaded;
  handlers.DOMContentLoaded=()=>{init();handlers['mupibox-admin-route']({detail:{view:'providers',subview:'plugins'}})};
- return{elements,handlers,requests,local,published,likes,counts,window,fail};
+ return{integrations,body,themes,job,routes,elements,handlers,requests,local,published,likes,counts,window,fail};
 }
 const flush=()=>new Promise(done=>setTimeout(done,30));
+const named=(ctx,name)=>ctx.elements['plugin-apps-catalog'].children.find(c=>c.children[1]?.children[0]?.textContent===name);
+const primary=card=>traverse(card,e=>e.tagName==='BUTTON'&&String(e.className).includes('store-primary'));
+const chip=(ctx,label)=>ctx.elements['plugin-apps-category-tiles'].children.find(e=>e.textContent===label);
+const stateOf=card=>traverse(card,e=>e.className==='store-state');
 
-test('catalog switch installs and activates in the same card without a duplicate entry',async()=>{
+test('the card installs in place; the switch appears in the details of an installed app',async()=>{
  const ctx=setup();
  ctx.handlers.DOMContentLoaded();await flush();
  assert.equal(ctx.elements['plugin-apps-catalog'].children.length,2);
- const first=ctx.elements['plugin-apps-catalog'].children[1];
- assert.equal(ctx.elements['plugin-apps-catalog'].children[0].children[1].children[0].textContent,'Klang-Memory');
- const toggle=traverse(first,e=>e.tagName==='INPUT'&&e.attributes.role==='switch');
- assert.equal(toggle.checked,false);
- assert.ok(traverse(first,e=>e.textContent==='Installieren & aktivieren'));
+ const first=named(ctx,'Tic Tac Toe');
+ assert.equal(primary(first).textContent,'Installieren');
+ assert.equal(traverse(first,e=>e.attributes?.role==='switch'),null);
  assert.equal(traverse(first,e=>e.className==='plugin-app-installed-settings'),null);
- toggle.checked=true;await toggle.listeners.change();await flush();
+ await primary(first).click();await flush();
  assert.equal(ctx.local.length,1);
  assert.equal(ctx.local[0].id,'community.tictactoe');
  assert.equal(ctx.local[0].enabled,true);
@@ -154,8 +173,10 @@ test('catalog switch installs and activates in the same card without a duplicate
  const installed=ctx.requests.findIndex(r=>r.url.endsWith('/install'));
  assert.ok(inspected>=0 && installed>inspected,'package permission review must precede install');
  assert.equal(ctx.elements['plugin-apps-catalog'].children.length,2,'installed app is rendered only once');
- const card=ctx.elements['plugin-apps-catalog'].children[1];
- assert.equal(traverse(card,e=>e.tagName==='INPUT'&&e.attributes.role==='switch').checked,true);
+ const card=named(ctx,'Tic Tac Toe');
+ assert.equal(primary(card).textContent,'Öffnen');
+ assert.equal(stateOf(card).textContent,'Aktiv');
+ assert.equal(traverse(card,e=>e.attributes?.role==='switch').checked,true);
  assert.ok(traverse(card,e=>e.className==='plugin-app-installed-settings'));
  assert.ok(traverse(card,e=>e.tagName==='SUMMARY'&&e.textContent.includes('Weitere Einstellungen')));
  assert.ok(!ctx.requests.some(r=>r.url==='/api/admin/plugin-apps/install'),'manual endpoint should not be used by catalog');
@@ -199,7 +220,7 @@ test('category filter, category sort and localized category labels',async()=>{
  const catalog=ctx.elements['plugin-apps-catalog'];
  const names=()=>catalog.children.map(c=>c.children[1].children[0].textContent);
  assert.deepEqual(names(),['Schach','Klang-Memory','Tic Tac Toe']);
- const filter=ctx.elements['plugin-apps-category'];
+ const filter={listeners:{change:({target:{value}})=>chip(ctx,{learning:'Lernen',games:'Spiele',all:'Alle',tools:'Werkzeuge',other:'Sonstiges',creative:'Kreativ'}[value]).click()}};
  filter.listeners.change({target:{value:'learning'}});
  assert.deepEqual(names(),['Klang-Memory']);
  const label=traverse(catalog.children[0],e=>e.className==='plugin-catalog-category');
@@ -211,6 +232,7 @@ test('category filter, category sort and localized category labels',async()=>{
  assert.deepEqual(names(),['Schach','Klang-Memory','Tic Tac Toe']);
  ctx.published.push({id:'community.funny-mupi',name:'Funny MuPi',version:'0.1.0',author:'MuPiBox Community',description:'Witze',category:'other',permissions:[],sha256:'d'.repeat(64)});
  ctx.published.push({id:'official.utility',name:'Tool',version:'0.1.0',author:'MuPiBox Community',description:'Tool',category:'tools',permissions:[],sha256:'e'.repeat(64)});
+ ctx.elements['plugin-apps-search'].listeners.input({target:{value:''}});
  filter.listeners.change({target:{value:'tools'}});
  assert.deepEqual(names(),['Tool'],'tools filter includes official utility apps');
  filter.listeners.change({target:{value:'other'}});
@@ -318,9 +340,9 @@ test('manual uses a fixed corner book icon without changing card actions or no-R
  assert.match(manual.href,/MuPiBox-NG-Plugins\/blob\/main\/examples\/tic-tac-toe\/README\.md$/);
  assert.equal(manual.target,'_blank');
  assert.equal(manual.rel,'noopener noreferrer');
- assert.equal(documented.children[2].children.length,2,'catalog actions contain switch and like');
+ assert.equal(documented.children[2].children.length,1,'one main action per card');
  assert.equal(traverse(undocumented,e=>e.className==='plugin-app-manual'),null);
- assert.equal(undocumented.children[2].children.length,2);
+ assert.equal(undocumented.children[2].children.length,1);
  assert.ok(traverse(documented,e=>e.className==='plugin-app-installed-settings'));
  assert.equal(traverse(documented,e=>e.className==='plugin-app-manual').tagName,'A');
  assert.equal(ctx.elements['plugin-apps-catalog'].children.length,3,'each app appears only once');
@@ -379,13 +401,11 @@ test('native Qt Quick scene installs without browser preview or WebEngine prereq
    runtime:'qtquick-scene',enabled:true,permissions:[]}],false,true);
  ctx.handlers.DOMContentLoaded();
  await flush();
- const card=ctx.elements['plugin-apps-catalog'].children.find(c=>c.children[1]?.children[0]?.textContent==='Native Demo');
+ const card=named(ctx,'Native Demo');
  assert.ok(!traverse(card,e=>e.textContent.includes('Touch-Start: Qt6 WebEngine fehlt')));
- const controls=traverse(card,e=>e.className==='plugin-app-installed-actions');
- const button=traverse(controls,e=>e.tagName==='BUTTON');
- assert.equal(button.textContent,'Nur am Touchdisplay');
- assert.equal(button.disabled,true);
- assert.equal(button.listeners.click,undefined);
+ assert.equal(primary(card),null,'nothing to open in the browser');
+ assert.equal(stateOf(card).textContent,'Aktiv · nur am Touchdisplay');
+ assert.equal(traverse(card,e=>e.tagName==='BUTTON'&&e.textContent==='Starten'),null);
 });
 
 
@@ -417,7 +437,8 @@ test('installed app switch disables and re-enables without uninstalling or losin
  assert.equal(ctx.local.length,1);
  assert.equal(ctx.local[0].enabled,false);
  assert.ok(traverse(card(),e=>e.className==='plugin-app-installed-settings'));
- assert.equal(traverse(card(),e=>e.className==='plugin-app-installed-actions').children[0].disabled,true);
+ assert.equal(primary(card()).textContent,'Aktivieren');
+ assert.equal(stateOf(card()).textContent,'Deaktiviert');
  toggle=traverse(card(),e=>e.tagName==='INPUT'&&e.attributes.role==='switch');
  toggle.checked=true;await toggle.listeners.change();await flush();
  assert.equal(ctx.local[0].enabled,true);
@@ -438,17 +459,14 @@ test('off switch does not uninstall, explicit delete removes app from merged cat
  assert.ok(ctx.requests.some(r=>r.options?.method==='DELETE'));
 });
 
-test('failed installation reverts switch without showing installed settings',async()=>{
+test('a failed installation leaves the card as it was and says why',async()=>{
  const ctx=setup();
  ctx.fail.install=true;
  ctx.handlers.DOMContentLoaded();await flush();
- const card=ctx.elements['plugin-apps-catalog'].children[1];
- const toggle=traverse(card,e=>e.tagName==='INPUT'&&e.attributes.role==='switch');
- toggle.checked=true;await toggle.listeners.change();await flush();
+ await primary(named(ctx,'Tic Tac Toe')).click();await flush();
  assert.equal(ctx.local.length,0);
- const fresh=ctx.elements['plugin-apps-catalog'].children[1];
- assert.equal(traverse(fresh,e=>e.tagName==='INPUT'&&e.attributes.role==='switch').checked,false);
- assert.equal(traverse(fresh,e=>e.className==='plugin-app-installed-settings'),null);
+ assert.equal(primary(named(ctx,'Tic Tac Toe')).textContent,'Installieren');
+ assert.equal(traverse(named(ctx,'Tic Tac Toe'),e=>e.className==='plugin-app-installed-settings'),null);
  assert.match(ctx.elements['plugin-apps-catalog-status'].textContent,/installation failed/);
 });
 
@@ -551,6 +569,11 @@ test('catalog refreshes on every authenticated page entry, not on duplicate rout
  ctx.handlers['mupibox-admin-logout']();
  ctx.handlers['mupibox-admin-route']({detail:{view:'providers',subview:'plugins'}});
  await flush();assert.equal(count(),3);
+ // Only the button skips the copy the box keeps.
+ const fresh=()=>ctx.requests.filter(r=>r.url==='/api/admin/plugin-apps/catalog?fresh=1').length;
+ assert.equal(fresh(),0);
+ ctx.elements['plugin-apps-refresh'].listeners.click({type:'click'});
+ await flush();assert.equal(fresh(),1);
 });
 
 
@@ -560,7 +583,7 @@ test('store category tiles, search and status filters compose',async()=>{
  ctx.handlers.DOMContentLoaded();await flush();
  const host=ctx.elements['plugin-apps-catalog'];
  const tiles=ctx.elements['plugin-apps-category-tiles'];
- assert.ok(tiles.children.some(e=>e.textContent.includes('Musik & Audio (1)')));
+ assert.ok(tiles.children.some(e=>e.textContent==='Streaming & Medien'),'the old group music is shown with streaming');
  const search=ctx.elements['plugin-apps-search'];
  search.listeners.input({target:{value:'Two players'}});
  assert.equal(host.children.length,1);
@@ -570,6 +593,7 @@ test('store category tiles, search and status filters compose',async()=>{
  assert.equal(host.children.length,1);
  assert.equal(host.children[0].children[1].children[0].textContent,'Tic Tac Toe');
  assert.match(ctx.elements['plugin-apps-update-all'].textContent,/\(1\)/);
+ assert.equal(ctx.elements['plugin-apps-update-all'].hidden,false);
 });
 
 test('the store group declared by an installed app is used when the catalog has none',async()=>{
@@ -577,44 +601,108 @@ test('the store group declared by an installed app is used when the catalog has 
  const local={id:'community.tictactoe',name:'Tic Tac Toe',version:'0.1.0',runtime:'web',enabled:true,permissions:[]};
  const plain=setup([{...local}]);
  plain.handlers.DOMContentLoaded();await flush();
- assert.ok(tiles(plain).some(text=>text.includes('Alltag & Information (0)')));
+ // Empty groups are not offered (F17).
+ assert.ok(!tiles(plain).includes('Werkzeuge'));
  const declared=setup([{...local,storeCategory:'information'}]);
  declared.handlers.DOMContentLoaded();await flush();
- assert.ok(tiles(declared).some(text=>text.includes('Alltag & Information (1)')));
+ assert.ok(tiles(declared).includes('Werkzeuge'));
  const curated=setup([{...local,storeCategory:'information'}]);
  curated.published.find(app=>app.id===local.id).storeCategory='music';
  curated.handlers.DOMContentLoaded();await flush();
- assert.ok(tiles(curated).some(text=>text.includes('Musik & Audio (1)')),'the curated catalog wins');
+ assert.ok(tiles(curated).includes('Streaming & Medien')&&!tiles(curated).includes('Werkzeuge'),'the curated catalog wins');
 });
 
-test('bulk update is sequential, excludes uninstalled apps, retains disabled state and reports failures',async()=>{
- const local=[
+test('an app is listed under its main and further groups from the metadata file',async()=>{
+ const ctx=setup([{id:'community.tictactoe',name:'Tic Tac Toe',version:'0.1.0',runtime:'web',enabled:true,permissions:[]}]);
+ ctx.published.find(app=>app.id==='community.tictactoe').storeCategories=['audiobooks','learning','unknown'];
+ ctx.handlers.DOMContentLoaded();await flush();
+ const tiles=ctx.elements['plugin-apps-category-tiles'].children.map(e=>e.textContent);
+ for(const name of ['Hörspiele','Lernen'])assert.ok(tiles.includes(name),name);
+ assert.ok(!tiles.some(text=>text.includes('Streaming')));
+ // The main group decides the order: audio dramas come after games.
+ ctx.published.push({id:'community.mupi-chess',name:'Schach',version:'0.1.0',author:'A',description:'Chess',category:'games',permissions:[],sha256:'c'.repeat(64)});
+ ctx.elements['plugin-apps-sort'].listeners.change({target:{value:'category'}});
+ const names=ctx.elements['plugin-apps-catalog'].children.map(c=>c.children[1].children[0].textContent);
+ assert.ok(names.indexOf('Schach')<names.indexOf('Tic Tac Toe'),names.join());
+});
+
+test('the store leaves updates to the page under System, where the box does them',async()=>{
+ const ctx=setup([
   {id:'community.tictactoe',name:'Tic Tac Toe',version:'0.0.9',runtime:'web',enabled:false,permissions:[]},
   {id:'official.klang-memory',name:'Klang-Memory',version:'0.0.9',runtime:'web',enabled:true,permissions:[]}
- ];
- const ctx=setup(local);
- ctx.published.push({id:'community.uninstalled',name:'Uninstalled',version:'1.0.0',category:'other',permissions:[],sha256:'c'.repeat(64)});
- ctx.fail.install='official.klang-memory';
+ ]);
  ctx.handlers.DOMContentLoaded();await flush();
  const button=ctx.elements['plugin-apps-update-all'];
- assert.equal(button.disabled,false);
+ assert.match(button.textContent,/^Alle aktualisieren \(2\)$/);
  await button.click();
- const writes=ctx.requests.filter(r=>r.url.endsWith('/install'));
- assert.equal(writes.length,2);
- for(const write of writes)assert.equal(JSON.parse(write.options.body).update_only,true);
- assert.ok(writes.every(w=>!w.url.includes('uninstalled')));
- assert.equal(ctx.local.find(a=>a.id==='community.tictactoe').version,'0.1.0');
- assert.equal(ctx.local.find(a=>a.id==='community.tictactoe').enabled,false);
- assert.match(ctx.elements['plugin-apps-catalog-status'].textContent,/Aktualisiert: 1.*Fehlgeschlagen: 1/);
- assert.match(button.textContent,/\(1\)/);
+ assert.deepEqual(ctx.routes,[['maintenance','updates']]);
+ assert.ok(!ctx.requests.some(r=>r.url.endsWith('/install')));
 });
 
-test('declining permission review skips bulk update and never sends install',async()=>{
- const ctx=setup([{id:'community.tictactoe',name:'Tic Tac Toe',version:'0.1.0-beta.1',runtime:'web',enabled:true,permissions:[]}]);
- ctx.window.confirm=()=>false;
+test('an app for a newer release is shown but cannot be installed or updated',async()=>{
+ const ctx=setup([{id:'community.tictactoe',name:'Tic Tac Toe',version:'0.0.9',runtime:'web',enabled:true,permissions:[]}]);
+ Object.assign(ctx.published[0],{incompatible:true,minNg:'1.3.0',permissions:[]});
+ ctx.published.push({id:'community.later',name:'Later',version:'1.0.0',category:'tools',permissions:[],incompatible:true,minNg:'1.4.0',sha256:'c'.repeat(64)});
  ctx.handlers.DOMContentLoaded();await flush();
- await ctx.elements['plugin-apps-update-all'].click();
- assert.ok(ctx.requests.some(r=>r.url.endsWith('/details')));
- assert.ok(!ctx.requests.some(r=>r.url.endsWith('/install')));
- assert.match(ctx.elements['plugin-apps-catalog-status'].textContent,/Übersprungen: 1/);
+ const cards=ctx.elements['plugin-apps-catalog'].children;
+ const card=name=>cards.find(c=>c.children[1].children[0].textContent===name);
+ const texts=e=>[e.textContent,...(e.children||[]).flatMap(texts)].join(' ');
+ assert.match(texts(card('Later')),/Benötigt MuPiBox NG 1\.4\.0/);
+ assert.equal(traverse(card('Later'),e=>e.attributes?.role==='switch'),null);
+ // The installed version stays usable; only its update waits.
+ assert.match(texts(card('Tic Tac Toe')),/Update benötigt MuPiBox NG 1\.3\.0/);
+ assert.equal(primary(card('Tic Tac Toe')).textContent,'Öffnen');
+ assert.ok(traverse(card('Tic Tac Toe'),e=>e.attributes?.role==='switch'));
+ assert.equal(ctx.elements['plugin-apps-update-all'].disabled,true);
+});
+
+test('themes are offered in the store and chosen under Appearance',async()=>{
+ const ctx=setup();
+ ctx.themes.catalog=[{id:'community.stars',name:'Sterne',version:'1.0.0',description:'Ein Theme.'}];
+ ctx.handlers.DOMContentLoaded();await flush();
+ chip(ctx,'Themes').click();
+ assert.equal(ctx.elements['plugin-apps-catalog'].children.length,1);
+ let card=named(ctx,'Sterne');
+ assert.equal(traverse(card,e=>e.attributes?.role==='switch'),null);
+ assert.equal(primary(card).textContent,'Installieren');
+ await primary(card).click();await flush();
+ card=named(ctx,'Sterne');
+ assert.equal(primary(card).textContent,'Unter Darstellung wählen');
+ await primary(card).click();
+ assert.deepEqual(ctx.routes,[['box','theme']]);
+ assert.equal(ctx.elements['plugin-apps-update-all'].hidden,true,'themes are not part of update all');
+});
+
+test('a running update and an app that is not set up show their state',async()=>{
+ const ctx=setup([{id:'community.tictactoe',name:'Tic Tac Toe',version:'0.0.9',runtime:'web',enabled:true,permissions:[]},
+  {id:'community.light',name:'Licht',version:'1.0.0',runtime:'web',enabled:false,needs_setup:true,permissions:['wled']}]);
+ ctx.job.value={state:'running',apps:[{id:'community.tictactoe',state:'running',to:'0.1.0'}]};
+ ctx.handlers.DOMContentLoaded();await flush();
+ assert.equal(stateOf(named(ctx,'Tic Tac Toe')).textContent,'Wird aktualisiert …');
+ assert.equal(primary(named(ctx,'Tic Tac Toe')),null);
+ assert.ok(chip(ctx,'Smart Home'));
+ assert.equal(primary(named(ctx,'Licht')).textContent,'Einrichten');
+ await primary(named(ctx,'Licht')).click();
+ assert.deepEqual(ctx.routes,[['smart-home','']]);
+});
+
+test('uninstalling the only app of an integration asks about its settings; keeping is preselected',async()=>{
+ const app={id:'community.light',name:'Licht',version:'1.0.0',runtime:'web',enabled:true,permissions:['wled']};
+ for(const [pick,deleted] of [[null,false],['delete',true],['cancel',false]]){
+  const ctx=setup([{...app}]);
+  // Stored, although not complete: still asked about.
+  ctx.integrations.value={wled:{installed:true,active:true,configured:false,stored:true,apps:[app.id]}};
+  ctx.handlers.DOMContentLoaded();await flush();
+  const clicked=traverse(named(ctx,'Licht'),e=>e.tagName==='BUTTON'&&e.textContent==='Deinstallieren').click();
+  await flush();
+  const dialog=ctx.body.children.at(-1);
+  assert.equal(traverse(dialog,e=>e.type==='radio'&&e.checked).value,'keep');
+  if(pick==='delete'){
+   traverse(dialog,e=>e.value==='keep').checked=false;traverse(dialog,e=>e.value==='delete').checked=true;
+  }
+  traverse(dialog,e=>e.tagName==='BUTTON'&&e.textContent===(pick==='cancel'?'Abbrechen':'Deinstallieren')).click();
+  await clicked;await flush();
+  assert.equal(ctx.local.length,pick==='cancel'?1:0);
+  assert.equal(ctx.requests.some(r=>r.url==='/api/admin/integrations/wled'&&r.options?.method==='DELETE'),deleted,String(pick));
+ }
 });

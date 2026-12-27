@@ -492,7 +492,7 @@ func setStandbyHost(ctx context.Context, req standbyHostRequest) error {
 		if req.BluetoothOff {
 			note("Bluetooth", setStandbyBluetooth(true))
 		}
-		if req.USBWiFiOff {
+		if req.USBWiFiOff && !networkGuard.Busy() {
 			note("USB Wi-Fi", detachUSBWiFi(ctx, standbyWiFiIfaces()))
 		}
 	} else {

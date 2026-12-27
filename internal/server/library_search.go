@@ -3,7 +3,6 @@ package server
 // Search the user's actual media collection, not external provider catalogs.
 // This never requests Spotify/other providers while the user types.
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -76,7 +75,7 @@ var mediaSearchFold = strings.NewReplacer(
 
 func libraryAudioProvider(provider string) bool {
 	switch provider {
-	case "local-library", "nas-library", "spotify", "audible", "radio", "podcast", "podcasts", "ard-sounds", "ardsounds", "music-assistant", "jellyfin", "tidal", "collection", "web-radio", "webradio":
+	case "local-library", "nas-library", usbProvider, "spotify", "audible", "radio", "podcast", "podcasts", "ard-sounds", "ardsounds", "music-assistant", "jellyfin", "tidal", "collection", "web-radio", "webradio", "audiobookshelf":
 		return true
 	default:
 		return false
@@ -110,6 +109,10 @@ func mediaMatchScore(title, subtitle, path, query string) int {
 }
 
 func mediaSearchKey(item ProviderContentItem) string {
+	// Home rows keep their own item ID for Spotify; the URI is the medium.
+	if t := item.PlaybackTarget; t != nil && t.Provider == "spotify" && t.URI != "" {
+		return "spotify:play:" + t.URI
+	}
 	if item.PlaybackTarget != nil && item.PlaybackTarget.ID != "" {
 		return item.PlaybackTarget.Provider + ":play:" + item.PlaybackTarget.Type + ":" + item.PlaybackTarget.ID
 	}
@@ -122,7 +125,7 @@ func mediaSearchKey(item ProviderContentItem) string {
 // cachedSpotifyArtistAlbumHits searches album titles already fetched for
 // explicitly bound Spotify artists. Never calls spotifyChildren, Web API,
 // Soloist or the crawler; a library search cannot exhaust provider quota.
-func (a *API) cachedSpotifyArtistAlbumHits(query string) []ProviderContentItem {
+func (a *API) cachedSpotifyArtistAlbumHits(query string, scope *mediaSearchScope) []ProviderContentItem {
 	if a.Store == nil {
 		return nil
 	}
@@ -133,7 +136,7 @@ func (a *API) cachedSpotifyArtistAlbumHits(query string) []ProviderContentItem {
 	q := normalizeMediaSearch(query)
 	artists := make(map[string]string)
 	for _, it := range bound {
-		if it.ProviderType != "artist" || it.ProviderID == "" {
+		if it.ProviderType != "artist" || it.ProviderID == "" || !scope.allowsSpotifyArtist(it.ProviderID) {
 			continue
 		}
 		if _, ok := artists[it.ProviderID]; !ok {
@@ -176,6 +179,7 @@ func (a *API) cachedSpotifyArtistAlbumHits(query string) []ProviderContentItem {
 					ReleaseDate: album.ReleaseDate, Capabilities: CapabilitiesForKind("spotify-album"),
 				}
 				item := contentFromSpotifyChild(parent, child)
+				item.Creator = artist
 				item.Subtitle = "Album von " + artist
 				hits = append(hits, item)
 			}
@@ -212,6 +216,7 @@ func (a *API) cachedSpotifyArtistAlbumHits(query string) []ProviderContentItem {
 					continue
 				}
 				item := contentFromSpotifyChild(parent, child)
+				item.Creator = artist
 				item.Subtitle = "Album von " + artist
 				hits = append(hits, item)
 			}
@@ -226,6 +231,7 @@ func (a *API) mediaLibrarySearch(query, source string) ([]ProviderContentItem, i
 	parental := a.parentalSettings()
 	matches := make(map[string]mediaSearchHit)
 	albums := a.localAlbumTapSettings()
+	scope := a.mediaSearchScope()
 	add := func(item ProviderContentItem, path string, minimumScore int) {
 		applyLocalAlbumChild(albums, &item)
 		provider := item.Provider
@@ -276,7 +282,7 @@ func (a *API) mediaLibrarySearch(query, source string) ([]ProviderContentItem, i
 	// Search known Spotify artist albums, not the global Spotify catalog.
 	// No network calls or background crawls occur on this request path.
 	if (source == "" || source == "all" || source == "spotify") && !parentalProviderBlocked(parental, "spotify") {
-		for _, item := range a.cachedSpotifyArtistAlbumHits(query) {
+		for _, item := range a.cachedSpotifyArtistAlbumHits(query, scope) {
 			// The matched album name is the search criterion. Subtitle
 			// "Album von Artist" is only contextual, not a mass-match
 			// when searching by artist name.
@@ -288,16 +294,30 @@ func (a *API) mediaLibrarySearch(query, source string) ([]ProviderContentItem, i
 		if source == "" || source == "all" || source == "local-library" {
 			// Use the existing metadata-aware search (artist, album, series, tracks).
 			for _, item := range localLibrarySearch(lib, query, 10000, language) {
+				if !scope.allowsLocalItem(lib, item) {
+					continue
+				}
 				add(item, "", 20)
 			}
 		}
 		// NAS albums are already indexed in RAM. Search names, paths and track
 		// titles, without walking mounts or touching the network.
-		if (source == "" || source == "all" || source == "nas-library") && !parentalProviderBlocked(parental, "nas-library") {
+		// The same holds for the USB media that are plugged in.
+		nasWanted := (source == "" || source == "all" || source == "nas-library") && !parentalProviderBlocked(parental, "nas-library")
+		usbWanted := (source == "" || source == "all" || source == usbProvider) && a.usbMediaVisible()
+		if nasWanted || usbWanted {
 			for _, indexed := range a.indexedNASFolders(lib) {
 				folder := indexed.folder
+				provider, badge := "nas-library", "NAS"
+				if isUSBSource(folder.Source) {
+					if provider, badge = usbProvider, "USB"; !usbWanted {
+						continue
+					}
+				} else if !nasWanted || !scope.allowsNASSource(folder.Source) {
+					continue
+				}
 				titleScore := mediaMatchScore(folder.Name, "", folder.Relative, q)
-				subtitle := trackCountLabel(language, len(folder.Tracks)) + " · NAS"
+				subtitle := trackCountLabel(language, len(folder.Tracks)) + " · " + badge
 				if titleScore == 0 && strings.Contains(indexed.trackText, q) {
 					for _, track := range folder.Tracks {
 						if mediaMatchScore(track.Title, track.Metadata.Title, "", q) > 0 {
@@ -314,8 +334,8 @@ func (a *API) mediaLibrarySearch(query, source string) ([]ProviderContentItem, i
 				if titleScore == 0 {
 					continue
 				}
-				item := providerContentBase("nas-library", "local-folder", folder.ID, "", folder.Name, subtitle, folder.Cover, "", 0, CapabilitiesForKind("local-folder"), "", "")
-				item.PlaybackTarget = &PlaybackTarget{Provider: "nas-library", Type: "local-folder", ID: folder.ID, Name: folder.Name, Cover: folder.Cover}
+				item := providerContentBase(provider, "local-folder", folder.ID, "", folder.Name, subtitle, folder.Cover, "", 0, CapabilitiesForKind("local-folder"), "", "")
+				item.PlaybackTarget = &PlaybackTarget{Provider: provider, Type: "local-folder", ID: folder.ID, Name: folder.Name, Cover: folder.Cover}
 				add(item, folder.Relative, titleScore)
 			}
 		}
@@ -342,12 +362,14 @@ func (a *API) mediaLibrarySearch(query, source string) ([]ProviderContentItem, i
 	}
 	items := make([]ProviderContentItem, 0, len(hits))
 	for _, hit := range hits {
+		finishSearchItem(&hit.item)
 		items = append(items, hit.item)
 	}
 	return items, total
 }
 
 func (a *API) registerMediaLibrarySearchRoutes(mux *http.ServeMux) {
+	a.registerMediaCatalogRoutes(mux)
 	mux.HandleFunc("GET /api/library/search", func(w http.ResponseWriter, r *http.Request) {
 		settings, err := a.currentSettings()
 		if err != nil {
@@ -364,19 +386,8 @@ func (a *API) registerMediaLibrarySearchRoutes(mux *http.ServeMux) {
 			return
 		}
 		source := strings.TrimSpace(r.URL.Query().Get("source"))
-		if source == "tidal" {
-			if parentalProviderBlocked(a.parentalSettings(), "tidal") {
-				problem(w, http.StatusForbidden, errors.New("TIDAL is blocked by parental controls"))
-				return
-			}
-			ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-			defer cancel()
-			items, err := a.searchTIDALCatalogue(ctx, q)
-			if err != nil {
-				problem(w, http.StatusServiceUnavailable, err)
-				return
-			}
-			jsonResponse(w, http.StatusOK, map[string]any{"items": items, "total": len(items), "limited": false, "scope": "tidal"})
+		if r.URL.Query().Get("scope") == "catalog" {
+			a.serveMediaCatalogSearch(w, r, source, q)
 			return
 		}
 		items, total := a.mediaLibrarySearch(q, source)
@@ -385,10 +396,11 @@ func (a *API) registerMediaLibrarySearchRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/library/nas/sources", func(w http.ResponseWriter, r *http.Request) {
 		items := []ProviderContentItem{}
 		if !parentalProviderBlocked(a.parentalSettings(), "nas-library") {
+			scope := a.mediaSearchScope()
 			groups := map[string][]library.Folder{}
 			for _, entry := range a.indexedNASFolders(a.librarySnapshot()) {
 				folder := entry.folder
-				if _, _, err := store.ParseNASSourceRef(folder.Source); err != nil {
+				if _, _, err := store.ParseNASSourceRef(folder.Source); err != nil || !scope.allowsNASSource(folder.Source) {
 					continue
 				}
 				groups[folder.Source] = append(groups[folder.Source], *folder)

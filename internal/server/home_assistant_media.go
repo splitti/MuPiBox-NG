@@ -116,7 +116,7 @@ func (a *API) haMediaRoot() ([]haMediaItem, error) {
 				for _, f := range a.nasSourceFolders(row.SourceRef) {
 					addFolder(f, "nas-library")
 				}
-			case "spotify", "tidal", "music-assistant", "jellyfin", "audible", "radio", "podcast", "ard-sounds":
+			case "spotify", "tidal", "music-assistant", "jellyfin", "audible", "radio", "podcast", "ard-sounds", absProvider:
 				for _, item := range a.homeItemsForRow(row) {
 					// TIDAL albums/playlists are browse-first on the touchscreen,
 					// but the native player can also play the saved whole album.

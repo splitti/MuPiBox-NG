@@ -19,7 +19,7 @@ vm.runInContext(js.slice(start,end),context);
 const categories=vm.runInContext('ADMIN_SETTINGS_CATEGORIES',context);
 assert.deepEqual(Array.from(categories,cat=>cat.id),['appearance','box','hardware','network','family','system']);
 const keys=categories.flatMap(group=>group.routes.map(([v,tab])=>v+(tab?'/'+tab:'')));
-for(const key of ['box/theme','box/interface','box/splash','box/background','box/effects','box/display-power','hardware/rfid','network/wifi','parental','box/security' ,'maintenance/updates']){
+for(const key of ['box/theme','box/interface','box/splash','box/background','box/effects','box/display-power','hardware/rfid','network/overview','parental','box/security' ,'maintenance/updates']){
  assert(keys.includes(key),'Missing settings route '+key);
 }
 assert(!keys.includes('box/app'),'MuPiBox App must be an independent main entry');

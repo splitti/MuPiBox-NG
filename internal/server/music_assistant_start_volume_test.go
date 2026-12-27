@@ -238,11 +238,13 @@ func TestParallelMusicAssistantVolumeStepsAreNotLost(t *testing.T) {
 func TestMusicAssistantCeilingDoesNotOverrideAQuieterCommand(t *testing.T) {
 	m := &startVolumeMA{volume: 81}
 	api := newStartVolumeAPI(t, m, musicAssistantLocalPlayerID)
+	m.mu.Lock() // the fake server may already be answering
 	m.onRead = func() {
 		if _, err := api.setSendspinBoxVolume(context.Background(), 15, false); err != nil {
 			t.Error(err)
 		}
 	}
+	m.mu.Unlock()
 	api.refreshSendspinVolume()
 	if m.level() != 15 {
 		t.Fatalf("volume %d, writes %v", m.level(), m.written)

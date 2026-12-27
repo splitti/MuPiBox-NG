@@ -254,7 +254,7 @@ func (a *API) prefetchEmbeddedCovers(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			if folder.CoverPath != "" || folder.EmbeddedCoverPath == "" {
+			if folder.CoverPath != "" || folder.EmbeddedCoverPath == "" || isUSBSource(folder.Source) {
 				continue
 			}
 			if a.nasScanBusy() {

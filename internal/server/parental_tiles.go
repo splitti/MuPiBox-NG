@@ -59,7 +59,7 @@ func tileChoice(item HomeItem) (store.TileBudget, bool) {
 				return rule, rule.Ref != ""
 			}
 		case "tidal":
-			if t.Type == "playlist" {
+			if t.Type == "playlist" || t.Type == "album" {
 				rule.Kind, rule.Ref = "tidal-context", t.ID
 				return rule, rule.Ref != ""
 			}
@@ -149,7 +149,7 @@ func (a *API) folderTileKeys(keys map[string]bool, id string) {
 func (a *API) mediaTileKeys(provider, contextID, trackID string) map[string]bool {
 	keys := map[string]bool{}
 	switch provider {
-	case "", "local", "nas", "local-library", "nas-library":
+	case "", "local", "nas", "usb", "local-library", "nas-library", usbProvider:
 		a.folderTileKeys(keys, contextID)
 	case "radio":
 		addTileKey(keys, "radio", trackID)
@@ -203,13 +203,13 @@ func (a *API) targetTileKeys(t PlaybackTarget) map[string]bool {
 	}
 	if t.Provider == "tidal" {
 		if t.Type == "track" {
-			contextID := ""
-			if strings.HasPrefix(t.ContextURI, "playlist:") {
-				contextID = strings.TrimPrefix(t.ContextURI, "playlist:")
+			kind, contextID, _ := strings.Cut(t.ContextURI, ":")
+			if kind != "playlist" && kind != "album" {
+				contextID = ""
 			}
 			return a.mediaTileKeys("tidal", contextID, t.ID)
 		}
-		if t.Type == "playlist" {
+		if t.Type == "playlist" || t.Type == "album" {
 			return a.mediaTileKeys("tidal", t.ID, "")
 		}
 	}

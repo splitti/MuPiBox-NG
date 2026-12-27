@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 )
@@ -17,6 +19,15 @@ type syncManifest struct {
 	Owned     map[string]string     `json:"owned"`
 	Ignored   map[string]bool       `json:"ignored,omitempty"`
 	Conflicts []SpotifySyncConflict `json:"conflicts,omitempty"`
+	// Orphans are managed entries no source delivers any more. They stay
+	// until a parent decides.
+	Orphans []SpotifySyncOrphan `json:"orphans,omitempty"`
+}
+
+type SpotifySyncOrphan struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Row   string `json:"row"`
 }
 
 // A conflict report belongs to one complete sync snapshot. The revision
@@ -43,7 +54,7 @@ func syncConflict(scope string, desired, current SpotifyContentItem, found, igno
 	return v
 }
 
-type SpotifySyncCounts struct{ Added, Existing, Updated, Removed, Conflicts int }
+type SpotifySyncCounts struct{ Added, Existing, Updated, Removed, Conflicts, Orphans int }
 
 func syncFingerprint(it SpotifyContentItem) string {
 	// Artwork caching is automatic. A user rename, move, reorder, change of
@@ -73,6 +84,12 @@ func syncRowTx(tx *sql.Tx, row string) error {
 // opt-in for removal. Never adopt manual records and never prune records
 // from another account, configuration or manually edited record.
 func (s *Store) ReconcileSpotifySyncItems(scope string, prune bool, items []SpotifyContentItem, destinations ...string) (SpotifySyncCounts, error) {
+	return s.ReconcileSpotifySyncItemsKeeping(scope, prune, items, nil, destinations...)
+}
+
+// ReconcileSpotifySyncItemsKeeping treats the entries in keep ("type:ID") as
+// still delivered. Paused subscriptions are not asked about.
+func (s *Store) ReconcileSpotifySyncItemsKeeping(scope string, prune bool, items []SpotifyContentItem, keep map[string]bool, destinations ...string) (SpotifySyncCounts, error) {
 	var result SpotifySyncCounts
 	if len(scope) != 64 || len(items) > 5000 {
 		return result, errors.New("invalid sync snapshot")
@@ -102,7 +119,7 @@ func (s *Store) ReconcileSpotifySyncItems(scope string, prune bool, items []Spot
 	} else if !errors.Is(e, sql.ErrNoRows) {
 		return result, e
 	}
-	m.Conflicts = nil
+	m.Conflicts, m.Orphans = nil, nil
 	seen := map[string]bool{}
 	validatedRows := map[string]bool{}
 	for _, row := range destinations {
@@ -187,7 +204,7 @@ func (s *Store) ReconcileSpotifySyncItems(scope string, prune bool, items []Spot
 		m.Owned[id] = syncFingerprint(stored)
 	}
 	for id, fingerprint := range m.Owned {
-		if seen[id] {
+		if seen[id] || keep["*"] || keep[strings.Replace(strings.TrimPrefix(id, "spotify-"), "-", ":", 1)] {
 			continue
 		}
 		it, found, e := syncItemTx(tx, id)
@@ -207,6 +224,11 @@ func (s *Store) ReconcileSpotifySyncItems(scope string, prune bool, items []Spot
 			}
 			delete(m.Owned, id)
 			result.Removed++
+			continue
+		}
+		result.Orphans++
+		if len(m.Orphans) < 250 {
+			m.Orphans = append(m.Orphans, SpotifySyncOrphan{ID: id, Title: it.DisplayName, Row: it.RowID})
 		}
 	}
 	if len(m.Owned)+len(m.Ignored) > 10000 {
@@ -224,6 +246,92 @@ func (s *Store) ReconcileSpotifySyncItems(scope string, prune bool, items []Spot
 		return result, e
 	}
 	return result, nil
+}
+
+// AdoptSpotifySyncScope moves the history of an earlier scope to the current
+// one, so that what was imported stays managed. Any other history is left to
+// the reconciliation, which starts afresh and never removes anything then.
+func (s *Store) AdoptSpotifySyncScope(from, to string) error {
+	return s.editSyncManifest(func(_ *sql.Tx, m *syncManifest) error {
+		if m.Scope == from {
+			m.Scope = to
+		}
+		return nil
+	})
+}
+
+// SpotifySyncOrphans lists the entries waiting for "keep or remove".
+func (s *Store) SpotifySyncOrphans() ([]SpotifySyncOrphan, error) {
+	raw, ok, e := s.loadSecretSetting(smartSyncManifestKey)
+	if e != nil || !ok {
+		return nil, e
+	}
+	var m syncManifest
+	if e = json.Unmarshal([]byte(raw), &m); e != nil {
+		return nil, e
+	}
+	sort.Slice(m.Orphans, func(i, j int) bool { return m.Orphans[i].ID < m.Orphans[j].ID })
+	return m.Orphans, nil
+}
+
+// ResolveSpotifySyncOrphan keeps the entry as a manual one, or removes it if
+// nobody has changed it since it was imported.
+func (s *Store) ResolveSpotifySyncOrphan(scope, id, action string) error {
+	if action != "keep" && action != "remove" {
+		return errors.New("invalid decision")
+	}
+	return s.editSyncManifest(func(tx *sql.Tx, m *syncManifest) error {
+		i := slices.IndexFunc(m.Orphans, func(o SpotifySyncOrphan) bool { return o.ID == id })
+		if m.Scope != scope || i < 0 {
+			return errors.New("entry changed; synchronize again")
+		}
+		if action == "remove" {
+			current, found, e := syncItemTx(tx, id)
+			if e != nil {
+				return e
+			}
+			if found && syncFingerprint(current) != m.Owned[id] {
+				return errors.New("entry was edited; delete it in the media list")
+			}
+			if _, e = tx.Exec("DELETE FROM spotify_content_items WHERE id=?", id); e != nil {
+				return e
+			}
+		}
+		delete(m.Owned, id)
+		m.Orphans = slices.Delete(m.Orphans, i, i+1)
+		return nil
+	})
+}
+
+func (s *Store) editSyncManifest(edit func(*sql.Tx, *syncManifest) error) error {
+	tx, e := s.db.Begin()
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	var raw string
+	e = tx.QueryRow("SELECT value FROM settings WHERE key=?", smartSyncManifestKey).Scan(&raw)
+	if errors.Is(e, sql.ErrNoRows) {
+		return nil
+	}
+	if e != nil {
+		return e
+	}
+	var m syncManifest
+	if e = json.Unmarshal([]byte(raw), &m); e != nil {
+		return e
+	}
+	if e = edit(tx, &m); e != nil {
+		return e
+	}
+	data, e := json.Marshal(m)
+	if e != nil {
+		return e
+	}
+	if _, e = tx.Exec("UPDATE settings SET value=?,updated_at=? WHERE key=?", string(data), time.Now().UTC().Format(time.RFC3339Nano), smartSyncManifestKey); e != nil {
+		return e
+	}
+	return tx.Commit()
 }
 
 // Only Admin consumes these conflict reports, never a public/remote status.

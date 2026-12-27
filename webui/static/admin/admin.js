@@ -99,13 +99,6 @@ updateAdminAppearanceToggle();
 let idCounter=0;
 let localDirectories=[];
 let localRoot='/srv/mupibox/music';
-let networkAdapters=[];
-let networkPrimary='';
-let networkSelected='';
-let wifiAdapters=[];
-let wifiPrimary='';
-let wifiSelected='';
-let savedWifiNetworks=[];
 let nasMounts=[],nasSources=[],nasEditID='',nasBrowseID='',nasBrowsePath='',nasLocalCopyPollTimer=null;
 let galleryNASBrowseID='';
 let nasScanPollTimer=null;
@@ -175,10 +168,13 @@ const providerCatalog={
  spotify:{label:'source_spotify',types:['artist','playlist','album','show','track']},
  'music-assistant':{label:'source_music_assistant',types:[]},
  tidal:{label:'tidal_title',types:['library','artist','album','playlist','track']},
+ // Add-media source only: the row it creates is a Music Assistant row.
+ 'tidal-ma':{label:'source_tidal_ma',types:[],disabled:true},
  tonstudio:{label:'source_tonstudio',types:[]},
  gallery:{label:'source_gallery',types:[]},
  'random-playback':{label:'random_playback_title',types:[]},
  jellyfin:{label:'source_jellyfin',types:[]},
+ audiobookshelf:{label:'source_audiobookshelf',types:[]},
  stream:{label:'source_stream',types:['url']},
  podcast:{label:'source_podcast',types:['feed']},
  'ard-sounds':{label:'source_ard_sounds',types:['show']},
@@ -204,7 +200,7 @@ const ADMIN_GROUPS={
   {view:'network',subview:'overview',label:'nav_network',fallback:'Netzwerk',icon:'⌁'},
   {view:'profiles',subview:'',label:'profile_manage_title',fallback:'Benutzerprofile',icon:'♙'},
   {view:'parental',subview:'',label:'parental_control',fallback:'Elternkontrolle',icon:'♙'},
-  {view:'smart-home',subview:'',label:'nav_smart_home',fallback:'Home Assistant',icon:'⌂'},
+  {view:'smart-home',subview:'',label:'nav_smart_home',fallback:'Smart Home',icon:'⌂'},
   {view:'mqtt',subview:'',label:'smart_home_mqtt',fallback:'MQTT',icon:'⌁'},
   {view:'telegram',subview:'',label:'nav_telegram',fallback:'Telegram',icon:'✉'},
   {view:'box',subview:'security',label:'security',fallback:'Sicherheit',icon:'◉'}
@@ -240,17 +236,68 @@ function adminGroupForRoute(view,subview=''){
 // every navigation surface; expert pages are not reachable through ordinary
 // menus, search, favorites or bookmarks while expert mode is disabled.
 const ADMIN_EXPERT_KEY='mupibox-admin-expert';
-const ADMIN_EXPERT_ROUTES=new Set(['providers/music-assistant','providers/sendspin','tts/cache','hardware/fan','system/display','system/performance','system/terminal','maintenance/logs']);
+const ADMIN_EXPERT_ROUTES=new Set(['providers/music-assistant','providers/sendspin','tts/cache','hardware/fan','system/display','system/performance','system/terminal','maintenance/logs','network/certificate','mqtt/','telegram/']);
 try{if(localStorage.getItem(ADMIN_EXPERT_KEY)==='1')document.documentElement.dataset.adminExpert='1'}catch(_){}
 function adminExpertMode(){return document.documentElement.dataset.adminExpert==='1'}
 function adminExpertRoute(view,subview=''){return ADMIN_EXPERT_ROUTES.has(view+'/'+(subview||''))}
-// Removed provider routes remain permanently blocked for old bookmarks.
-const ADMIN_BUILD_HIDDEN_ROUTES=new Set(['providers/tidal']);
-function adminBuildHiddenRoute(view,subview=''){return ADMIN_BUILD_HIDDEN_ROUTES.has(view+'/'+(subview||''))}
-function adminRouteBlocked(view,subview=''){return adminBuildHiddenRoute(view,subview)||(!adminExpertMode()&&adminExpertRoute(view,subview))}
+function adminRouteBlocked(view,subview=''){return !adminExpertMode()&&adminExpertRoute(view,subview)}
 function adminRouteShown(route,_view,_subview=''){
- return !adminRouteBlocked(route.view,route.subview)
+ return !adminRouteBlocked(route.view,route.subview)&&adminIntegrationShown(route)
 }
+// Pages that belong to an app are offered once it is installed, or while the
+// box still keeps settings for it. The pages stay reachable by address.
+const ADMIN_INTEGRATION_ROUTES={'providers/audiobookshelf':'audiobookshelf','providers/links':'links'};
+let adminIntegrations=null,adminIntegrationsRequest=0;
+const adminIntegrationKept=name=>{const state=adminIntegrations?.[name];return !!(state&&(state.installed||state.stored))};
+function adminIntegrationShown(route){
+ const name=ADMIN_INTEGRATION_ROUTES[route.view+'/'+(route.subview||'')];
+ return !name||adminIntegrationKept(name)
+}
+function applyAdminIntegrations(){
+ document.querySelectorAll('[data-integration-block]').forEach(block=>{
+  // A section of a subpage stays hidden on its sibling pages.
+  const kept=adminIntegrationKept(block.dataset.integrationBlock),tab=block.dataset.adminSubview;
+  block.dataset.unavailable=kept?'':'1';
+  block.hidden=!kept||!!tab&&tab!==block.closest('[data-admin-view]')?.dataset.activeSubview
+ });
+ document.querySelectorAll('.integration-hint').forEach(hint=>{
+  const state=adminIntegrations?.[hint.dataset.integration];
+  hint.hidden=!state||state.active;
+  if(state)hint.querySelector('span').textContent=state.installed
+   ?t('integration_inactive','No app for this is active. Enable it in the community store.')
+   :t('integration_missing','No app for this is installed. Your settings are kept.');
+  hint.querySelector('button').onclick=()=>navigateAdmin('providers','plugins');
+  const forget=hint.querySelector('.integration-forget');
+  if(forget){
+   forget.hidden=!state||state.installed||!state.stored;
+   forget.onclick=()=>forgetAdminIntegration(hint.dataset.integration)
+  }
+ })
+}
+async function forgetAdminIntegration(name){
+ if(!window.confirm(t('integration_forget_confirm','Delete the stored address, access and approvals?')))return;
+ try{
+  const response=await fetch('/api/admin/integrations/'+name,{method:'DELETE',credentials:'same-origin'});
+  if(!response.ok)throw Error((await response.json().catch(()=>({}))).error||'HTTP '+response.status);
+  // Load again, so that the fields are empty.
+  location.reload()
+ }catch(error){message(error.message,true)}
+}
+async function refreshAdminIntegrations(){
+ const request=++adminIntegrationsRequest;
+ let next=null;
+ try{
+  const response=await fetch('/api/admin/integrations',{credentials:'same-origin',cache:'no-store'});
+  if(response.ok)next=(await response.json()).integrations||null
+ }catch(_){}
+ if(request!==adminIntegrationsRequest||!next)return;
+ const changed=JSON.stringify(next)!==JSON.stringify(adminIntegrations);
+ adminIntegrations=next;
+ applyAdminIntegrations();
+ if(changed){const {view,subview}=adminCurrentRoute();renderAdminGroupNav(view,subview);if(ADMIN_SUBVIEWS[view])renderAdminSubview(view,subview)}
+}
+document.addEventListener?.('mupibox-admin-route',()=>void refreshAdminIntegrations());
+document.addEventListener?.('community-apps-list-updated',()=>void refreshAdminIntegrations());
 async function refreshAdminBuildRoutes(){
  const {view,subview}=adminCurrentRoute();
  if(adminRouteBlocked(view,subview)){const fallback=adminExpertFallbackRoute(view,subview);navigateAdmin(fallback.view,fallback.subview);return}
@@ -283,6 +330,7 @@ function setAdminExpertMode(on){
  if(ADMIN_SUBVIEWS[view]&&!adminExpertRoute(view,subview))renderAdminSubview(view,subview);
  if(view==='settings'&&typeof renderAdminSettingsLanding==='function')renderAdminSettingsLanding(subview);
  if(view==='system')void loadBootloader();
+ if(on&&view==='hardware'&&subview==='display'&&typeof refreshDisplayOutput==='function')refreshDisplayOutput();
  renderAdminGroupNav(view,subview);
  renderMobileMore();
  if(typeof renderAdminDashboardPins==='function')renderAdminDashboardPins();
@@ -351,7 +399,7 @@ function adminRouteMatches(route,view,subview=''){
 }
 let quickUpdateAvailable=null;
 const ADMIN_QUICK_LINKS=[
- ['quick','','Dashboard','Dashboard'],['box','player','Player & Verhalten','Player & behaviour'],['navigation','','Medien & Kategorien','Media & categories'],['box','theme','Theme','Theme'],['hardware','bluetooth','Bluetooth','Bluetooth'],['parental','','Elternkontrolle','Parental controls'],['network','wifi','WLAN','Wi-Fi']
+ ['quick','','Dashboard','Dashboard'],['box','player','Player & Verhalten','Player & behaviour'],['navigation','','Medien & Kategorien','Media & categories'],['box','theme','Theme','Theme'],['hardware','bluetooth','Bluetooth','Bluetooth'],['parental','','Elternkontrolle','Parental controls'],['network','overview','WLAN','Wi-Fi']
 ];
 const ADMIN_EXPLANATIONS={
  'box/player':'Legt fest, wie die Box Medien abspielt und bei Start oder Wiedergabe reagiert.',
@@ -362,7 +410,7 @@ const ADMIN_EXPLANATIONS={
   'box/app':'Verwaltet gekoppelte MuPiBox Apps und den optionalen Fernzugriff.',
  'providers/spotify':'Richtet Spotify ein. Einzelne Playlists und Alben werden unter Inhalte hinzugefügt.',
  'providers/nas':'Verbindet Medienfreigaben im Netzwerk. Auf dem NAS müssen passende Zugriffsrechte bestehen.',
- 'network/wifi':'Beim WLAN-Wechsel kann die Verbindung zum Adminmenü vorübergehend abbrechen.',
+ 'network/overview':'Beim Wechsel von Adapter oder WLAN kann die Verbindung zum Adminmenü vorübergehend abbrechen.',
  'hardware/bluetooth':'Richtet Bluetooth-Geräte ein; für die Wiedergabe den gewünschten Ausgang wählen.',
  'hardware/rfid':'Weist Karten Medien oder Aktionen zu. Einlesen löst die gespeicherte Aktion aus.',
  'hardware/power-setup':'Wählt zwischen Netzteil, MuPiHAT und OnOff SHIM und richtet Power-Taster und Status-LED ein.',
@@ -381,7 +429,7 @@ const ADMIN_EXPLANATIONS_EN={
   'box/app':'Manages paired MuPiBox apps and optional remote access.',
  'providers/spotify':'Connects Spotify. Add individual playlists and albums under Content.',
  'providers/nas':'Connects network media shares; NAS permissions must allow access.',
- 'network/wifi':'Changing Wi-Fi may temporarily disconnect this page.',
+ 'network/overview':'Changing an adapter or Wi-Fi network may temporarily disconnect this page.',
  'hardware/bluetooth':'Pairs Bluetooth devices; select the output to use it for audio.',
  'hardware/rfid':'Assigns media or actions to RFID tags; scanning triggers the saved action.',
  'hardware/power-setup':'Selects power hardware, power button and status LED.',
@@ -586,7 +634,7 @@ function renderAdminGroupNav(view,subview=''){
 // Every admin page links to its page on docs.mupibox.de in the admin
 // language (de, en, es, fr; the other admin languages get English). The map
 // mirrors docs/site/ng/pages.json; tools/docsgen tests that both agree.
-const ADMIN_DOCS={'quick':'quick-controls','box/overview':'general','box/general':'general','box/player':'player','box/display-power':'display-power','box/display':'design','box/interface':'design','box/theme':'design','box/splash':'design','box/effects':'design','box/background':'design','box/audio':'audio','hardware/audio':'audio','tts/overview':'text-to-speech','tts/config':'text-to-speech','tts/voices':'text-to-speech','tts/test':'text-to-speech','tts/cache':'text-to-speech','navigation':'media-categories','providers/overview':'providers','providers/spotify':'spotify','providers/audible':'audible','providers/jellyfin':'jellyfin','providers/music-assistant':'music-assistant','providers/tidal':'tidal','providers/sendspin':'music-assistant','providers/nas':'nas','providers/piano':'kids-apps','providers/tonstudio':'kids-apps','providers/games':'kids-apps','providers/coloring-book':'kids-apps','providers/plugins':'kids-apps','providers/gallery':'gallery','providers/random-playback':'random-playback','network/overview':'network','network/wifi':'network','network/files':'file-sharing','network/wireguard':'network','profiles':'parental-control','parental':'parental-control','smart-home':'smart-home','mqtt':'smart-home','telegram':'smart-home','box/security':'security','box/app':'security','hardware/overview':'hardware','hardware/display':'display-touch','hardware/power-setup':'gpio-reference','hardware/mupihat':'mupihat','hardware/onoff-shim':'gpio-reference','hardware/controls':'buttons','hardware/rfid':'rfid','rfid-cards':'rfid','hardware/fan':'fan','hardware/bluetooth':'bluetooth','system/overview':'system','system/status':'system','system/performance':'system','system/display':'remote-display','system/power':'power','system/terminal':'system','maintenance/overview':'touch-ui','maintenance/ui':'touch-ui','maintenance/backup':'backup','maintenance/updates':'updates','maintenance/logs':'logs','maintenance/diagnostics':'logs','about':'about'};
+const ADMIN_DOCS={'quick':'quick-controls','box/overview':'general','box/general':'general','box/player':'player','box/display-power':'display-power','box/display':'design','box/interface':'design','box/theme':'design','box/splash':'design','box/effects':'design','box/background':'design','box/audio':'audio','hardware/audio':'audio','tts/overview':'text-to-speech','tts/config':'text-to-speech','tts/voices':'text-to-speech','tts/test':'text-to-speech','tts/cache':'text-to-speech','navigation':'media-categories','providers/overview':'providers','providers/spotify':'spotify','providers/audible':'audible','providers/audiobookshelf':'providers','providers/links':'providers','providers/jellyfin':'jellyfin','providers/music-assistant':'music-assistant','providers/tidal':'music-assistant','providers/sendspin':'music-assistant','providers/nas':'nas','providers/piano':'kids-apps','providers/tonstudio':'kids-apps','providers/games':'kids-apps','providers/coloring-book':'kids-apps','providers/plugins':'kids-apps','providers/gallery':'gallery','providers/random-playback':'random-playback','network/overview':'network','network/files':'file-sharing','network/wireguard':'network','network/certificate':'network','profiles':'parental-control','parental':'parental-control','smart-home':'smart-home','mqtt':'smart-home','telegram':'smart-home','box/security':'security','box/app':'security','hardware/overview':'hardware','hardware/display':'display-touch','hardware/power-setup':'gpio-reference','hardware/mupihat':'mupihat','hardware/onoff-shim':'gpio-reference','hardware/controls':'buttons','hardware/rfid':'rfid','rfid-cards':'rfid','hardware/fan':'fan','hardware/bluetooth':'bluetooth','system/overview':'system','system/status':'system','system/performance':'system','system/display':'remote-display','system/power':'power','system/terminal':'system','maintenance/overview':'touch-ui','maintenance/ui':'touch-ui','maintenance/backup':'backup','maintenance/updates':'updates','maintenance/logs':'logs','maintenance/diagnostics':'logs','about':'about'};
 const ADMIN_DOCS_LANGUAGES=['de','en','es','fr'];
 function adminDocsURL(view,subview){
  const route=view+'/'+subview;
@@ -606,7 +654,7 @@ function renderAdminDocsLinks(view,subview){
 const ADMIN_SUBVIEWS={
  box:{tabs:[
   {id:'overview',label:'admin_subnav_overview',fallback:'Übersicht'},
-  {id:'general',label:'general',fallback:'Allgemein',legends:['general','hostname_title','additional_hostnames_title','timezone_title','clock_format_title'],desc:'admin_desc_box_general'},
+  {id:'general',label:'general',fallback:'Allgemein',legends:['general','box_language_title','hostname_title','additional_hostnames_title','timezone_title','clock_format_title'],desc:'admin_desc_box_general'},
   {id:'player',label:'admin_subnav_player_behavior',fallback:'Player & Verhalten',legends:['player_settings_title','content_display_title'],desc:'admin_desc_box_player'},
   {id:'display-power',label:'admin_subnav_display_power',fallback:'Display & Energie',legends:['display_power'],desc:'admin_desc_box_display_power'},
   {id:'display',label:'admin_subnav_customizing',fallback:'Aussehen',legends:[],desc:'admin_desc_box_display',inOverview:false},
@@ -620,10 +668,10 @@ const ADMIN_SUBVIEWS={
   {id:'app',label:'app_pairing_title',fallback:'MuPiBox App',legends:['app_pairing_title','parental_parent_app_title'],desc:'admin_desc_box_app',inOverview:false}
  ]},
  network:{tabs:[
-  {id:'overview',label:'nav_network',fallback:'Netzwerk',legends:['network_status_title'],desc:'admin_desc_network_overview'},
-  {id:'wifi',label:'admin_subnav_wifi',fallback:'WLAN & Adapter',legends:['network_adapter_title','saved_wifi_title','add_wifi_title'],extras:['#network-view > .guide'],desc:'admin_desc_network_wifi'},
-  {id:'files',label:'admin_subnav_files',fallback:'Dateifreigabe',legends:['samba_title'],desc:'admin_desc_network_files'},
-  {id:'wireguard',label:'wireguard_title',fallback:'WireGuard',legends:['wireguard_title'],desc:'wireguard_hint'}
+  {id:'overview',label:'netstatus_tab',fallback:'Status',pageTitle:'network_status_title',legends:['network_status_title'],desc:'admin_desc_network_overview'},
+  {id:'files',label:'admin_subnav_files',fallback:'Dateifreigabe',legends:['samba_title'],desc:'admin_desc_network_files',inOverview:false},
+  {id:'wireguard',label:'wireguard_title',fallback:'WireGuard',legends:['wireguard_title'],desc:'wireguard_hint',inOverview:false},
+  {id:'certificate',label:'certificate_title',fallback:'HTTPS-Zertifikat',legends:['certificate_title'],desc:'certificate_hint',inOverview:false}
  ]},
  providers:{tabs:[
   {id:'overview',label:'admin_subnav_overview',fallback:'Übersicht',extras:['#providers-view > .guide']},
@@ -632,23 +680,28 @@ const ADMIN_SUBVIEWS={
   {id:'music-assistant',label:'admin_subnav_music_assistant',fallback:'Music Assistant',legendTexts:['Music Assistant'],desc:'admin_desc_provider_music_assistant'},
   {id:'nas',label:'admin_subnav_nas',fallback:'NAS',legends:['nas_title'],desc:'admin_desc_provider_nas'},
   {id:'tonstudio',label:'admin_subnav_tonstudio',fallback:'Tonstudio',legends:['tonstudio_service_title'],desc:'tonstudio_service_hint'},
-  {id:'plugins',label:'plugins_title',fallback:'Community-Apps',legends:['plugins_title'],desc:'plugins_intro'},
+  {id:'plugins',label:'plugins_title',fallback:'Community-Apps',legends:['plugins_title','statusbar_title'],desc:'plugins_intro'},
+  {id:'audiobookshelf',label:'admin_subnav_audiobookshelf',fallback:'Audiobookshelf',legends:['abs_stream_title'],desc:'abs_stream_hint'},
+  {id:'links',label:'admin_subnav_links',fallback:'Links',legends:['community_links_title'],desc:'community_links_hint'},
   {id:'gallery',label:'admin_subnav_gallery',fallback:'Fotogalerie',legends:['gallery_service_title'],desc:'gallery_service_hint'},
   {id:'random-playback',label:'random_playback_title',fallback:'Zufallswiedergabe',legends:['random_playback_title'],desc:'random_playback_description'},
   {id:'sendspin',label:'admin_subnav_sendspin',fallback:'Sendspin',legendTexts:['Sendspin'],desc:'admin_desc_service_sendspin'},
+  {id:'tidal',label:'tidal_title',fallback:'TIDAL',legends:['tidal_app_title','tidal_ma_legend'],
+   // The app is only mentioned where it is installed.
+   get desc(){return adminIntegrations?.tidal?'tidal_provider_hint':'tidal_ma_hint'}},
   {id:'spotify',label:'admin_subnav_spotify',fallback:'Spotify',legendTexts:['Spotify'],desc:'admin_desc_provider_spotify'}
  ]},
  hardware:{tabs:[
   {id:'overview',label:'admin_subnav_overview',fallback:'Übersicht'},
-  {id:'display',label:'admin_subnav_display',fallback:'Display & Touch',legends:['display_hardware_title'],desc:'admin_desc_hardware_display'},
+  {id:'display',label:'admin_subnav_display',fallback:'Display & Touch',legends:['display_hardware_title','display_output_title'],desc:'admin_desc_hardware_display'},
   {id:'power-setup',label:'power_setup_title',fallback:'Stromversorgung & Power',legends:['power_setup_title'],desc:'admin_desc_hardware_power'},
   {id:'mupihat',label:'mupihat_title',fallback:'MuPiHAT',legends:['mupihat_title'],desc:'admin_desc_hardware_mupihat'},
   {id:'onoff-shim',label:'onoff_shim_title',fallback:'OnOff SHIM',legends:['onoff_shim_title'],desc:'admin_desc_hardware_onoff_shim'},
   {id:'audio',label:'audio_output_title',fallback:'Audio',legends:['audio_output_title'],desc:'admin_desc_hardware_audio'},
-  {id:'controls',label:'admin_subnav_controls',fallback:'Tasten',legends:['buttons_title','rotary_title'],desc:'admin_desc_hardware_controls'},
+  {id:'controls',label:'admin_subnav_controls',fallback:'Tasten',legends:['buttons_title','rotary_title'],extras:['#gpio-inventory-section'],desc:'admin_desc_hardware_controls'},
   {id:'rfid',label:'rfid_title',fallback:'RFID',legends:['rfid_title'],desc:'admin_desc_hardware_rfid'},
   {id:'fan',label:'fan_title',fallback:'Lüfter',legends:['fan_title'],desc:'admin_desc_hardware_fan'},
-  {id:'bluetooth',label:'bluetooth',fallback:'Bluetooth',legends:['bluetooth'],desc:'admin_desc_hardware_bluetooth'}
+  {id:'bluetooth',label:'bluetooth',fallback:'Bluetooth',legends:['bluetooth','remote_title'],desc:'admin_desc_hardware_bluetooth'}
  ]},
  system:{tabs:[
   {id:'status',label:'admin_subnav_status',fallback:'Status',legends:['system_live_status'],desc:'admin_desc_system_status'},
@@ -679,7 +732,7 @@ const ADMIN_SETTINGS_CATEGORIES=[
  {id:'appearance',label:'nav_settings_appearance',fallback:'Aussehen',icon:'◈',routes:[['box','theme'],['box','interface'],['box','splash'],['box','background'],['box','effects'],['box','display-power']]},
  {id:'box',label:'nav_settings_box',fallback:'Box & Bedienung',icon:'▶',routes:[['box','general'],['box','player'],['box','audio'],['tts','config'],['tts','voices'],['tts','test'],['tts','cache']]},
  {id:'hardware',label:'nav_hardware',fallback:'Hardware',icon:'▣',routes:[['hardware','display'],['hardware','audio'],['hardware','power-setup'],['hardware','mupihat'],['hardware','onoff-shim'],['hardware','controls'],['hardware','rfid'],['hardware','fan'],['hardware','bluetooth']]},
- {id:'network',label:'nav_network',fallback:'Verbindungen',icon:'⌁',routes:[['network','overview'],['network','wifi'],['network','files'],['network','wireguard'],['smart-home',''],['mqtt',''],['telegram','']]},
+ {id:'network',label:'nav_network',fallback:'Verbindungen',icon:'⌁',routes:[['network','overview'],['network','files'],['network','wireguard'],['network','certificate'],['smart-home',''],['mqtt',''],['telegram','']]},
  {id:'family',label:'nav_settings_family',fallback:'Familie & Schutz',icon:'♙',routes:[['profiles',''],['parental',''],['box','security']]},
  {id:'system',label:'nav_group_system',fallback:'System & Wartung',icon:'⌘',routes:[['system','status'],['system','display'],['system','performance'],['system','power'],['system','terminal'],['maintenance','diagnostics'],['maintenance','ui'],['maintenance','backup'],['maintenance','updates'],['maintenance','logs'],['about','']]},
 ];
@@ -698,10 +751,10 @@ function adminSettingsCategoryForRoute(view,subview=''){
 }
 function adminSettingRouteLabel(view,subview=''){
  const tab=ADMIN_SUBVIEWS[view]?.tabs.find(item=>item.id===subview);
- if(tab)return t(tab.label,tab.fallback);
+ if(tab)return t(tab.pageTitle||tab.label,tab.fallback);
  if(view==='profiles')return t('profile_manage_title','Benutzerprofile');
  if(view==='parental')return t('parental_control','Elternkontrolle');
- if(view==='smart-home')return t('nav_smart_home','Home Assistant');
+ if(view==='smart-home')return t('nav_smart_home','Smart Home');
  if(view==='mqtt')return t('smart_home_mqtt','MQTT');
  if(view==='telegram')return t('nav_telegram','Telegram');
  if(view==='about')return t('nav_about','Über');
@@ -720,10 +773,13 @@ const ADMIN_GLOBAL_SEARCH_SYNONYMS={
  'box/audio':'lautstarke lautstaerke equalizer klang spotify volume',
  'box/app':'pairing app fernzugriff koppeln',
  'box/security':'kennwort passwort login anmeldung sicherheit community apps berechtigungen freigaben qt laufzeit aktivität',
- 'network/wifi':'wlan wlan0 wlan1 adapter dhcp wifi netzwerk',
+ 'network/overview':'wlan wlan0 wlan1 eth0 lan adapter dhcp wifi netzwerk ip gateway dns',
  'network/files':'samba smb dateifreigabe',
  'network/wireguard':'vpn wireguard nas tunnel fernzugriff',
+ 'network/certificate':'https tls ssl zertifikat certificate letsencrypt acme dns domain inwx desec cloudflare hetzner netcup',
  'providers/nas':'nas netzwerkordner freigabe scan medien',
+ 'providers/audiobookshelf':'audiobookshelf horbuch hoerbuch',
+ 'providers/links':'links webseiten url favoriten',
  'providers/spotify':'spotify account login connect',
  'providers/audible':'audible horbuch hoerbuch',
  'providers/gallery':'fotos fotoalbum diashow bilder galerie',
@@ -735,10 +791,10 @@ const ADMIN_GLOBAL_SEARCH_SYNONYMS={
  'hardware/power-setup':'stromversorgung power taste ein ausschalten standard gpio led gpio3',
  'hardware/mupihat':'akku batterie strom laden hat',
  'hardware/fan':'lufter luefter pwm temperatur fan',
- 'hardware/bluetooth':'bluetooth kopfhorer kopfhoerer',
+ 'hardware/bluetooth':'bluetooth kopfhorer kopfhoerer fernbedienung remote presenter media keys tasten',
  'system/status':'temperatur cpu ram speicher laufzeit status',
  'system/performance':'bootzeit cpu leistung ram performance',
- 'maintenance/updates':'update version aktualisieren release',
+ 'maintenance/updates':'update version aktualisieren release community apps',
  'maintenance/backup':'sicherung wiederherstellen backup',
  'profiles':'profile profiles user users user profile user profiles user account user accounts account accounts benutzer benutzerkonto benutzerkonten benutzerverwaltung nutzer nutzerkonto profil profile profilverwaltung kinder kind famille profil utilisateur perfiles usuario profili utente gebruikersprofielen användarprofiler',
  'parental':'elternkontrolle spielzeit horzeit hoerzeit kindersicherung',
@@ -777,7 +833,7 @@ function adminGlobalSearchEntries(){
  for(const [view,cfg] of Object.entries(ADMIN_SUBVIEWS)){
   for(const tab of cfg.tabs){
    if(tab.id==='overview'&&view!=='network'&&view!=='providers')continue;
-   add(view,tab.id,t(tab.label,tab.fallback),tab.desc?t(tab.desc,''):'')
+   add(view,tab.id,t(tab.pageTitle||tab.label,tab.fallback),tab.desc?t(tab.desc,''):'')
   }
  }
  for(const group of Object.values(ADMIN_GROUPS)){
@@ -789,7 +845,7 @@ function adminGlobalSearchEntries(){
  add('quick','','Schnellsteuerung','Wiedergabe, Lautstärke, Systemstatus');
  add('navigation','','Medien & Kategorien','Alben, Quellen, Mixed Media');
  add('parental','',t('parental_control','Elternkontrolle'),'Hörzeiten und Sperren');
- add('smart-home','',t('nav_smart_home','Home Assistant'),'Home Assistant HACS');
+ add('smart-home','',t('nav_smart_home','Smart Home'),'Home Assistant HACS WLED Licht');
  add('mqtt','',t('smart_home_mqtt','MQTT'),'MQTT Broker Discovery');
  add('telegram','',t('nav_telegram','Telegram'),'Telegram Bot Chat');
  return entries
@@ -856,7 +912,7 @@ function adminFieldsetMatches(fieldset,tab){
 }
 function adminSubviewBrandIcon(view,id){
  if(view!=='providers')return '';
- return {spotify:'/admin/icons/providers/spotify.svg',audible:'/admin/icons/providers/audible.svg',jellyfin:'/admin/icons/providers/jellyfin.svg','music-assistant':'/admin/icons/providers/music-assistant.svg',nas:'/admin/icons/providers/nas.svg',sendspin:'/admin/icons/providers/sendspin.svg',piano:'/admin/icons/providers/piano.svg',tonstudio:'/admin/icons/providers/tonstudio.svg',games:'/admin/icons/providers/games.svg','coloring-book':'/admin/icons/providers/coloring-book.svg',gallery:'/admin/icons/providers/gallery.svg','random-playback':'/admin/icons/providers/random-playback.svg'}[id]||''
+ return {tidal:'/admin/icons/providers/tidal.svg',spotify:'/admin/icons/providers/spotify.svg',audible:'/admin/icons/providers/audible.svg',jellyfin:'/admin/icons/providers/jellyfin.svg','music-assistant':'/admin/icons/providers/music-assistant.svg',nas:'/admin/icons/providers/nas.svg',sendspin:'/admin/icons/providers/sendspin.svg',piano:'/admin/icons/providers/piano.svg',tonstudio:'/admin/icons/providers/tonstudio.svg',games:'/admin/icons/providers/games.svg','coloring-book':'/admin/icons/providers/coloring-book.svg',gallery:'/admin/icons/providers/gallery.svg','random-playback':'/admin/icons/providers/random-playback.svg',plugins:'/admin/icons/providers/plugins.svg',links:'/admin/icons/providers/links.svg',audiobookshelf:'/admin/icons/providers/audiobookshelf.svg'}[id]||''
 }
 function adminSubviewIcon(view,id){
  for(const group of Object.values(ADMIN_GROUPS)){const route=(group.routes||[]).find(item=>item.view===view&&item.subview===id);if(route?.icon)return route.icon}
@@ -905,7 +961,7 @@ function renderAdminSubview(view,requested){
  const section=document.querySelector('[data-admin-view="'+view+'"]');
  if(section)section.dataset.activeSubview=selected;
  // data-unavailable: a section the box does not support (e.g. no bootloader EEPROM) stays hidden.
- section?.querySelectorAll('[data-admin-subview]').forEach(el=>{const wifiStatus=view==='network'&&selected==='wifi'&&el.matches('fieldset')&&el.querySelector(':scope > legend')?.dataset.i18n==='network_status_title';el.hidden=(!wifiStatus&&el.dataset.adminSubview!==selected)||el.dataset.unavailable==='1'});
+ section?.querySelectorAll('[data-admin-subview]').forEach(el=>{el.hidden=(el.dataset.adminSubview!==selected)||el.dataset.unavailable==='1'});
  const overview=section?.querySelector('[data-overview-for="'+view+'"]');if(overview)overview.hidden=selected!=='overview';
  const help=section?.querySelector('.admin-inline-help');
  if(help){const description=ADMIN_EXPLANATIONS[view+'/'+selected]||cfg.tabs.find(tab=>tab.id===selected)?.desc;
@@ -915,7 +971,18 @@ function renderAdminSubview(view,requested){
  overview?.querySelectorAll('.admin-overview-card').forEach(card=>{card.hidden=!adminRouteShown({view,subview:card.dataset.subview},view,selected)});
  if(view==='tts')syncTTSLocalCatalogVisibility();
  if(view==='system')renderSystemSubviewHeading(selected);
+ if(view==='network')renderNetworkSubviewHeading(selected);
  return selected
+}
+// The status page names itself; the other pages keep the area's title.
+function renderNetworkSubviewHeading(subview){
+ const title=document.querySelector('#network-view>.section-head h1'),intro=document.querySelector('#network-view>.section-head p');
+ if(!title||!intro)return;
+ const status=subview==='overview';
+ title.dataset.i18n=status?'network_status_title':'network_title';
+ intro.dataset.i18n=status?'netstatus_intro':'network_intro';
+ title.textContent=t(title.dataset.i18n,title.textContent);
+ intro.textContent=t(intro.dataset.i18n,intro.textContent);
 }
 function renderSystemSubviewHeading(subview){
  const tab=ADMIN_SUBVIEWS.system.tabs.find(item=>item.id===subview);
@@ -934,7 +1001,10 @@ function renderSystemSubviewHeading(subview){
  intro.dataset.i18n=hintKey;
  if(refresh)refresh.hidden=!['status','performance'].includes(subview);
 }
+// The former page "Wi-Fi & adapters" is part of the status page now.
+function adminMovedRoute(view,subview){return view==='network'&&subview==='wifi'?'overview':subview}
 function navigateAdmin(view,subview){
+ subview=adminMovedRoute(view,subview);
  const known=!!document.querySelector('[data-admin-view="'+view+'"]');if(!known)view='quick';
  const normalized=view==='box'&&subview==='display'?'theme':view==='box'&&subview==='overview'&&document.documentElement.dataset.theme!=='admin-mobile'?'general':subview;
  let selected=view==='settings'?(ADMIN_SETTINGS_CATEGORIES.some(cat=>cat.id===subview)?subview:''):ADMIN_SUBVIEWS[view]&&ADMIN_SUBVIEWS[view].tabs.some(tab=>tab.id===normalized)?normalized:adminDefaultSubview(view);
@@ -952,7 +1022,7 @@ function navigateAdmin(view,subview){
 function primeAdminRouteShell(){
  const parts=location.hash.replace(/^#/, '').split('/').map(part=>decodeURIComponent(part||''));
  let view=document.querySelector('[data-admin-view="'+parts[0]+'"]')?parts[0]:'quick';
- let subview=parts[1]||adminDefaultSubview(view);
+ let subview=adminMovedRoute(view,parts[1])||adminDefaultSubview(view);
  if(view==='system'&&subview==='overview')subview='status';
  if(view==='box'&&subview==='display')subview='theme';
  if(adminRouteBlocked(view,subview)){
@@ -977,6 +1047,7 @@ function restoreAdminRoute(){
  // with Quick controls. Explicit deep links such as #system/dietpi still work.
  const parts=location.hash.replace(/^#/,'').split('/').map(part=>decodeURIComponent(part||''));
  const view=document.querySelector('[data-admin-view="'+parts[0]+'"]')?parts[0]:'quick';
+ parts[1]=adminMovedRoute(view,parts[1]);
  if(view==='system'&&parts[1]==='overview')parts[1]='status';
  if(view==='box'&&parts[1]==='display')parts[1]='theme';
  showView(view,parts[1]||adminDefaultSubview(view))
@@ -1193,6 +1264,7 @@ function syncClockFormatPreview(){
 }
 function fillStatusIcons(hidden){const list=Array.isArray(hidden)?hidden:[];document.querySelectorAll('[data-status-icon]').forEach(box=>{box.checked=!list.includes(box.dataset.statusIcon)});syncStatusIconPreview()}
 document.querySelectorAll('[data-status-icon]').forEach(box=>box.addEventListener('change',()=>{syncStatusIconPreview();persistSettingsScope('status-icons',null,true)}));
+field('status_power').addEventListener('change',()=>{persistSettingsScope('status-icons',null,true)});
 function updateThemePreview(){
  const preview=$('theme-preview'),select=field('theme');if(!preview||!select)return;
  const id=select.value||'modern-dark',preset=THEME_CUSTOM_PRESETS[id];
@@ -1407,6 +1479,7 @@ function fillSettings(v){
  field('display_night_enabled').checked=!!v.display.night_enabled;
  field('display_night_brightness').value=Number(v.display.night_brightness||30);
  fillStatusIcons(v.display.status_hidden);
+ field('status_power').checked=!!v.display.status_power;
  displayNightWindows=(v.display.night_windows||[]).map(window=>({enabled:window.enabled!==false,weekdays:Array.isArray(window.weekdays)?[...window.weekdays]:[],start:window.start||'20:00',end:window.end||'07:00'}));
  const illumination=v.illumination||{};
  field('illumination_follow_display_idle').checked=!!illumination.follow_display_idle;
@@ -1487,7 +1560,7 @@ function fillSettings(v){
  const samba=v.samba||{};field('samba_enabled').checked=!!samba.enabled;field('samba_mode').value=samba.mode||'guest';field('samba_share_name').value=samba.share_name||'MuPiBox';field('samba_workgroup').value=samba.workgroup||'WORKGROUP';field('samba_password').value='';toggleSamba();renderSambaStatus();
  v.mupihat=v.mupihat||{enabled:false,selected_battery:'USB-C mode (no battery)',battery_icon_style:'modern',current_limit_ma:1790,battery_profiles:[]};field('mupihat_enabled').checked=!!v.mupihat.enabled;field('onoff_shim_enabled').checked=!!v.onoff_shim?.enabled;const battery=field('mupihat_battery');const batteryLabel=name=>name==='USB-C mode (no battery)'?t('mupihat_battery_none','Kein Akku (nur USB-C)'):name==='Custom'?t('mupihat_battery_custom','Benutzerdefiniert'):name;battery.replaceChildren(...(v.mupihat.battery_profiles||[]).map(profile=>new Option(batteryLabel(profile.name),profile.name)));battery.value=v.mupihat.selected_battery||'';fillInputLimitSelect();field('mupihat_current').value=String(v.mupihat.current_limit_ma||1790);setBatteryIconStyle(v.mupihat.battery_icon_style||'modern');field('battery_warning_enabled').checked=!!v.mupihat.battery_warning_enabled;field('battery_warning_percent').value=Number(v.mupihat.battery_warning_percent||20);field('battery_warning_interval_minutes').value=Number(v.mupihat.battery_warning_interval_minutes||5);field('battery_image_percent').value=Number(v.mupihat.battery_image_percent||10);field('battery_auto_shutdown_enabled').checked=v.mupihat.battery_auto_shutdown_enabled!==false;field('battery_shutdown_percent').value=Number(v.mupihat.battery_shutdown_percent||5);fillBatteryProfile();toggleMuPiHATUI();
  const system=v.system||{};field('swap_policy').value=system.swap_policy||'keep';field('wait_online_policy').value=system.wait_online_policy||'keep';field('performance_mode').value=system.performance_mode||'balanced';field('initial_turbo_seconds').value=Number(system.initial_turbo_seconds||0);field('sd_overclock_mhz').value=String(system.sd_overclock_mhz||0);
- const rfid=v.rfid||{};field('rfid_enabled').checked=!!rfid.enabled;field('rfid_debounce_ms').value=Number(rfid.debounce_ms||1500);field('rfid_double_scan_restart').checked=!!rfid.double_scan_restart;field('rfid_open_now_playing').value=rfid.open_now_playing?'full':'mini';if($('rfid-reader-type'))$('rfid-reader-type').value=rfid.selected_reader_type||'hid-keyboard-wedge';updateRFIDReaderTypeUI();
+ const rfid=v.rfid||{};field('rfid_enabled').checked=!!rfid.enabled;field('rfid_debounce_ms').value=Number(rfid.debounce_ms||1500);field('rfid_double_scan_restart').checked=!!rfid.double_scan_restart;field('rfid_remove_action').value=rfid.remove_action||'';field('rfid_busy_pin').value=rfid.busy_pin||'';field('rfid_reset_pin').value=rfid.reset_pin||'';field('rfid_open_now_playing').value=rfid.open_now_playing?'full':'mini';if($('rfid-reader-type'))$('rfid-reader-type').value=rfid.selected_reader_type||'hid-keyboard-wedge';updateRFIDReaderTypeUI();
  field('buttons_enabled').checked=!!v.buttons?.enabled;renderButtonsGrid(v.buttons||{});renderPowerLED(v.buttons||{});fillPowerSetup(v);
  const rotary=v.rotary||{};field('rotary_enabled').checked=!!rotary.enabled;field('rotary_clock_pin').value=Number(rotary.clock_pin||0);field('rotary_data_pin').value=Number(rotary.data_pin||0);field('rotary_pull_mode').value=rotary.pull_mode||'up';field('rotary_debounce_ms').value=Number(rotary.debounce_ms||2);field('rotary_invert_direction').checked=!!rotary.invert_direction;field('rotary_press_pin').value=Number(rotary.press_pin||0);field('rotary_press_action').value=rotary.press_action||'none';field('rotary_press_pull_mode').value=rotary.press_pull_mode||'up';field('rotary_press_debounce_ms').value=Number(rotary.press_debounce_ms??50);
  const fan=v.fan||{};field('fan_enabled').checked=!!fan.enabled;field('fan_pin').value=Number(fan.pin||12);field('fan_temp_25').value=Number(fan.temp_25||45);field('fan_temp_50').value=Number(fan.temp_50||55);field('fan_temp_75').value=Number(fan.temp_75||65);field('fan_temp_100').value=Number(fan.temp_100||75);
@@ -2257,8 +2330,10 @@ $('parent-photo-limit-save').onclick=()=>{const raw=$('parent-profile-photo-limi
 $('parent-photo-extend').onclick=()=>saveParentPhoto({action:'extend',minutes:10});
 $('parent-photo-free').onclick=()=>{if(window.confirm(t('parent_photos_free','Photo time free today')))void saveParentPhoto({action:'free'})};
 $('parent-photo-reset').onclick=()=>{if(window.confirm(t('parent_photos_reset','Reset photo time today')))void saveParentPhoto({action:'reset'})};
-async function loadTouchSleepSettings(){
+async function loadTouchSleepSettings(saved=false){
  if(!authState.protected||!authState.authenticated)return;
+ // A status refresh must not overwrite what was changed but not saved yet.
+ if(!saved&&typeof adminDirtyScopes!=='undefined'&&adminDirtyScopes.has('own:touch-sleep-save'))return;
  try {
   const state=await request('/api/admin/parental/touch-sleep');
   $('touch-sleep-enabled').checked=!!state.enabled;
@@ -2273,16 +2348,17 @@ async function loadTouchSleepSettings(){
   $('touch-sleep-status').textContent=state.pin_required?t('touch_sleep_pin_on','PIN active'):t('touch_sleep_pin_off','No PIN configured');
  } catch(error) { $('touch-sleep-status').textContent=error.message }
 }
-$('touch-sleep-save').addEventListener('click',async()=>{
+async function saveTouchSleepSettings(){
  const input=$('touch-sleep-pin'),clear=$('touch-sleep-clear');
  const data={enabled:$('touch-sleep-enabled').checked,default_action:$('touch-sleep-default-action').value,remember_action:$('touch-sleep-remember').checked,fade_out:$('touch-sleep-fade').checked};
  if(clear.checked)data.pin='';else if(input.value)data.pin=input.value;
- input.value='';
- try{await request('/api/admin/parental/touch-sleep',{method:'POST',body:JSON.stringify(data)});clear.checked=false;await loadTouchSleepSettings()}
- catch(error){$('touch-sleep-status').textContent=error.message}
-});
+ try{await request('/api/admin/parental/touch-sleep',{method:'POST',body:JSON.stringify(data)});input.value='';clear.checked=false;await loadTouchSleepSettings(true);adminOwnSaved('touch-sleep-save');return true}
+ catch(error){$('touch-sleep-status').textContent=error.message;return false}
+}
+$('touch-sleep-save').addEventListener('click',()=>void saveTouchSleepSettings());
 async function loadParentalStatus(){
  void loadTouchSleepSettings();
+ void window.loadAlarms?.();
  try{
   let state=await request('/api/parental-control');renderParentalStatus(state);
   if(authState.protected&&authState.authenticated){try{state=await request('/api/parental-control/parent');renderParentalStatus(state);renderParentalHistory(state)}catch{}}
@@ -2972,7 +3048,7 @@ function readSettings(){return{
 startup_volume_relative:true,startup_volume_percent:Number(field('startup_volume').value),
 max_volume:Number(field('max_volume').value),volume_step_percent:Number(field('volume_step_percent').value),system_sounds_configured:true,button_sound_enabled:field('button_sound_enabled').checked,button_sound_id:field('button_sound_id').value||'classic_powerbutton',start_sound_enabled:field('start_sound_enabled').checked,start_sound_id:field('start_sound_id').value||'startup_soft_retro',shutdown_sound_enabled:field('shutdown_sound_enabled').checked,shutdown_sound_id:field('shutdown_sound_id').value||'classic_shutdown'},
  output:{...(settings?.output||{})},
- display:{...readEffects(),keep_signal_when_off:!field('display_signal_off').checked,brightness:Number(field('brightness').value),ui_size:field('ui_size').value,layout_mode:field('display_layout_mode').value,idle_playing:idleSequences.playing.map(step=>({...step})),idle_stopped:idleSequences.stopped.map(step=>({...step})),idle_steps_configured:true,idle_brightness:Number(field('display_idle_brightness').value||20),screensaver_configured:true,screensaver_style:field('screensaver_style').value,screensaver_gallery_album:field('screensaver_gallery_album').value,screensaver_background:field('screensaver_background').value.toUpperCase(),screensaver_color_mode:field('screensaver_color_mode').value,screensaver_color:field('screensaver_color').value.toUpperCase(),screensaver_pixel_size:Number(field('screensaver_pixel_size').value||14),screensaver_length:Number(field('screensaver_length').value||26),screensaver_speed_ms:Number(field('screensaver_speed_ms').value||125),screensaver_turbo_enabled:field('screensaver_turbo_enabled').checked,screensaver_turbo_chance:Number(field('screensaver_turbo_chance').value||4),night_enabled:field('display_night_enabled').checked,night_brightness:Number(field('display_night_brightness').value||30),night_windows:displayNightWindows.map(window=>({enabled:window.enabled!==false,weekdays:[...(window.weekdays||[])],start:window.start||'20:00',end:window.end||'07:00'})),app_background_source:field('app_background_source').value,app_background_id:field('app_background_id').value,app_background_adjustment:Number(field('app_background_adjustment').value),app_background_dim:0,player_artwork_background:field('player_artwork_background_style').value!=='off',player_artwork_background_style:field('player_artwork_background_style').value,splash_mode:field('splash_mode').value,status_hidden:statusHiddenIcons(),clock_format:field('clock_format').value},
+ display:{...readEffects(),keep_signal_when_off:!field('display_signal_off').checked,brightness:Number(field('brightness').value),ui_size:field('ui_size').value,layout_mode:field('display_layout_mode').value,idle_playing:idleSequences.playing.map(step=>({...step})),idle_stopped:idleSequences.stopped.map(step=>({...step})),idle_steps_configured:true,idle_brightness:Number(field('display_idle_brightness').value||20),screensaver_configured:true,screensaver_style:field('screensaver_style').value,screensaver_gallery_album:field('screensaver_gallery_album').value,screensaver_background:field('screensaver_background').value.toUpperCase(),screensaver_color_mode:field('screensaver_color_mode').value,screensaver_color:field('screensaver_color').value.toUpperCase(),screensaver_pixel_size:Number(field('screensaver_pixel_size').value||14),screensaver_length:Number(field('screensaver_length').value||26),screensaver_speed_ms:Number(field('screensaver_speed_ms').value||125),screensaver_turbo_enabled:field('screensaver_turbo_enabled').checked,screensaver_turbo_chance:Number(field('screensaver_turbo_chance').value||4),night_enabled:field('display_night_enabled').checked,night_brightness:Number(field('display_night_brightness').value||30),night_windows:displayNightWindows.map(window=>({enabled:window.enabled!==false,weekdays:[...(window.weekdays||[])],start:window.start||'20:00',end:window.end||'07:00'})),app_background_source:field('app_background_source').value,app_background_id:field('app_background_id').value,app_background_adjustment:Number(field('app_background_adjustment').value),app_background_dim:0,player_artwork_background:field('player_artwork_background_style').value!=='off',player_artwork_background_style:field('player_artwork_background_style').value,splash_mode:field('splash_mode').value,status_hidden:statusHiddenIcons(),status_power:field('status_power').checked,clock_format:field('clock_format').value},
  illumination:{configured:true,follow_display_idle:field('illumination_follow_display_idle').checked,follow_night:field('illumination_follow_night').checked,active_brightness:Number(field('illumination_active_brightness').value||0),idle_brightness:Number(field('illumination_idle_brightness').value||0)},
  content_display:{...(settings?.content_display||{}),mode:field('content_display_mode').value,search_enabled:field('content_search_enabled').checked,overrides:{...(settings?.content_display?.overrides||{})}},
  player:{...(settings?.player||{}),local_album_tap_mode:field('player_local_album_tap_mode')?.value||settings?.player?.local_album_tap_mode||'direct',local_album_tap_overrides:JSON.parse(field('player_local_album_tap_overrides')?.value||JSON.stringify(settings?.player?.local_album_tap_overrides||{})),mode:field('player_mode').value,mini_player_size:field('mini_player_size').value,cover_launch_animation:field('player_cover_launch_animation').value,source_badges:field('player_source_badges').value,listening_badges:field('player_listening_badges').value,resume_positions:field('player_resume_positions').value,startup_resume:field('player_startup_resume').value,seek_buttons:field('player_seek_buttons').value,seek_step_seconds:Number(field('player_seek_step').value||10),visualizer_style:field('player_visualizer_style').value,visualizer_intensity:field('player_visualizer_intensity').value,visualizer_placement:field('player_visualizer_placement').value,karaoke_enabled:field('karaoke_enabled').checked,karaoke_source:field('karaoke_source').value,karaoke_display:field('karaoke_display').value,karaoke_show_previous:field('karaoke_show_previous').checked,karaoke_show_next:field('karaoke_show_next').checked,karaoke_cache:field('karaoke_cache').checked},
@@ -3025,7 +3101,7 @@ max_volume:Number(field('max_volume').value),volume_step_percent:Number(field('v
  power_button:{enabled:field('power-button-enabled').checked,pin:Number(field('power-button-pin').value||3)},
  mupihat:{...(settings?.mupihat||{}),enabled:field('mupihat_enabled').checked,audio_enabled:field('mupihat_enabled').checked?!!settings?.mupihat?.audio_enabled:false,selected_battery:field('mupihat_battery').value,battery_icon_style:readBatteryIconStyle(),current_limit_ma:Number(field('mupihat_current').value)||Number(settings?.mupihat?.current_limit_ma||1790),battery_profiles:readBatteryProfiles(),battery_alerts_configured:true,battery_warning_enabled:field('battery_warning_enabled').checked,battery_warning_percent:Number(field('battery_warning_percent').value||20),battery_warning_interval_minutes:Number(field('battery_warning_interval_minutes').value||5),battery_warning_sound_id:field('battery_warning_sound_id').value||'battery_low_oyster',battery_image_percent:Number(field('battery_image_percent').value||10),battery_auto_shutdown_enabled:field('battery_auto_shutdown_enabled').checked,battery_shutdown_percent:Number(field('battery_shutdown_percent').value||5)},
  system:{swap_policy:field('swap_policy').value,wait_online_policy:field('wait_online_policy').value,performance_mode:field('performance_mode').value,initial_turbo_seconds:Number(field('initial_turbo_seconds').value),sd_overclock_mhz:Number(field('sd_overclock_mhz').value)},
- rfid:{...(settings?.rfid||{}),enabled:field('rfid_enabled').checked,debounce_ms:Number(field('rfid_debounce_ms').value||1500),double_scan_restart:field('rfid_double_scan_restart').checked,open_now_playing:field('rfid_open_now_playing').value==='full'},
+ rfid:{...(settings?.rfid||{}),enabled:field('rfid_enabled').checked,debounce_ms:Number(field('rfid_debounce_ms').value||1500),double_scan_restart:field('rfid_double_scan_restart').checked,remove_action:field('rfid_remove_action').value,busy_pin:Number(field('rfid_busy_pin').value||0),reset_pin:Number(field('rfid_reset_pin').value||0),open_now_playing:field('rfid_open_now_playing').value==='full'},
  buttons:{enabled:field('buttons_enabled').checked,...readButtonsGrid()},
  rotary:{enabled:field('rotary_enabled').checked,clock_pin:Number(field('rotary_clock_pin').value||0),data_pin:Number(field('rotary_data_pin').value||0),pull_mode:field('rotary_pull_mode').value,invert_direction:field('rotary_invert_direction').checked,debounce_ms:Number(field('rotary_debounce_ms').value||0),press_pin:Number(field('rotary_press_pin').value||0),press_action:field('rotary_press_action').value,press_pull_mode:field('rotary_press_pull_mode').value,press_debounce_ms:Number(field('rotary_press_debounce_ms').value||0)},
  fan:{enabled:field('fan_enabled').checked,pin:Number(field('fan_pin').value||12),temp_25:Number(field('fan_temp_25').value||45),temp_50:Number(field('fan_temp_50').value||55),temp_75:Number(field('fan_temp_75').value||65),temp_100:Number(field('fan_temp_100').value||75)},
@@ -3041,7 +3117,7 @@ function scopedSettingsPayload(scope){
   case 'theme': next.theme=form.theme;next.custom_theme=form.custom_theme;break;
   case 'ui-size': next.display={...(next.display||{}),ui_size:form.display.ui_size};break;
   case 'display-layout': next.display={...(next.display||{}),layout_mode:form.display.layout_mode};break;
-  case 'status-icons': next.display={...(next.display||{}),status_hidden:form.display.status_hidden};break;
+  case 'status-icons': next.display={...(next.display||{}),status_hidden:form.display.status_hidden,status_power:form.display.status_power};break;
   case 'clock-format': next.display={...(next.display||{}),clock_format:form.display.clock_format};break;
   case 'classic-home': Object.assign(next.content_display,readClassicHome());break;
   case 'content-display': next.content_display=form.content_display;break;
@@ -3212,7 +3288,7 @@ async function persistSettingsScope(scope,button=null,automatic=false){
    if(scope==='power-setup'||scope==='mupihat'||scope==='onoff-shim'){fillPowerSetup(settings);renderPowerLED(settings.buttons||{});$('power-setup-reboot').hidden=!(result.restart_required||[]).some(key=>['power_button','mupihat.enabled','onoff_shim.enabled'].includes(key));if(scope==='power-setup')void loadPowerSetupStatus()}
    if(scope==='mupihat'||scope==='onoff-shim'){field('onoff_shim_enabled').checked=!!settings.onoff_shim?.enabled;toggleOnOffShimUI();if(settings.onoff_shim?.enabled)await loadOnOffShimStatus()}
    if(scope==='mupihat'){field('mupihat_enabled').checked=!!settings.mupihat?.enabled;setBatteryIconStyle(settings.mupihat?.battery_icon_style||'modern');toggleMuPiHATUI();fillBatteryProfile();await loadAudioStatus();if(settings.mupihat?.enabled){await loadMuPiHATCoreStatus();await loadMuPiHATStatus()}}
-   if(scope==='rfid'){field('rfid_enabled').checked=!!settings.rfid?.enabled;field('rfid_debounce_ms').value=Number(settings.rfid?.debounce_ms||1500);field('rfid_double_scan_restart').checked=!!settings.rfid?.double_scan_restart;field('rfid_open_now_playing').value=settings.rfid?.open_now_playing?'full':'mini';if($('rfid-reader-type'))$('rfid-reader-type').value=settings.rfid?.selected_reader_type||'hid-keyboard-wedge';updateRFIDReaderTypeUI();await loadRFIDStatus();updateRFIDContentHint()}
+   if(scope==='rfid'){field('rfid_enabled').checked=!!settings.rfid?.enabled;field('rfid_debounce_ms').value=Number(settings.rfid?.debounce_ms||1500);field('rfid_double_scan_restart').checked=!!settings.rfid?.double_scan_restart;field('rfid_remove_action').value=settings.rfid?.remove_action||'';field('rfid_busy_pin').value=settings.rfid?.busy_pin||'';field('rfid_reset_pin').value=settings.rfid?.reset_pin||'';field('rfid_open_now_playing').value=settings.rfid?.open_now_playing?'full':'mini';if($('rfid-reader-type'))$('rfid-reader-type').value=settings.rfid?.selected_reader_type||'hid-keyboard-wedge';updateRFIDReaderTypeUI();await loadRFIDStatus();updateRFIDContentHint()}
    if(scope==='rfid-enabled'){field('rfid_enabled').checked=!!settings.rfid?.enabled;await loadRFIDStatus();updateRFIDContentHint()}
    if(scope==='buttons'){field('buttons_enabled').checked=!!settings.buttons?.enabled;renderButtonsGrid(settings.buttons||{});}
    if(scope==='rotary'){const rotary=settings.rotary||{};field('rotary_enabled').checked=!!rotary.enabled;field('rotary_clock_pin').value=Number(rotary.clock_pin||0);field('rotary_data_pin').value=Number(rotary.data_pin||0);field('rotary_pull_mode').value=rotary.pull_mode||'up';field('rotary_debounce_ms').value=Number(rotary.debounce_ms||2);field('rotary_invert_direction').checked=!!rotary.invert_direction;field('rotary_press_pin').value=Number(rotary.press_pin||0);field('rotary_press_action').value=rotary.press_action||'none';field('rotary_press_pull_mode').value=rotary.press_pull_mode||'up';field('rotary_press_debounce_ms').value=Number(rotary.press_debounce_ms??50)}
@@ -3240,6 +3316,19 @@ async function persistSettingsScope(scope,button=null,automatic=false){
 // language -- there is no separate admin-side language picker (see
 // server_test.go's TestPlayerUsesClockHoldForAdminWithoutSettingsDialog,
 // which asserts the raw language-code selector stays gone).
+// TIDAL plays through Music Assistant, whose page is one of the expert pages.
+function renderTidalPage(){
+ if(!$('tidal-ma-setup'))return;
+ const ready=providerEnabledForContent('tidal-ma');
+ $('tidal-ma-setup').hidden=ready&&!!settings?.providers?.music_assistant?.player_id;$('tidal-ma-add').disabled=!ready
+}
+document.addEventListener?.('mupibox-admin-route',renderTidalPage);
+$('tidal-ma-add')?.addEventListener('click',()=>void openAddMediaWizard('','tidal-ma'));
+$('tidal-ma-open')?.addEventListener('click',async()=>{
+ if(!adminExpertMode())await persistAdminExpertMode(true);
+ if(adminExpertMode())navigateAdmin('providers','music-assistant')
+});
+function adminOwnSaved(button){if(typeof adminScopeSaved==='function')adminScopeSaved('own:'+button)}
 function activeContentLanguage(){return(settings?.admin_language||settings?.language||'en').trim().toLowerCase()}
 function labelFor(labels,id){const language=activeContentLanguage();return labels?.[language]||labels?.[language.split('-')[0]]||labels?.en||labels?.de||Object.values(labels||{})[0]||id}
 function ensureLabels(node){if(!node.labels)node.labels={};return node.labels}
@@ -3728,6 +3817,66 @@ async function renderExternalContentManager(container,row,provider){
  await loadItems()
 }
 
+// Books of a row. The server takes title and library from Audiobookshelf, so
+// only the book ID is sent.
+async function renderAudiobookshelfContentManager(container,row){
+ container.replaceChildren();
+ const el=(tag,className,text)=>{const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node};
+ const button=text=>{const node=el('button','',text);node.type='button';return node};
+ const hint=el('p','source-info',t('abs_content_hint','Hörbücher vom Audiobookshelf-Server für diese Zeile freigeben.'));
+ const saveFirstHint=el('p','hint',t('spotify_save_row_first','Neue Zeile zuerst über „Inhalte speichern“ sichern, bevor Inhalte hinzugefügt werden.'));
+ const searchRow=el('div','spotify-resolve-row');
+ const searchInput=el('input');searchInput.type='search';searchInput.maxLength=120;searchInput.placeholder=t('abs_content_placeholder','Hörbuch oder Autor suchen …');
+ const searchBtn=button(t('external_search','Suchen'));searchRow.append(searchInput,searchBtn);
+ const searchStatus=el('p','hint');searchStatus.hidden=true;
+ const results=el('div','spotify-items'),list=el('div','spotify-items');
+ const describe=(title,author)=>{const text=el('div');text.style.flex='1';text.style.minWidth='0';text.append(el('strong','',title),el('br'),el('small','',author||''));return text};
+ const cover=id=>createAdminArtworkImage('/api/audiobookshelf/cover/'+encodeURIComponent(id),'audiobookshelf:'+id,'audiobookshelf');
+ async function loadItems(){
+  list.replaceChildren();
+  try{
+   const items=(await request('/api/admin/audiobookshelf/content?row_id='+encodeURIComponent(row.id))).items||[];
+   const rfidEnabled=await rfidIsEnabled();
+   items.forEach(item=>{
+    const line=el('div','spotify-item-row');
+    const rfidSlot=el('span');
+    const del=button('✕');del.title=t('remove','Entfernen');
+    del.onclick=async()=>{try{await request('/api/admin/audiobookshelf/content/'+encodeURIComponent(item.id),{method:'DELETE'});await loadItems()}catch(e){message(e.message,true)}};
+    line.append(cover(item.book_id),describe(item.title,item.author),rfidSlot,del);list.append(line);
+    renderRFIDAssignControl(rfidSlot,'audiobookshelf-book',item.book_id,rfidEnabled,true)
+   });
+   if(!items.length)list.append(el('p','hint',t('external_none_assigned','Noch keine Inhalte freigegeben.')))
+  }catch(e){list.append(el('p','hint',e.message))}
+ }
+ const runSearch=async()=>{
+  const query=searchInput.value.trim();
+  if(query.length<2){searchStatus.hidden=false;searchStatus.textContent=t('external_search_min','Bitte mindestens 2 Zeichen eingeben.');results.replaceChildren();return}
+  searchBtn.disabled=true;searchStatus.hidden=false;searchStatus.textContent=t('external_search_running','Suche läuft …');results.replaceChildren();
+  try{
+   const items=(await request('/api/admin/audiobookshelf/search?q='+encodeURIComponent(query))).items||[];
+   searchStatus.textContent=items.length?t('external_search_results','{count} Treffer').replace('{count}',items.length):t('external_search_empty','Keine passenden Inhalte gefunden.');
+   items.forEach(item=>{
+    const line=el('div','spotify-item-row');
+    const add=button(t('external_add','Hinzufügen'));
+    add.onclick=async()=>{
+     add.disabled=true;
+     try{
+      await request('/api/admin/audiobookshelf/content',{method:'POST',body:JSON.stringify({row_id:row.id,book_id:item.provider_id})});
+      add.textContent=t('spotify_added_short','Hinzugefügt');message(t('external_added','Hinzugefügt.'));
+      if(await adoptMediaRowLabel(row,item.name))return;
+      await loadItems()
+     }catch(e){add.disabled=false;message(e.message,true)}
+    };
+    line.append(cover(item.provider_id),describe(item.name||item.provider_id,item.subtitle),add);results.append(line)
+   })
+  }catch(e){searchStatus.textContent=e.message||t('external_search_error','Suche fehlgeschlagen.')}
+  finally{searchBtn.disabled=false}
+ };
+ searchBtn.onclick=runSearch;searchInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();runSearch()}};
+ container.append(hint,saveFirstHint,searchRow,searchStatus,results,el('strong','',t('external_assigned','Für diese Zeile freigegeben')),list);
+ await loadItems()
+}
+
 // renderRadioStationManager mirrors renderSpotifyContentManager's shape
 // (same CSS classes, same "row not saved yet" best-effort catch, same
 // generic renderRFIDAssignControl reuse) but skips Spotify's URL-resolve
@@ -4022,8 +4171,12 @@ function providerEnabledForContent(provider,state=settings){
   case 'spotify': return !!state?.providers?.spotify?.enabled;
   case 'audible': return !!state?.providers?.audible?.enabled;
   case 'jellyfin': return !!state?.providers?.jellyfin?.enabled;
+  // Switched by its community app, not by a setting.
+  case 'audiobookshelf': return !!adminIntegrations?.audiobookshelf?.active;
   case 'music-assistant': return !!state?.providers?.music_assistant?.enabled;
-  case 'tidal': return false; // legacy configuration only
+  // Switched by its community app; usable once someone has signed in.
+  case 'tidal': return !!(adminIntegrations?.tidal?.active&&adminIntegrations.tidal.configured);
+  case 'tidal-ma': return !!state?.providers?.music_assistant?.enabled;
   case 'piano': return false; // retired provider
   case 'tonstudio': return !!state?.services?.tonstudio?.enabled;
   case 'plugins': return !!(state?.services?.community_apps?.enabled??state?.services?.games?.enabled);
@@ -4038,6 +4191,7 @@ function providerEnabledForContent(provider,state=settings){
 const MEDIA_WIZARD_SOURCES=[
  {provider:'ard-sounds',iconSrc:'/admin/icons/providers/ard-sounds.svg',icon:'A',desc:'media_wizard_ard_desc',fallback:'Sendung oder Podcast aus ARD Sounds'},
  {provider:'audible',iconSrc:'/admin/icons/providers/audible.svg',icon:'◖',desc:'media_wizard_audible_desc',fallback:'Hörbuch aus deiner Bibliothek'},
+ {provider:'audiobookshelf',iconSrc:'/admin/icons/providers/audiobookshelf.svg',icon:'B',desc:'media_wizard_abs_desc',fallback:'Hörbücher vom eigenen Audiobookshelf-Server'},
  {provider:'resume-list',iconSrc:'/admin/icons/providers/resume.svg',icon:'↶',desc:'media_wizard_resume_desc',fallback:'Zuletzt begonnene Medien fortsetzen'},
  {provider:'jellyfin',iconSrc:'/admin/icons/providers/jellyfin.svg',icon:'J',desc:'media_wizard_jellyfin_desc',fallback:'Inhalte von Jellyfin'},
  {provider:'local-library',iconSrc:'/admin/icons/providers/local-media.svg',icon:'▤',desc:'media_wizard_local_desc',fallback:'Lokale Musik und Hörspiele'},
@@ -4049,6 +4203,8 @@ const MEDIA_WIZARD_SOURCES=[
  {provider:'random-playback',iconSrc:'/admin/icons/providers/random-playback.svg',icon:'🎲',desc:'random_playback_description',fallback:'Zufälliges Hörspiel oder Musik aus erlaubten Quellen'},
  {provider:'podcast',iconSrc:'/admin/icons/providers/podcast.svg',icon:'◉',desc:'media_wizard_podcast_desc',fallback:'Podcast suchen oder Feed verwenden'},
  {provider:'spotify',iconSrc:'/admin/icons/providers/spotify.svg',icon:'♫',desc:'media_wizard_spotify_desc',fallback:'Künstler, Album, Playlist oder Show/Podcast suchen'},
+ {provider:'tidal',iconSrc:'/admin/icons/providers/tidal.svg',icon:'T',desc:'media_wizard_tidal_desc',fallback:'Alben, Künstler und Playlists direkt aus TIDAL'},
+ {provider:'tidal-ma',iconSrc:'/admin/icons/providers/tidal.svg',icon:'T',desc:'media_wizard_tidal_ma_desc',fallback:'Alben, Künstler und Playlists aus TIDAL'},
  {provider:'radio',iconSrc:'/admin/icons/providers/radio.svg',icon:'◍',desc:'media_wizard_radio_desc',fallback:'Webradio suchen oder Stream hinzufügen'}
 ];
 function mediaWizardSource(provider){return MEDIA_WIZARD_SOURCES.find(source=>source.provider===provider)||null}
@@ -4261,14 +4417,14 @@ async function createMediaFromWizard(provider,categoryID,picked=null,{stayOpen=f
  }
  if(provider==='podcast'&&picked)rememberPodcastMetadata(picked.source_ref,{title:picked.name||picked.title,cover:picked.cover});
  const language=activeContentLanguage();idCounter++;
- const savedProvider=provider;
+ const savedProvider=provider==='tidal-ma'?'music-assistant':provider;
  const catalog=providerCatalog[provider]||providerCatalog['local-library'];
  const pickedName=String(
   picked?.provider_name||picked?.name||picked?.title||picked?.label||picked?.display_name||''
  ).trim();
  let sourceType=picked?.source_type??(catalog.types[0]||'');
  let sourceRef=picked?.source_ref??(provider==='resume-list'?'10':'');
- if(['spotify','radio','jellyfin','music-assistant','piano','tonstudio','games','coloring-book','gallery','random-playback'].includes(provider)){sourceType='';sourceRef=''}
+ if(['spotify','radio','jellyfin','music-assistant','tidal-ma','audiobookshelf','piano','tonstudio','games','coloring-book','gallery','random-playback'].includes(provider)){sourceType='';sourceRef=''}
  const row={
   id:'media-'+Date.now()+'-'+idCounter,
   labels:{[language]:pickedName||t('new_media','Neue Medienquelle')},
@@ -4297,12 +4453,14 @@ async function createMediaFromWizard(provider,categoryID,picked=null,{stayOpen=f
    provider_uri:picked.provider_uri,provider_name:picked.provider_name,display_name:picked.provider_name,
    cover:picked.cover||''
   })})
- }else if(picked&&(provider==='jellyfin'||provider==='music-assistant')){
+ }else if(picked&&(savedProvider==='jellyfin'||savedProvider==='music-assistant')){
   await request('/api/admin/external/'+savedProvider+'/content',{method:'POST',body:JSON.stringify({
    row_id:savedRow.id,media_type:picked.media_type,provider_id:picked.provider_id,
    provider_uri:picked.provider_uri,source:picked.source||'',name:picked.name,
    subtitle:picked.subtitle||'',cover:picked.cover||''
   })})
+ }else if(picked&&provider==='audiobookshelf'){
+  await request('/api/admin/audiobookshelf/content',{method:'POST',body:JSON.stringify({row_id:savedRow.id,book_id:picked.provider_id})})
  }else if(picked&&provider==='radio'&&picked.stream_url){
   await request('/api/admin/radio/stations',{method:'POST',body:JSON.stringify({
    row_id:savedRow.id,
@@ -4363,6 +4521,7 @@ async function openAddMediaWizard(preselectedCategoryID='',preselectedProvider='
   ]);
   if(freshSettings)settings=freshSettings;
   nasSources=freshNAS?.sources||[];
+  await refreshAdminIntegrations();
  }catch(error){
   console.warn('Could not refresh provider state before opening media wizard:',error)
  }
@@ -4606,17 +4765,41 @@ async function openAddMediaWizard(preselectedCategoryID='',preselectedProvider='
    requestAnimationFrame(()=>ui.input.focus());return
   }
 
-  if(provider==='jellyfin'||provider==='music-assistant'){
+  if(provider==='tidal'){
+   details.append(sectionTitle(t('media_wizard_search','Inhalt suchen'),t('media_wizard_search_choose','Suche starten und anschließend einen Treffer auswählen.')));
+   const mine=document.createElement('button');mine.type='button';mine.className='tidal-mine';mine.textContent=t('tidal_app_mine','Meine Musik');
+   mine.onclick=()=>setPicked({name:t('tidal_app_mine','Meine Musik'),source_type:'library',source_ref:'mine'});
+   const ui=searchBlock(t('media_wizard_ma_placeholder','Künstler, Album, Titel oder Playlist suchen …'),t('media_wizard_search_button','Suchen'));details.append(mine,ui.block);
+   const kinds={album:t('tidal_app_album','Album'),artist:t('tidal_app_artist','Künstler'),playlist:t('tidal_app_playlist','Playlist')};
+   const run=()=>runRemoteSearch({
+    ui,endpoint:q=>'/api/admin/tidal/app/search?q='+encodeURIComponent(q),
+    normalize:item=>({name:item.name,meta:[item.artist||'',kinds[item.type]||item.type].filter(Boolean).join(' · '),cover:item.cover||'',picked:{name:item.name,source_type:item.type,source_ref:item.id,cover:item.cover||''}})
+   });
+   ui.button.onclick=run;ui.input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();run()}};requestAnimationFrame(()=>ui.input.focus());return
+  }
+
+  if(provider==='audiobookshelf'){
+   details.append(sectionTitle(t('media_wizard_search','Inhalt suchen'),t('media_wizard_search_choose','Suche starten und anschließend einen Treffer auswählen.')));
+   const ui=searchBlock(t('abs_content_placeholder','Hörbuch oder Autor suchen …'),t('media_wizard_search_button','Suchen'));details.append(ui.block);
+   const run=()=>runRemoteSearch({
+    ui,endpoint:q=>'/api/admin/audiobookshelf/search?q='+encodeURIComponent(q),
+    normalize:item=>({name:item.name||item.provider_id,meta:item.subtitle||'',cover:item.cover||'',picked:item})
+   });
+   ui.button.onclick=run;ui.input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();run()}};requestAnimationFrame(()=>ui.input.focus());return
+  }
+
+  if(provider==='jellyfin'||provider==='music-assistant'||provider==='tidal-ma'){
    const placeholders={
     spotify:t('media_wizard_spotify_placeholder','Künstler, Album, Playlist oder Show/Podcast suchen …'),
     jellyfin:t('media_wizard_jellyfin_placeholder','Film, Serie, Album oder Titel suchen …'),
     'music-assistant':t('media_wizard_ma_placeholder','Künstler, Album, Titel oder Playlist suchen …'),
+    'tidal-ma':t('media_wizard_ma_placeholder','Künstler, Album, Titel oder Playlist suchen …'),
    };
    details.append(sectionTitle(t('media_wizard_search','Inhalt suchen'),t('media_wizard_search_choose','Suche starten und anschließend einen Treffer auswählen.')));
    const ui=searchBlock(placeholders[provider],t('media_wizard_search_button','Suchen'));details.append(ui.block);
    const run=()=>runRemoteSearch({
     ui,min:provider==='spotify'?3:2,
-    endpoint:q=>provider==='spotify'?'/api/admin/spotify/search?q='+encodeURIComponent(q):'/api/admin/external/'+provider+'/search?q='+encodeURIComponent(q),
+    endpoint:q=>provider==='tidal-ma'?'/api/admin/tidal/music-assistant/search?q='+encodeURIComponent(q):provider==='spotify'?'/api/admin/spotify/search?q='+encodeURIComponent(q):'/api/admin/external/'+provider+'/search?q='+encodeURIComponent(q),
     normalize:item=>({
      name:item.provider_name||item.name||item.provider_id,
      meta:[item.subtitle||'',item.provider_type||item.media_type||''].filter(Boolean).join(' · '),
@@ -5066,11 +5249,11 @@ function renderMediaSource(row,category,index,options={}){
  // section and the migration-7 comment in store.go), so the generic
  // "Quelltyp" picker below would be vestigial and misleading for either
  // provider.
- if(!['spotify','radio','audible','music-assistant','jellyfin','piano','tonstudio','games','coloring-book','gallery','random-playback','mixed-collection'].includes(row.provider)){
+ if(!['spotify','radio','audible','music-assistant','jellyfin','audiobookshelf','tidal','piano','tonstudio','games','coloring-book','gallery','random-playback','mixed-collection'].includes(row.provider)){
   const types=provider.types.map(value=>({value,label:t(typeKeys[value],value)}));
   if(!row.source_type||!provider.types.includes(row.source_type))row.source_type=provider.types[0];
   advancedGrid.append(labeledSelect(row.source_type,v=>{row.source_type=v;if(v==='library')row.source_ref='';renderNavigation()},t('source_type','Quelltyp'),types));
- }else if(['spotify','radio','music-assistant','jellyfin','piano','tonstudio','games','coloring-book','gallery','random-playback'].includes(row.provider)&&(row.source_type||row.source_ref)){
+ }else if(['spotify','radio','music-assistant','jellyfin','audiobookshelf','piano','tonstudio','games','coloring-book','gallery','random-playback'].includes(row.provider)&&(row.source_type||row.source_ref)){
   row.source_type='';row.source_ref='';
  }
  if(row.provider==='local-library'&&row.source_type==='path'){
@@ -5315,12 +5498,15 @@ function renderMediaSource(row,category,index,options={}){
  }else if(row.provider==='spotify'){
   const managerContainer=document.createElement('div');managerContainer.className='spotify-manager';grid.append(managerContainer);
   renderSpotifyContentManager(managerContainer,row);
+ }else if(row.provider==='audiobookshelf'){
+  const managerContainer=document.createElement('div');managerContainer.className='spotify-manager';grid.append(managerContainer);
+  renderAudiobookshelfContentManager(managerContainer,row);
  }else if(row.provider==='music-assistant'||row.provider==='jellyfin'){
   const managerContainer=document.createElement('div');managerContainer.className='spotify-manager';grid.append(managerContainer);
   renderExternalContentManager(managerContainer,row,row.provider);
  }else if(row.provider==='tidal'){
   const info=document.createElement('p');info.className='source-info';
-  info.textContent=t('provider_unavailable','Provider not available');
+  info.textContent=adminIntegrations?.tidal?t('tidal_app_row','Kachel der TIDAL-App. Sie erscheint nur, solange die App eingeschaltet ist.'):t('provider_unavailable','Provider not available');
   grid.append(info);
  }else if(row.provider==='radio'){
   const managerContainer=document.createElement('div');managerContainer.className='spotify-manager';grid.append(managerContainer);
@@ -5578,16 +5764,6 @@ async function load(){
  // delays the others behind it.
  await Promise.all([
   runStep('system-sounds',async()=>{await loadSystemSounds()}),
-  runStep('network-adapters',async()=>{
-   const [n,w]=await Promise.all([
-    request('/api/connectivity/adapters').catch(()=>({adapters:[]})),
-    request('/api/connectivity/wifi/adapters').catch(()=>({adapters:[]}))
-   ]);
-   networkAdapters=n.adapters||[];networkPrimary=n.primary_interface||settings?.wifi?.primary_interface||'';networkSelected=n.selected_interface||'';
-   wifiAdapters=w.adapters||[];wifiPrimary=w.primary_interface||'';wifiSelected=w.selected_interface||'';
-   renderNetworkAdapters();
-  }),
-  runStep('saved-wifi',async()=>{await loadSavedWifiNetworks()}),
   runStep('password-state',async()=>{renderPasswordState()}),
   runStep('app-pairings',async()=>{await loadAppPairings()}),
   runStep('app-backgrounds',async()=>{await loadAppBackgrounds()}),
@@ -6220,7 +6396,7 @@ function showView(name,subview=''){
  if(name==='mqtt')void loadMQTTSettings();
  if(name==='telegram')void loadTelegramSettings();
  if(name==='profiles'){syncProfileAccess();void loadParentProfiles();}
- if(name==='providers'&&requestedSubview==='gallery')void loadGalleryImmichStatus();
+ if(name==='providers'&&requestedSubview==='gallery'){void loadGalleryImmichStatus();void loadGalleryNextcloud()}
  document.querySelectorAll('[data-admin-view]').forEach(view=>view.hidden=view.dataset.adminView!==name);
  const activeSubview=name==='settings'
   ?(document.querySelector('[data-admin-view="settings"]').dataset.activeSubview=requestedSubview,
@@ -6259,7 +6435,7 @@ function showView(name,subview=''){
  if(name==='maintenance'&&activeSubview==='diagnostics')void loadBugReportDetails();
  else if(name==='maintenance'){loadAlphaUpdateStatus();loadReleaseHistory();if(activeSubview==='logs'){loadLogSettings();if(!$('logs-output').dataset.rendered){updateLogControls();loadLogs()}}if(activeSubview==='updates'){openUpdatesPage();void pollOSPackages()}}
  if(name==='about')loadAbout();
- if(name==='network'){loadSavedWifiNetworks().catch(error=>message(error.message,true));loadSambaStatus()}
+ if(name==='network'){loadSambaStatus()}
  if(typeof adminConfirmActiveRoute==='function')adminConfirmActiveRoute(location.hash);
  if(typeof renderAdminPersistentSave==='function')renderAdminPersistentSave();
  if(typeof updateNGTerminalRoute==='function')updateNGTerminalRoute(name,activeSubview||requestedSubview);
@@ -6452,14 +6628,6 @@ function renderSystemStatus(){
   );
  }
  summary.replaceChildren(statusItem(t('device_model','Gerät'),systemStatus.model||'—'),statusItem(t('network_backend','Netzwerk-Backend'),systemStatus.network_backend||'—'),statusItem(t('swap_active','Swap aktiv'),systemStatus.swap_active?t('yes','Ja'):t('no','Nein')),statusItem(t('wait_online','Wait-online'),systemStatus.wait_online||'—'),statusItem(t('cpu_governor','CPU-Governor'),(systemStatus.cpu_governors||[]).join(', ')||'—'),statusItem(t('initial_turbo','Initial Turbo'),turbo?t('seconds_value','{value} Sekunden').replace('{value}',turbo):t('disabled','Deaktiviert')));
- const runtime=$('network-runtime');const technical=$('network-runtime-details');runtime.replaceChildren();technical?.replaceChildren();
- const active=networkAdapters.find(item=>item.selected&&item.connected)||networkAdapters.find(item=>item.connected);
- const activeRuntime=(systemStatus.interfaces||[]).find(item=>item.name===active?.interface);
- const ipv4=(activeRuntime?.addresses||[]).find(addr=>/^\d+\.\d+\.\d+\.\d+\//.test(addr))||'—';
- runtime.append(statusItem(t('network_active_connection','Aktive Verbindung'),active?adapterDisplayName(active):t('network_none','Keine aktive Verbindung')));
- runtime.append(statusItem(t('ipv4_address_short','IPv4-Adresse'),ipv4));
- runtime.append(statusItem(t('network_backend','Netzwerk-Backend'),systemStatus.network_backend||'—'));
- (systemStatus.interfaces||[]).forEach(item=>technical?.append(statusItem(item.name+(item.up?' · up':' · down'),(item.addresses||[]).join(', ')||'—')));
  $('boot-total').textContent=t('boot_total','Gesamte Bootzeit: {duration}').replace('{duration}',formatDuration(systemStatus.boot?.total_ms));
  const units=$('boot-units');units.replaceChildren();(systemStatus.boot?.top_units||[]).forEach(item=>{const row=document.createElement('div');const name=document.createElement('span');name.textContent=item.unit;const duration=document.createElement('strong');duration.textContent=formatDuration(item.duration_ms);row.append(name,duration);units.append(row)})
 }
@@ -6758,152 +6926,6 @@ async function offerRebootAfterChange(savedKey,savedFallback){
  }catch(error){message(error.message,true)}
 }
 function wifiBars(percent){const level=percent>=75?4:percent>=50?3:percent>=25?2:1;return '▂▄▆█'.slice(0,level)}
-function renderNetworkAdapters(){
- const select=$('wifi-adapter');const selected=select.value||'auto';
- const root=$('network-adapters');root.replaceChildren();
- const updateRTW88=()=>{
-  const iface=document.querySelector('input[name="network-primary"]:checked')?.value||networkPrimary;
-  const adapter=networkAdapters.find(item=>item.interface===iface);
-  $('rtw88-stability-settings').hidden=!((adapter?.driver||'').startsWith('rtw88'));
- };
- networkAdapters.forEach(adapter=>{
-  const row=document.createElement('div');row.className='device-row adapter-choice';
-  const choice=document.createElement('label');const input=document.createElement('input');input.type='radio';input.name='network-primary';input.value=adapter.interface;input.checked=!!adapter.preferred;input.onchange=updateRTW88;
-  const content=document.createElement('div');content.className='adapter-content';
-  const title=document.createElement('div');title.className='adapter-title';const name=document.createElement('strong');name.textContent=adapterDisplayName(adapter);title.append(name);
-  const badges=document.createElement('span');badges.className='adapter-badges';
-  if(adapter.preferred){const badge=document.createElement('span');badge.className='adapter-badge preferred';badge.textContent=t('network_preferred','Bevorzugt');badges.append(badge)}
-  if(adapter.selected){const badge=document.createElement('span');badge.className='adapter-badge active';badge.textContent=t('network_active','Aktiv');badges.append(badge)}
-  title.append(badges);
-  const details=document.createElement('small');const state=[adapter.enabled?t('wifi_enabled','aktiviert'):t('wifi_disabled','deaktiviert'),adapter.connected?t('wifi_connected','verbunden'):t('wifi_not_connected','nicht verbunden')].join(' · ');
-  details.textContent=[adapter.interface,adapter.driver,adapter.mac,state].filter(Boolean).join(' · ');
-  content.append(title,details);choice.append(input,content);row.append(choice);root.append(row)
- });
- $('wifi-power-save').checked=!!settings?.wifi?.power_save;
- updateRTW88();
- $('rtw88-disable-deep-lps').checked=!!settings?.wifi?.disable_rtw88_deep_lps;
- renderWifiScanOptions(selected);
- if(systemStatus)renderSystemStatus()
-}
-function renderSavedWifiNetworks(){
- const root=$('saved-wifi-networks');if(!root)return;root.replaceChildren();
- if(!savedWifiNetworks.length){const empty=document.createElement('p');empty.className='hint';empty.textContent=t('saved_wifi_empty','Noch keine WLAN-Verbindungen gespeichert.');root.append(empty);return}
- savedWifiNetworks.forEach(network=>{
-  const row=document.createElement('div');row.className='device-row wifi-profile-row';row.dataset.ssid=network.ssid;
-  const head=document.createElement('div');head.className='wifi-profile-head';
-  const title=document.createElement('strong');title.textContent=network.ssid+(network.current?' · '+t('wifi_current','verbunden'):'');head.append(title);
-  const actions=document.createElement('div');actions.className='toolbar';
-  const save=document.createElement('button');save.type='button';save.className='primary';save.textContent=t('wifi_profile_save','IP-Einstellung speichern');save.onclick=()=>queueSettingsMutation(()=>saveWifiProfile(network.ssid,row));
-  actions.append(save);
-  if(network.current){const adopt=document.createElement('button');adopt.type='button';adopt.className='primary';adopt.textContent=t('wifi_assign_static','Aktuelle DHCP-Werte als statisch übernehmen');adopt.onclick=()=>queueSettingsMutation(()=>assignStaticWifi(network));actions.append(adopt)}
-  const forget=document.createElement('button');forget.type='button';forget.className='danger';forget.textContent=t('wifi_forget','WLAN löschen');forget.onclick=()=>queueSettingsMutation(()=>forgetWifi(network));
-  actions.append(forget);head.append(actions);row.append(head);
-  if(Number.isInteger(network.priority)){
-   const priorityLabel=document.createElement('label');
-   const priorityText=document.createElement('span');priorityText.textContent=t('wifi_priority','WLAN-Priorität (0–100)');
-   const priority=document.createElement('input');priority.type='number';priority.min='0';priority.max='100';priority.step='1';priority.value=String(network.priority);
-   priorityLabel.append(priorityText,priority);row.append(priorityLabel);
-   const priorityHint=document.createElement('p');priorityHint.className='hint';priorityHint.textContent=t('wifi_priority_hint','Höhere Werte werden bei der Netzauswahl bevorzugt. Andere WLANs bleiben als Rückfall verfügbar.');row.append(priorityHint);
-   const prioritySave=document.createElement('button');prioritySave.type='button';prioritySave.textContent=t('wifi_priority_save','Priorität speichern');
-   prioritySave.onclick=()=>queueSettingsMutation(async()=>{
-    if(!priority.checkValidity()||priority.value===''){priority.reportValidity();return}
-    prioritySave.disabled=true;
-    try{
-     await request('/api/connectivity/wifi/saved/priority',{method:'PUT',body:JSON.stringify({ssid:network.ssid,interface:wifiSelected||wifiPrimary||'auto',priority:Number(priority.value)})});
-     message(t('wifi_priority_saved','WLAN-Priorität gespeichert.'));await loadSavedWifiNetworks()
-    }catch(error){message(error.message,true)}finally{prioritySave.disabled=false}
-   });row.append(prioritySave);
-  }
-  const profile=network.ipv4||{mode:'dhcp'};
-  const modeLabel=document.createElement('label');const modeText=document.createElement('span');modeText.textContent=t('ipv4_mode','Adressvergabe');const mode=document.createElement('select');mode.className='wifi-profile-mode';mode.append(new Option(t('dhcp','DHCP'),'dhcp'),new Option(t('static_ipv4','Feste IPv4'),'static'));mode.value=profile.mode||'dhcp';modeLabel.append(modeText,mode);row.append(modeLabel);
-  const modeHint=document.createElement('p');modeHint.className='hint';row.append(modeHint);
-  const fields=document.createElement('div');fields.className='profile-grid wifi-profile-static';
-  const addField=(label,value,cls,placeholder)=>{const l=document.createElement('label');const s=document.createElement('span');s.textContent=label;const input=document.createElement('input');input.className=cls;input.value=value||'';input.placeholder=placeholder||'';l.append(s,input);fields.append(l)};
-  addField(t('ipv4_address','Adresse mit Präfix'),profile.address,'wifi-profile-address',t('ipv4_address_placeholder','IPv4/Präfix'));
-  addField(t('ipv4_gateway','Gateway'),profile.gateway,'wifi-profile-gateway',t('ipv4_gateway_placeholder','Gateway-IP'));
-  addField(t('ipv4_dns','DNS-Server'),(profile.dns||[]).join(', '),'wifi-profile-dns',t('ipv4_dns_placeholder','DNS-IP(s), kommasepariert'));
-  const toggle=()=>{const isStatic=mode.value==='static';fields.hidden=!isStatic;modeHint.textContent=isStatic?t('wifi_static_hint','Statisch ist am schnellsten: Nach der WLAN-Anmeldung muss nicht zusätzlich auf DHCP gewartet werden. IP, Gateway und DNS müssen zum Netz passen.'):t('wifi_dhcp_hint','DHCP bezieht IP, Gateway und DNS automatisch. Das ist bequem und robust, kann die Netzwerkbereitschaft nach der WLAN-Anmeldung aber um einige Sekunden verzögern.')};mode.onchange=toggle;toggle();row.append(fields);root.append(row)
- })
-}
-async function loadSavedWifiNetworks(){
- const iface=wifiSelected||wifiPrimary||'auto';
- const data=await request('/api/connectivity/wifi/saved?interface='+encodeURIComponent(iface));
- savedWifiNetworks=data.networks||[];renderSavedWifiNetworks()
-}
-async function saveWifiProfile(ssid,row){
- const mode=row.querySelector('.wifi-profile-mode').value;
- const ipv4={mode,address:row.querySelector('.wifi-profile-address').value.trim(),gateway:row.querySelector('.wifi-profile-gateway').value.trim(),dns:row.querySelector('.wifi-profile-dns').value.split(',').map(v=>v.trim()).filter(Boolean)};
- if(mode==='dhcp'){ipv4.address='';ipv4.gateway='';ipv4.dns=[]}
- try{
-  await request('/api/connectivity/wifi/saved/profile',{method:'PUT',body:JSON.stringify({ssid,interface:wifiSelected||wifiPrimary||'auto',ipv4})});
-  settings.wifi=settings.wifi||{};settings.wifi.profiles=settings.wifi.profiles||{};settings.wifi.profiles[ssid]=ipv4;
-  message(t('wifi_profile_saved','IP-Einstellung gespeichert.'));await loadSavedWifiNetworks()
- }catch(error){message(error.message,true)}
-}
-async function assignStaticWifi(network){
- if(!network.current){message(t('wifi_assign_static_current_only','DHCP-Werte können nur aus dem aktuell verbundenen WLAN übernommen werden.'),true);return}
- if(!window.confirm(t('wifi_assign_static_confirm','Aktuelle IP, Netzmaske, Gateway und DNS dauerhaft als statisch speichern? Die Adresse sollte im Router reserviert oder vom DHCP-Pool ausgeschlossen sein.')))return;
- try{
-  const data=await request('/api/connectivity/wifi/saved/assign-static',{method:'POST',body:JSON.stringify({ssid:network.ssid,interface:wifiSelected||wifiPrimary||'auto'})});
-  settings.wifi=settings.wifi||{};settings.wifi.profiles=settings.wifi.profiles||{};settings.wifi.profiles[network.ssid]=data.ipv4;
-  message(t('wifi_assign_static_done','Aktuelle DHCP-Werte wurden als statische IP-Konfiguration gespeichert.'));await loadSavedWifiNetworks()
- }catch(error){message(error.message,true)}
-}
-async function forgetWifi(network){
- const warning=network.current?t('wifi_forget_current_confirm','Dieses WLAN ist aktuell verbunden. Löschen kann die Verbindung sofort trennen. Wirklich löschen?'):t('wifi_forget_confirm','Gespeichertes WLAN wirklich löschen?');
- if(!window.confirm(warning))return;
- try{
-  await request('/api/connectivity/wifi/saved',{method:'DELETE',body:JSON.stringify({ssid:network.ssid,interface:wifiSelected||wifiPrimary||'auto'})});
-  if(settings?.wifi?.profiles)delete settings.wifi.profiles[network.ssid];
-  message(t('wifi_forgotten','WLAN wurde gelöscht.'));await loadSavedWifiNetworks()
- }catch(error){message(error.message,true)}
-}
-function renderWifiScanOptions(selected){
- const select=$('wifi-adapter');const current=selected||select.value||'auto';select.replaceChildren(new Option(t('wifi_auto_adapter','Aktiver WLAN-Adapter'),'auto'));
- wifiAdapters.forEach(adapter=>{const kind=adapter.onboard?t('adapter_wifi_onboard','Onboard-WLAN'):t('adapter_wifi_usb','USB-WLAN');const state=adapter.enabled?t('wifi_enabled','aktiviert'):t('wifi_disabled','deaktiviert');select.append(new Option([kind,adapter.interface,adapter.driver,state].filter(Boolean).join(' · '),adapter.interface))});
- select.value=[...select.options].some(option=>option.value===current)?current:'auto'
-}
-async function saveNetworkAdapter(){
- const primary=document.querySelector('input[name="network-primary"]:checked')?.value||'';
- if(!primary){message(t('network_choose_adapter','Bitte einen Netzwerkadapter auswählen.'),true);return}
- if(!window.confirm(t('network_switch_warning','Der gewählte Adapter wird aktiviert und alle anderen Netzwerkadapter werden deaktiviert. Die Verbindung kann kurz abbrechen. Fortfahren?')))return;
- cancelWifiScan();const chosen=networkAdapters.find(item=>item.interface===primary);const primaryMac=chosen?.mac||'';
- const powerSave=$('wifi-power-save').checked;const disableDeepLPS=$('rtw88-disable-deep-lps').checked;const button=$('save-network-adapter');button.disabled=true;
- try{
-  const data=await request('/api/connectivity/adapter',{method:'PUT',body:JSON.stringify({interface:primary,mac:primaryMac,power_save:powerSave,disable_rtw88_deep_lps:disableDeepLPS})});
-  networkPrimary=data.primary_interface||primary;settings.wifi={...(settings.wifi||{}),primary_interface:networkPrimary,primary_mac:data.primary_mac||settings.wifi?.primary_mac,power_save:!!data.power_save,disable_rtw88_deep_lps:!!data.disable_rtw88_deep_lps,disable_onboard:false};
-  message(t(data.reboot_required?'wifi_stability_reboot':'network_switch_scheduled',data.reboot_required?'Adapter gespeichert. Die geänderte rtw88-Tiefschlafoption wird nach einem Neustart wirksam.':'Adapterwechsel gespeichert. Die Verbindung kann kurz abbrechen; danach die Seite neu laden.'))
-  if(typeof adminScopeSaved==='function')adminScopeSaved('network-adapter');
- }catch(error){message(error.message,true)}finally{button.disabled=false}
-}
-let wifiScanController=null;
-function cancelWifiScan(){if(wifiScanController)wifiScanController.abort()}
-async function scanWifi(){
- if(wifiScanController)return;
- const controller=new AbortController();wifiScanController=controller;
- const timer=setTimeout(()=>controller.abort(),35000);
- const button=$('scan-wifi');button.disabled=true;const original=button.textContent;button.textContent=t('wifi_scanning','WLAN-Suche läuft …');const adapter=$('wifi-adapter').value||'auto';
- try{
-  // The backend resolves "auto" to the preferred/detected adapter and enables
-  // it when DietPi was installed via LAN with Wi-Fi disabled. This makes the
-  // Admin UI the first place the user can enable/configure Wi-Fi.
-  const data=await request('/api/connectivity/wifi?interface='+encodeURIComponent(adapter),{signal:controller.signal});
-  const adapterData=await request('/api/connectivity/wifi/adapters',{signal:controller.signal}).catch(()=>null);
-  if(controller.signal.aborted)throw new Error("scan interrupted");
-  if(adapterData){
-   wifiAdapters=adapterData.adapters||[];wifiPrimary=adapterData.primary_interface||wifiPrimary;wifiSelected=adapterData.selected_interface||wifiSelected;renderNetworkAdapters()
-  }
-  const select=$('wifi-network');const networks=data.networks||[];select.replaceChildren(new Option('—',''));
-  networks.forEach(network=>{const suffix=network.interface?' · '+network.interface:'';const option=new Option((network.connected?'✓ ':'')+wifiBars(network.signal_percent)+'  '+network.ssid+(network.security?' · '+network.security:'')+suffix,network.ssid);option.dataset.security=network.security||'';option.dataset.interface=network.interface||adapter;select.append(option)});
-  if(networks.length){message(t('wifi_scan_done','WLAN-Suche abgeschlossen.').replace('{count}',networks.length))}else{const empty=new Option(t('wifi_no_networks','Keine WLAN-Netze gefunden.'),'');empty.disabled=true;select.append(empty);message(t('wifi_no_networks','Keine WLAN-Netze gefunden.'),true)}
- }catch(error){message(controller.signal.aborted?t('wifi_scan_interrupted','WLAN-Suche unterbrochen. Bitte erneut suchen.'):error.message,true)}finally{clearTimeout(timer);wifiScanController=null;button.disabled=false;button.textContent=original}
-}
-async function connectWifi(){
- const ssid=$('wifi-manual-ssid').value||$('wifi-network').value;if(!ssid){message(t('choose_wifi','Bitte ein WLAN auswählen oder manuell eingeben.'),true);return}
- const selected=$('wifi-network').selectedOptions[0];const manual=!!$('wifi-manual-ssid').value;const security=manual?'WPA2':(selected?.dataset.security||'');const password=$('wifi-password').value;const saveOnly=$('wifi-save-only').checked;if((manual||security&&security!=='--'&&security.toLowerCase()!=='open')&&password.length<8){message(t('wifi_password_short','Das WLAN-Passwort muss mindestens 8 Zeichen haben.'),true);return}
- cancelWifiScan();const button=$('connect-wifi');button.disabled=true;const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),90000);
- const interfaceName=(!manual&&selected?.dataset.interface)||$('wifi-adapter').value||'auto';try{const result=await request('/api/connectivity/wifi/connect',{method:'POST',body:JSON.stringify({ssid,password,interface:interfaceName,save_only:saveOnly}),signal:controller.signal});if(controller.signal.aborted)throw new Error('connection status unknown');if(!saveOnly&&!result.connected)throw new Error(t('wifi_connection_failed','WLAN-Verbindung fehlgeschlagen.'));$('wifi-password').value='';$('wifi-manual-ssid').value='';message(saveOnly?t('wifi_profile_created','WLAN-Profil gespeichert. Andere Netzwerke bleiben aktiv.'):t('wifi_connection_confirmed','WLAN-Verbindung wurde bestätigt.'));setTimeout(()=>{if(!saveOnly)scanWifi();loadSavedWifiNetworks().catch(()=>{})},1500)}catch(error){message(error.code==='wifi_wrong_key'?t('wifi_wrong_key','WLAN-Passwort falsch – Verbindung nicht hergestellt.'):controller.signal.aborted||error instanceof TypeError?t('wifi_connection_unknown','Verbindungsstatus unbekannt. Bitte WLAN-Status prüfen.'):error.message,true)}finally{clearTimeout(timer);button.disabled=false}
-}
 function rememberBluetoothDevices(devices){
  window.bluetoothKnownDevices=window.bluetoothKnownDevices||{};
  devices.forEach(d=>{window.bluetoothKnownDevices[d.address]=d.name||d.address})
@@ -7111,6 +7133,21 @@ async function saveSystemPassword(){
  finally{button.disabled=!authState.protected}
 }
 async function logout(){try{await request('/api/admin/logout',{method:'POST'});showLogin()}catch(error){message(error.message,true)}}
+// What parents have to do themselves after a restore, or an empty text.
+function restoredAppsNotes(apps){
+ if(!apps)return '';
+ const names=list=>(list||[]).map(app=>app.name||app.id).filter((name,i,all)=>all.indexOf(name)===i).join(', ');
+ const notes=[];
+ const add=(key,fallback,list)=>{const text=names(list);if(text)notes.push(t(key,fallback).replace('{apps}',()=>text))};
+ const skipped=apps.skipped||[],because=reason=>skipped.filter(app=>app.reason===reason);
+ add('restore_apps_missing','Nicht installiert: {apps}. Diese Apps bitte im Community Store neu installieren.',skipped.filter(app=>app.reason!=='incompatible'&&app.reason!=='password'));
+ add('restore_apps_incompatible','Diese Apps brauchen eine neuere MuPiBox-Version: {apps}. Bitte zuerst die Box aktualisieren.',because('incompatible'));
+ if(because('password').length)notes.push(t('restore_apps_password','Community-Apps wurden nicht übernommen, weil im Backup kein Admin-Passwort gesetzt ist.'));
+ add('restore_apps_setup','Noch ausgeschaltet, bis der Dienst eingerichtet ist: {apps}',apps.off);
+ add('restore_apps_partial','Nicht vollständig übernommen: {apps}',(apps.problems||[]).concat((apps.themes||[]).filter(theme=>theme.reason)));
+ if(apps.home_assistant_token_needed)notes.push(t('restore_ha_token','Bitte den Home-Assistant-Token neu eingeben.'));
+ return notes.join('\n\n');
+}
 async function restoreBackup(){
  const file=$('restore-file').files[0];
  if(!file){message(t('restore_choose_file','Bitte zuerst eine Backup-Datei auswählen.'),true);return}
@@ -7120,10 +7157,21 @@ async function restoreBackup(){
  const form=new FormData();form.append('backup',file);
  const includeMedia=$('restore-media').checked;
  try{
-  const result=await request('/api/admin/restore?include_media='+String(includeMedia)+'&contents_only='+String(contentsOnly),{method:'POST',body:form});
+  const restoreURL='/api/admin/restore?include_media='+String(includeMedia)+'&contents_only='+String(contentsOnly);
+  let result=await request(restoreURL,{method:'POST',body:form});
+  if(result.classic_preview){
+   const report=result.report||{};
+   const text=t('classic_restore_preview','Das ist ein Backup einer Classic-Box. Übernommen wird nur die Mediathek.\n\nEinträge: {entries}\nDavon übertragbar: {converted}\nNicht übertragbar: {skipped}\nKategorien: {categories}\nAudio- und Bilddateien im Backup: {files}\n\nBei mehreren Benutzern zählt nur der zuletzt aktive. Anmeldungen, Einstellungen, Karten, Hörpositionen und Kinderprofile werden hier nicht übernommen.\n\nDie Inhalte dieser Box werden ersetzt, ihre Einstellungen bleiben. Bewahre das Classic-Backup auf.\n\nMediathek jetzt übernehmen?')
+    .replace('{entries}',String(report.entries||0)).replace('{converted}',String(report.converted||0)).replace('{skipped}',String(report.skipped||0)).replace('{categories}',String(report.categories||0)).replace('{files}',String(report.media_files||0));
+   if(!window.confirm(text))return;
+   result=await request(restoreURL+'&classic_import=true',{method:'POST',body:form});
+  }
   $('restore-file').value='';
   if(result.login_required)showLogin();
-  message(result.contents_only?t('restore_contents_done','Inhalte übernommen. Die Einstellungen und Anmeldedaten dieser Box bleiben erhalten.'):t('restore_done','Backup wiederhergestellt. Bitte mit dem Passwort aus dem Backup anmelden.'))
+  message(result.contents_only?t('restore_contents_done','Inhalte übernommen. Die Einstellungen und Anmeldedaten dieser Box bleiben erhalten.'):t('restore_done','Backup wiederhergestellt. Bitte mit dem Passwort aus dem Backup anmelden.'));
+  // A message would be gone before anybody has logged in again.
+  const notes=restoredAppsNotes(result.apps);
+  if(notes)window.alert(notes);
  }catch(error){message(error.message,true)}finally{button.disabled=false}
 }
 // Legacy Git/GitHub update endpoints remain backend-only for development.
@@ -7641,8 +7689,6 @@ async function installAlphaUpdate(){
 
 async function bootstrap(){await setLocale('en');try{authState=await request('/api/admin/auth');if(authState.setup_required){await setLocale(browserAdminLanguage());showSetup();return}if(authState.protected&&!authState.authenticated){showLogin();return}await loadAdminExpertMode();showAdmin();await load();restoreAdminRoute();document.dispatchEvent(new Event('mupibox-admin-ready'))}catch(error){setMupiLoading('bootstrap',false);$('state').textContent=t('error','Fehler');message(error.message,true)}}
 
-$('wifi-adapter').addEventListener('change',()=>{cancelWifiScan();$('wifi-network').replaceChildren(new Option('—',''))});
-$('wifi-show-password').addEventListener('change',()=>{$('wifi-password').type=$('wifi-show-password').checked?'text':'password'});
 field('player_seek_buttons').addEventListener('change',syncPlayerSeekButtonsUI);
 field('player_visualizer_style').addEventListener('change',syncPlayerVisualizerUI);
 field('karaoke_enabled').addEventListener('change',syncKaraokeUI);
@@ -7659,10 +7705,7 @@ $('system-sound-custom-delete')?.addEventListener('click',deleteCustomSystemSoun
 $('battery-sound-upload')?.addEventListener('click',uploadBatterySystemSound);
 $('battery-sound-custom-delete')?.addEventListener('click',deleteBatterySystemSound);
 document.querySelectorAll('[data-player-visualizer-choice]').forEach(choice=>choice.addEventListener('click',()=>{field('player_visualizer_style').value=choice.dataset.playerVisualizerChoice;syncPlayerVisualizerUI()}));
-$('save-network-adapter').onclick=()=>queueSettingsMutation(saveNetworkAdapter);
 $('save-samba').onclick=()=>queueSettingsMutation(saveSamba);
-$('scan-wifi').onclick=scanWifi;
-$('connect-wifi').onclick=()=>queueSettingsMutation(connectWifi);
 $('scan-bluetooth').onclick=scanBluetooth;
 // RFID and Bluetooth switches take effect immediately, but only persist their
 // own setting. Unrelated unsaved fields elsewhere in the admin UI are untouched.
@@ -8362,7 +8405,13 @@ function stopRFIDLearnPolling(){if(rfidLearnTimer){clearInterval(rfidLearnTimer)
 function selectedRFIDReaderType(){return $('rfid-reader-type')?.value||'hid-keyboard-wedge'}
 function updateRFIDReaderTypeUI(){
  const type=selectedRFIDReaderType(),hint=$('rfid-reader-type-hint');
- if(hint)hint.textContent=type==='pn532-spi'
+ const removal=field('rfid_remove_action');if(removal)removal.disabled=type==='hid-keyboard-wedge';
+ const pins=$('rfid-pn5180-pins');if(pins)pins.hidden=type!=='pn5180-spi';
+ if(hint)hint.textContent=type==='pn5180-spi'
+  ?t('rfid_reader_type_pn5180_hint','PN5180: 5 V und 3,3 V, dtparam=spi=on; SCK/MOSI/MISO auf GPIO11/10/9, NSS auf CE0 oder CE1, dazu BUSY und RST. Geänderte Pins erst speichern, dann verbinden.')
+  :type==='pn532-i2c'
+  ?t('rfid_reader_type_pn532_i2c_hint','PN532 I²C: 3,3 V, DIP-Schalter I2C, dtparam=i2c_arm=on; GPIO2 (SDA) und GPIO3 (SCL). Nach dem Einschalten von I²C die Box neu starten.')
+  :type==='pn532-spi'
   ?t('rfid_reader_type_pn532_spi_hint','PN532 SPI: 3,3 V, DIP-Schalter SPI, dtparam=spi=on; GPIO8–11 (CE0) oder GPIO7/9–11 (CE1).')
   :type==='pn532-gpio-uart'
   ?t('rfid_reader_type_pn532_gpio_uart_hint','PN532 UART: 3,3 V, DIP-Schalter UART, 115200 Baud; GPIO14/15. Serielle Konsole deaktivieren. Auf Pi 5 /dev/ttyAMA0 verwenden, nicht /dev/serial0.')
@@ -8411,6 +8460,8 @@ function rfidReaderTypeLabel(type){
   case 'hid-keyboard-wedge': return t('rfid_reader_type_hid_short','USB HID');
   case 'pn532-uart': return t('rfid_reader_type_pn532_short','PN532 USB/UART');
   case 'pn532-gpio-uart': return t('rfid_reader_type_pn532_gpio_uart_short','PN532 GPIO UART');
+  case 'pn5180-spi': return t('rfid_reader_type_pn5180_short','PN5180 SPI');
+  case 'pn532-i2c': return t('rfid_reader_type_pn532_i2c_short','PN532 I²C');
   case 'pn532-spi': return t('rfid_reader_type_pn532_spi_short','PN532 SPI');
   case 'rc522-spi': return t('rfid_reader_type_rc522_short','RC522 SPI');
   default: return '';
@@ -9514,8 +9565,9 @@ async function saveExternalProviderToken(provider){
  const button=$(provider+'-save-token');if(button)button.disabled=true;
  try{
   await request('/api/admin/external/'+provider+'/token',{method:'PUT',body:JSON.stringify({token})});
-  input.value='';message(t('provider_token_saved','Token gespeichert.'));await loadExternalProviderStatus(provider)
- }catch(error){message(error.message,true)}
+  input.value='';adminOwnSaved(provider+'-save-token');message(t('provider_token_saved','Token gespeichert.'));await loadExternalProviderStatus(provider);
+  return true;
+ }catch(error){message(error.message,true);return false}
  finally{if(button)button.disabled=false}
 }
 async function removeExternalProviderToken(provider){
@@ -9787,11 +9839,12 @@ function renderSoloistUpdateStatus(update){
  }
  button.disabled=!update.installed||update.state==='checking'||update.state==='updating'
 }
-let spotifySyncBusy=false;
+let spotifySyncBusy=false,spotifySyncRevision='',spotifySyncPrune=false;
 async function loadSpotifySyncConflicts(disabled){
  const root=$('spotify-sync-conflicts');
  root.replaceChildren();
  const data=await request('/api/admin/spotify/smart-sync/conflicts');
+ showSpotifyOrphans(data.orphans||[],disabled);
  for(const conflict of data.conflicts||[]){
   const row=document.createElement('div'),desc=document.createElement('p'),controls=document.createElement('div');
   desc.textContent=(conflict.exists?conflict.current_title+' ('+conflict.current_row+')':t('spotify_sync_deleted','Deleted media'))+' → '+conflict.desired_title+' ('+conflict.desired_row+')'+(conflict.ignored?' · '+t('spotify_sync_ignored','Ignored'):'');
@@ -9834,10 +9887,12 @@ async function loadSpotifySmartSync(fill=true){
    $('spotify-sync-explicit-ids').value=cfg.explicit_ids||'';
    $('spotify-sync-pinned-albums').value=cfg.pinned_albums||'';
    $('spotify-sync-artist-subscriptions').value=cfg.artist_subscriptions||'';
-   $('spotify-sync-prune').checked=!!cfg.prune_managed;
+   spotifySyncPrune=!!cfg.prune_managed;spotifySyncRevision=data.revision||'';
    $('spotify-sync-enabled').checked=!!cfg.enabled;$('spotify-sync-prefix').value=cfg.prefix||'MuPiBox';
    $('spotify-sync-interval').value=cfg.interval_minutes||60;$('spotify-sync-albums').checked=!!cfg.import_albums;
    if(cfg.row_id)select.value=cfg.row_id;
+   // The fields now show what the box has stored.
+   adminOwnSaved('spotify-sync-save');
   }
   const st=data.state||{},lines=[data.running?'Smart Sync: …':'Smart Sync: '+(st.status||'—')];
   if(st.last_run)lines.push(new Date(st.last_run).toLocaleString());
@@ -9845,22 +9900,31 @@ async function loadSpotifySmartSync(fill=true){
   if(st.status==='completed'){lines.push(t('spotify_sync_added','New / existing')+': '+st.added+' / '+st.existing);lines.push(t('spotify_sync_changes','Updated / removed / conflicts')+': '+(st.updated||0)+' / '+(st.removed||0)+' / '+(st.conflicts||0))}
   if(st.subscriptions)lines.push(t('spotify_sync_subscription_count','Subscriptions')+': '+st.subscriptions);
   for(const p of st.playlists||[])lines.push(p.name+' · '+p.items);
+  if(st.missing?.length)lines.push(t('spotify_sync_missing','Nicht mehr erreichbar: {list}').replace('{list}',st.missing.join(', ')));
   out.textContent=lines.join('\n');
-  $('spotify-sync-save').disabled=!!data.running;
+  $('spotify-sync-save').disabled=false;
   $('spotify-sync-run').disabled=!!data.running||!data.config?.enabled;
+  await loadSpotifySubscriptions();
   await loadSpotifySyncConflicts(!!data.running||!data.config?.enabled||st.status!=='completed');
  }catch(e){out.textContent=e.message}
 }
 $('spotify-sync-refresh').onclick=()=>loadSpotifySmartSync(false);
-$('spotify-sync-save').onclick=async()=>{
- if(spotifySyncBusy)return;spotifySyncBusy=true;
+async function saveSpotifySmartSync(){
+ if(spotifySyncBusy)return false;spotifySyncBusy=true;
  try{
-  const cfg={pinned_albums:$('spotify-sync-pinned-albums').value.trim().split(/\s+/).filter(Boolean).join(' '),artist_subscriptions:$('spotify-sync-artist-subscriptions').value.trim(),prune_managed:$('spotify-sync-prune').checked,audiobook_row_id:$('spotify-sync-audiobook-row').value,explicit_ids:$('spotify-sync-explicit-ids').value.trim().split(/\s+/).filter(Boolean).join(' '),enabled:$('spotify-sync-enabled').checked,prefix:$('spotify-sync-prefix').value.trim(),row_id:$('spotify-sync-row').value,interval_minutes:Number($('spotify-sync-interval').value),import_albums:$('spotify-sync-albums').checked};
-  if(cfg.prune_managed&&!window.confirm(t('spotify_sync_prune','Remove unchanged imported entries no longer in the sources')))return;
-  await request('/api/admin/spotify/smart-sync',{method:'PUT',body:JSON.stringify(cfg)});
+  const cfg={pinned_albums:$('spotify-sync-pinned-albums').value.trim().split(/\s+/).filter(Boolean).join(' '),artist_subscriptions:$('spotify-sync-artist-subscriptions').value.trim(),prune_managed:spotifySyncPrune,audiobook_row_id:$('spotify-sync-audiobook-row').value,explicit_ids:$('spotify-sync-explicit-ids').value.trim().split(/\s+/).filter(Boolean).join(' '),enabled:$('spotify-sync-enabled').checked,prefix:$('spotify-sync-prefix').value.trim(),row_id:$('spotify-sync-row').value,interval_minutes:Number($('spotify-sync-interval').value),import_albums:$('spotify-sync-albums').checked};
+  await request('/api/admin/spotify/smart-sync',{method:'PUT',headers:spotifySyncRevision?{'If-Match':spotifySyncRevision}:{},body:JSON.stringify(cfg)});
+  adminOwnSaved('spotify-sync-save');
   await loadSpotifySmartSync();
- }catch(e){$('spotify-sync-status').textContent=e.message}finally{spotifySyncBusy=false}
-};
+  return true;
+ }catch(e){
+  // A card changed the settings meanwhile: show them, then say why.
+  if(e.status===409)await loadSpotifySmartSync();
+  $('spotify-sync-status').textContent=e.message;
+  return false;
+ }finally{spotifySyncBusy=false}
+}
+$('spotify-sync-save').onclick=saveSpotifySmartSync;
 $('spotify-sync-run').onclick=async()=>{
  if(spotifySyncBusy)return;spotifySyncBusy=true;
  try{await request('/api/admin/spotify/smart-sync/run',{method:'POST',body:'{}'});await loadSpotifySmartSync(false)}
@@ -9979,9 +10043,11 @@ async function saveSpotifyClientID(){
   const clientID=$('spotify-client-id').value.trim();
   await request('/api/admin/spotify/client-id',{method:'PUT',body:JSON.stringify({client_id:clientID})});
   if(settings)settings.providers={...(settings.providers||{}),spotify:{...(settings.providers?.spotify||{}),client_id:clientID}};
+  adminOwnSaved('spotify-save-client-id');
   message(t('saved','Gespeichert.'));
   await loadSpotifyAuthStatus();
- }catch(error){message(error.message,true)}finally{button.disabled=false}
+  return true;
+ }catch(error){message(error.message,true);return false}finally{button.disabled=false}
 }
 async function saveSpotifyClientSecret(){
  if(!authState.protected){message(t('admin_password_required_for_credentials','Zum Ändern von Zugangsdaten muss zuerst ein Admin-Passwort eingerichtet werden.'),true);return}
@@ -9990,9 +10056,11 @@ async function saveSpotifyClientSecret(){
   const secret=$('spotify-client-secret').value.trim();
   const result=await request('/api/admin/spotify/client-secret',{method:'PUT',body:JSON.stringify({client_secret:secret})});
   $('spotify-client-secret').value='';
+  adminOwnSaved('spotify-save-client-secret');
   message(result.configured?t('spotify_client_secret_saved','Client Secret gespeichert.'):t('spotify_client_secret_removed','Client Secret entfernt.'));
   await loadSpotifyAuthStatus();
- }catch(error){message(error.message,true)}finally{button.disabled=false}
+  return true;
+ }catch(error){message(error.message,true);return false}finally{button.disabled=false}
 }
 async function saveSpotifySoloistKey(){
  if(!authState.protected){message(t('admin_password_required_for_credentials','Zum Ändern von Zugangsdaten muss zuerst ein Admin-Passwort eingerichtet werden.'),true);return}
@@ -10001,9 +10069,11 @@ async function saveSpotifySoloistKey(){
   const apiKey=$('spotify-soloist-api-key').value.trim();
   await request('/api/admin/spotify/soloist-key',{method:'PUT',body:JSON.stringify({api_key:apiKey})});
   $('spotify-soloist-api-key').value='';
+  adminOwnSaved('spotify-save-soloist-key');
   message(t('spotify_soloist_key_saved','Soloist API Key gespeichert. Neustart erforderlich.'));
   await loadSpotifyAuthStatus();
- }catch(error){message(error.message,true)}finally{button.disabled=false}
+  return true;
+ }catch(error){message(error.message,true);return false}finally{button.disabled=false}
 }
 let soloistUpdatePollTimer=null;
 function pollSoloistUpdate(attempt=0){
@@ -10568,9 +10638,11 @@ async function saveGalleryImmichKey(){
  try{
   await request('/api/admin/gallery/immich/key',{method:'PUT',body:JSON.stringify({key})});
   $('gallery-immich-key').value='';
+  adminOwnSaved('gallery-immich-save-key');
   await loadGalleryImmichStatus();
   message(t('gallery_immich_key_saved','Immich API-Key gespeichert.'));
- }catch(err){message(err.message,true)}
+  return true;
+ }catch(err){message(err.message,true);return false}
 }
 async function deleteGalleryImmichKey(){
  if(!window.confirm(t('gallery_immich_key_confirm','Immich API-Key wirklich löschen?')))return;

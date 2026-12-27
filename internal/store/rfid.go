@@ -25,7 +25,7 @@ type RFIDBinding struct {
 
 func validRFIDTargetType(t string) bool {
 	switch t {
-	case "local-folder", "navigation-row", "spotify-artist", "spotify-album", "spotify-playlist", "radio-station", "ard-sounds-episode", "audible-book", "player-action", "reward-daily-time", "community-app":
+	case "local-folder", "navigation-row", "spotify-artist", "spotify-album", "spotify-playlist", "radio-station", "ard-sounds-episode", "audible-book", "player-action", "reward-daily-time", "community-app", "audiobookshelf-book":
 		return true
 	default:
 		return false
@@ -41,6 +41,7 @@ func validRFIDTargetType(t string) bool {
 // creating/retargeting a binding TO an artist is now rejected.
 var bindableRFIDTargetTypes = map[string]bool{
 	"local-folder": true, "navigation-row": true, "spotify-album": true, "spotify-playlist": true, "radio-station": true, "ard-sounds-episode": true, "audible-book": true, "player-action": true, "reward-daily-time": true, "community-app": true,
+	"audiobookshelf-book": true,
 }
 
 // BindableRFIDTargetType reports whether target type t may be used for a
@@ -112,12 +113,20 @@ func (s *Store) CreateRFIDBinding(readerID, tagUID, targetType, targetID string)
 	}
 	now := time.Now().UTC()
 	id := "rfid-" + tagUID
-	_, err = s.db.Exec(`INSERT INTO rfid_bindings(id,reader_id,tag_uid,target_type,target_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`,
+	tx, err := s.db.Begin()
+	if err != nil {
+		return RFIDBinding{}, err
+	}
+	defer tx.Rollback()
+	if err := rfidTagFree(tx, tagUID, ""); err != nil {
+		return RFIDBinding{}, err
+	}
+	_, err = tx.Exec(`INSERT INTO `+rfidTable(targetType)+`(`+rfidColumns+`) VALUES(?,?,?,?,?,?,?)`,
 		id, nullableString(readerID), tagUID, targetType, targetID, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
-			return RFIDBinding{}, fmt.Errorf("tag %q is %w", tagUID, ErrRFIDTagAlreadyBound)
-		}
+		return RFIDBinding{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return RFIDBinding{}, err
 	}
 	return RFIDBinding{ID: id, ReaderID: readerID, TagUID: tagUID, TargetType: targetType, TargetID: targetID, CreatedAt: now, UpdatedAt: now}, nil
@@ -144,15 +153,7 @@ func (s *Store) UpdateRFIDBinding(id, targetType, targetID string) (RFIDBinding,
 	if strings.TrimSpace(targetID) == "" {
 		return RFIDBinding{}, errors.New("target_id is required")
 	}
-	now := time.Now().UTC()
-	result, err := s.db.Exec(`UPDATE rfid_bindings SET target_type=?,target_id=?,updated_at=? WHERE id=?`, targetType, targetID, now.Format(time.RFC3339Nano), id)
-	if err != nil {
-		return RFIDBinding{}, err
-	}
-	if n, _ := result.RowsAffected(); n == 0 {
-		return RFIDBinding{}, fmt.Errorf("rfid binding %q not found", id)
-	}
-	return s.GetRFIDBindingByID(id)
+	return s.moveRFIDBinding(id, "", targetType, targetID)
 }
 
 // RebindRFIDBinding moves an existing binding to a different physical card
@@ -165,18 +166,24 @@ func (s *Store) RebindRFIDBinding(id, tagUID, targetType, targetID string) (RFID
 	if err != nil {
 		return RFIDBinding{}, err
 	}
-	newID := "rfid-" + tagUID
-	now := time.Now().UTC()
-	result, err := s.db.Exec(`UPDATE rfid_bindings SET id=?,tag_uid=?,target_type=?,target_id=?,updated_at=? WHERE id=?`,
-		newID, tagUID, targetType, targetID, now.Format(time.RFC3339Nano), id)
+	return s.moveRFIDBinding(id, tagUID, targetType, targetID)
+}
+
+func (s *Store) moveRFIDBinding(id, tagUID, targetType, targetID string) (RFIDBinding, error) {
+	tx, err := s.db.Begin()
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
-			return RFIDBinding{}, fmt.Errorf("tag %q is %w", tagUID, ErrRFIDTagAlreadyBound)
-		}
 		return RFIDBinding{}, err
 	}
-	if n, _ := result.RowsAffected(); n == 0 {
+	defer tx.Rollback()
+	newID, err := moveRFIDBindingTx(tx, id, tagUID, targetType, targetID)
+	if errors.Is(err, sql.ErrNoRows) {
 		return RFIDBinding{}, fmt.Errorf("rfid binding %q not found", id)
+	}
+	if err != nil {
+		return RFIDBinding{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return RFIDBinding{}, err
 	}
 	return s.GetRFIDBindingByID(newID)
 }
@@ -184,8 +191,18 @@ func (s *Store) RebindRFIDBinding(id, tagUID, targetType, targetID string) (RFID
 // DeleteRFIDBinding removes a binding by id. Deleting a binding that does
 // not exist is not an error (idempotent, matching DeleteSpotifyContentItem).
 func (s *Store) DeleteRFIDBinding(id string) error {
-	_, err := s.db.Exec(`DELETE FROM rfid_bindings WHERE id=?`, id)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Both tables: a card must not come back as what it was before.
+	for _, table := range []string{"rfid_bindings", "rfid_bindings_extra"} {
+		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE id=?`, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func scanRFIDBinding(row interface {
@@ -207,7 +224,7 @@ func scanRFIDBinding(row interface {
 // Create/Update to return the canonical stored row, and by the admin
 // bindings-list UI).
 func (s *Store) GetRFIDBindingByID(id string) (RFIDBinding, error) {
-	return scanRFIDBinding(s.db.QueryRow(`SELECT id,reader_id,tag_uid,target_type,target_id,created_at,updated_at FROM rfid_bindings WHERE id=?`, id))
+	return scanRFIDBinding(s.db.QueryRow(`SELECT `+rfidColumns+` FROM `+rfidAll+` WHERE id=?`, id))
 }
 
 // GetRFIDBindingByTagUID is the scan-time lookup: a reader reports a
@@ -219,7 +236,7 @@ func (s *Store) GetRFIDBindingByTagUID(tagUID string) (binding RFIDBinding, foun
 	if !ok {
 		return RFIDBinding{}, false, nil
 	}
-	binding, err = scanRFIDBinding(s.db.QueryRow(`SELECT id,reader_id,tag_uid,target_type,target_id,created_at,updated_at FROM rfid_bindings WHERE tag_uid=?`, normalized))
+	binding, err = scanRFIDBinding(s.db.QueryRow(`SELECT `+rfidColumns+` FROM `+rfidAll+` WHERE tag_uid=?`, normalized))
 	if errors.Is(err, sql.ErrNoRows) {
 		return RFIDBinding{}, false, nil
 	}
@@ -232,7 +249,7 @@ func (s *Store) GetRFIDBindingByTagUID(tagUID string) (binding RFIDBinding, foun
 // ListRFIDBindings returns every binding, newest first, for the admin
 // portal's RFID bindings list.
 func (s *Store) ListRFIDBindings() ([]RFIDBinding, error) {
-	rows, err := s.db.Query(`SELECT id,reader_id,tag_uid,target_type,target_id,created_at,updated_at FROM rfid_bindings ORDER BY created_at DESC`)
+	rows, err := s.db.Query(`SELECT ` + rfidColumns + ` FROM ` + rfidAll + ` ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}

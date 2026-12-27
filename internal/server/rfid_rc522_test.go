@@ -25,8 +25,9 @@ func TestRFIDCandidatesEndpointIncludesRC522SPI(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if len(resp.Candidates) != 2 {
-		t.Fatalf("expected RC522 and PN532 on SPI0, got %#v", resp.Candidates)
+	// Each SPI node is offered for every SPI reader; nothing probes the bus.
+	if len(resp.Candidates) != 3 {
+		t.Fatalf("expected RC522, PN532 and PN5180 on SPI0, got %#v", resp.Candidates)
 	}
 	foundRC522, foundPN532 := false, false
 	for _, c := range resp.Candidates {

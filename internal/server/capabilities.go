@@ -106,6 +106,8 @@ func CapabilitiesForKind(kind string) MediaCapabilities {
 		return MediaCapabilities{CanBrowse: true}
 	case "audible-book":
 		return MediaCapabilities{CanPlay: true, CanBindRFID: store.BindableRFIDTargetType("audible-book"), HasArtwork: true}
+	case audiobookshelfTargetType:
+		return MediaCapabilities{CanPlay: true, CanBindRFID: store.BindableRFIDTargetType(audiobookshelfTargetType), HasArtwork: true}
 	case "audible-collection":
 		return MediaCapabilities{CanBrowse: true, HasArtwork: true}
 	case "spotify-artist":

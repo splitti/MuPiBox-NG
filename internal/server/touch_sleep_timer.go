@@ -115,10 +115,39 @@ func (a *API) touchSleepStatus(status ParentalControlStatus, now time.Time) Pare
 		}
 		if c, err := a.Store.LoadTouchSleepConfig(); err == nil {
 			status.TouchSleepEnabled = c.Enabled && status.Enabled
-			status.TouchSleepPINRequired = c.PINHash != ""
+			status.TouchSleepPINRequired = c.PINHash != "" && touchTimerRunning(status)
+			status.TouchAlarmSetup = a.alarmTouchAllowed(c.PINHash)
+			status.TouchPINSet = c.PINHash != ""
 		}
 	}
 	return status
+}
+
+// checkTouchPIN answers a wrong PIN itself. The caller holds touchSleepMu.
+func (a *API) checkTouchPIN(w http.ResponseWriter, hash, pin string, now time.Time) bool {
+	if now.Before(a.touchSleepBlockedUntil) {
+		haV1Error(w, 429, "cooldown", "Try again in one minute")
+		return false
+	}
+	if !validProfilePIN(pin) || !verifyAdminPassword(hash, "sleep-pin:"+pin) {
+		if pin != "" { // no PIN entered is not a guess
+			a.touchSleepPINFailures++
+		}
+		if a.touchSleepPINFailures >= 5 {
+			a.touchSleepPINFailures = 0
+			a.touchSleepBlockedUntil = now.Add(time.Minute)
+		}
+		haV1Error(w, 403, "invalid_pin", "Incorrect PIN")
+		return false
+	}
+	a.touchSleepPINFailures = 0
+	return true
+}
+
+// touchTimerRunning: with a PIN set, starting a timer is free only while none
+// runs. Replacing one would otherwise get around it with a longer timer.
+func touchTimerRunning(status ParentalControlStatus) bool {
+	return status.SleepTimerRemaining > 0 || status.PoweroffTimerRemaining > 0
 }
 
 // trustedTouchSleepRequest accepts only the box's own display.
@@ -226,7 +255,41 @@ func (a *API) registerTouchSleepRoutes(mux *http.ServeMux) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		jsonResponse(w, 200, map[string]any{"actions": a.sleepTimerActions(), "action": a.preselectedSleepAction(c), "pin_required": c.PINHash != ""})
+		required := a.parentalStatusAt(time.Now()).TouchSleepPINRequired
+		jsonResponse(w, 200, map[string]any{"actions": a.sleepTimerActions(), "action": a.preselectedSleepAction(c), "pin_required": required})
+	})
+	// The same PIN guards the optional switch-off symbol in the status bar.
+	mux.HandleFunc("POST /api/parental-control/touch-pin", func(w http.ResponseWriter, r *http.Request) {
+		media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if !trustedTouchSleepRequest(r) || err != nil || media != "application/json" {
+			haV1Error(w, 403, "forbidden", "Trusted local UI required")
+			return
+		}
+		var in struct {
+			PIN string `json:"pin"`
+		}
+		if !haV1Parse(w, r, &in) {
+			return
+		}
+		a.touchSleepMu.Lock()
+		defer a.touchSleepMu.Unlock()
+		if a.Store == nil {
+			haV1Error(w, 503, "unavailable", "Settings unavailable")
+			return
+		}
+		c, err := a.Store.LoadTouchSleepConfig()
+		if err != nil {
+			haV1Error(w, 500, "unavailable", "Settings unavailable")
+			return
+		}
+		if c.PINHash == "" {
+			haV1Error(w, 409, "no_pin", "Set a sleep timer PIN first")
+			return
+		}
+		if !a.checkTouchPIN(w, c.PINHash, in.PIN, time.Now()) {
+			return
+		}
+		jsonResponse(w, 200, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /api/parental-control/touch-sleep", func(w http.ResponseWriter, r *http.Request) {
 		media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -258,21 +321,10 @@ func (a *API) registerTouchSleepRoutes(mux *http.ServeMux) {
 			return
 		}
 		now := time.Now()
-		if c.PINHash != "" {
-			if now.Before(a.touchSleepBlockedUntil) {
-				haV1Error(w, 429, "cooldown", "Try again in one minute")
+		if c.PINHash != "" && (*in.Minutes == 0 || touchTimerRunning(a.parentalStatusAt(now))) {
+			if !a.checkTouchPIN(w, c.PINHash, in.PIN, now) {
 				return
 			}
-			if !validProfilePIN(in.PIN) || !verifyAdminPassword(c.PINHash, "sleep-pin:"+in.PIN) {
-				a.touchSleepPINFailures++
-				if a.touchSleepPINFailures >= 5 {
-					a.touchSleepPINFailures = 0
-					a.touchSleepBlockedUntil = now.Add(time.Minute)
-				}
-				haV1Error(w, 403, "invalid_pin", "Incorrect PIN")
-				return
-			}
-			a.touchSleepPINFailures = 0
 		}
 		action := "sleep_timer"
 		if *in.Minutes == 0 {

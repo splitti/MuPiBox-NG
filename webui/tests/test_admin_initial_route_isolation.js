@@ -11,7 +11,9 @@ assert.match(html,/<section id="box-view" data-admin-view="box" hidden>/,
 const start=js.indexOf('function primeAdminRouteShell(){');
 const end=js.indexOf('function restoreAdminRoute(){',start);
 assert(start>=0&&end>start,'A synchronous shell route must be available before full bootstrap');
-const source=js.slice(start,end);
+const moved=js.match(/^function adminMovedRoute[^\n]*$/m)[0];
+assert(moved);
+const source=moved+'\n'+js.slice(start,end);
 const showAdmin=js.match(/function showAdmin\(\)\{[^\n]+/)[0];
 assert(showAdmin.indexOf('primeAdminRouteShell()')>=0&&showAdmin.indexOf('primeAdminRouteShell()')<showAdmin.indexOf("$('admin-main').hidden=false"),
  'The shell must select its route before the main content becomes visible');

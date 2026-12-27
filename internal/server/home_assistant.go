@@ -30,8 +30,15 @@ type uiStateResponse struct {
 	TouchProfiles         *touchProfileState `json:"touch_profiles,omitempty"`
 	RFIDAppPending        bool               `json:"rfid_app_pending,omitempty"`
 	RFIDPlayerGeneration  uint64             `json:"rfid_player_generation,omitempty"`
-	RestartGeneration     uint64             `json:"restart_generation"`
-	ActivityGeneration    uint64             `json:"activity_generation"`
+	// Alarm is the ringing alarm, AlarmDue tells that switching off now
+	// would lose one.
+	Alarm    *uiAlarm `json:"alarm,omitempty"`
+	AlarmDue bool     `json:"alarm_due,omitempty"`
+
+	// StatusBarRevision changes when the app symbols must be fetched again.
+	StatusBarRevision  uint64 `json:"statusbar_revision,omitempty"`
+	RestartGeneration  uint64 `json:"restart_generation"`
+	ActivityGeneration uint64 `json:"activity_generation"`
 	// ScreenshotGeneration lets the UI poll screenshot requests through the
 	// ui-state timer it already runs instead of a second HTTP timer.
 	ScreenshotPlayerOnly uint64          `json:"screenshot_player_only,omitempty"`

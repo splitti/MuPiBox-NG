@@ -198,6 +198,7 @@ func TestAppManagementPageAuthAndBrowserBridge(t *testing.T) {
     endpoint:="/api/admin/plugin-apps/"+id+"/admin-actions"
     folders:=`{"method":"library.folders","payload":{"query":"books","limit":1}}`
     tracks:=`{"method":"library.tracks","payload":{"folder_id":"`+folderID+`","limit":1}}`
+    if r:=req("POST",endpoint,`{"method":"app.status","payload":{}}`,"http://example.com",cookie);r.Code!=200||!strings.Contains(r.Body.String(),`"running":false`){t.Fatalf("admin app status: %d %s",r.Code,r.Body.String())}
     if r:=req("POST",endpoint,folders,"http://example.com",cookie);r.Code!=403{t.Fatalf("library grant default: %d",r.Code)}
     libraryGrantURL:="/api/admin/plugin-apps/"+id+"/permissions"
     if r:=req("PUT",libraryGrantURL,`{"permission":"admin.library.read","enabled":true}`,"http://example.com",cookie);r.Code!=200{t.Fatalf("library grant: %d %s",r.Code,r.Body.String())}

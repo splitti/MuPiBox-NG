@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,7 @@ type pluginTouchSession struct {
 	expires        time.Time
 	rendererClosed chan struct{}
 	renewable      bool
+	view           string // the display's name for the opened page
 }
 type touchTokenStore struct {
 	mu     sync.Mutex
@@ -184,7 +186,7 @@ func (s *touchTokenStore) renew(id, token string, now time.Time) (string, error)
 		return "", errors.New("touch session not renewable")
 	}
 	s.revokeLocked(token)
-	s.tokens[next] = pluginTouchSession{appID: id, expires: now.Add(touchTokenTTL), renewable: true}
+	s.tokens[next] = pluginTouchSession{appID: id, expires: now.Add(touchTokenTTL), renewable: true, view: session.view}
 	return next, nil
 }
 
@@ -241,6 +243,44 @@ func (s *touchTokenStore) revokeApp(id string) {
 			continue
 		}
 		s.revokeLocked(token)
+	}
+}
+
+// inUse reports whether the app is open: closing it ends its session.
+func (s *touchTokenStore) inUse(id string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, session := range s.tokens {
+		if session.appID == id && now.Before(session.expires) {
+			return true
+		}
+	}
+	return false
+}
+
+var touchViewName = regexp.MustCompile(`^[0-9a-z]{8,32}$`)
+
+func (s *touchTokenStore) setView(token, view string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if session, ok := s.tokens[token]; ok && touchViewName.MatchString(view) {
+		session.view = view
+		s.tokens[token] = session
+	}
+}
+
+// revokeView ends the sessions of one closed page, never those of a page
+// that was opened after it.
+func (s *touchTokenStore) revokeView(id, view string) {
+	if !touchViewName.MatchString(view) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for token, session := range s.tokens {
+		if session.appID == id && session.view == view {
+			s.revokeLocked(token)
+		}
 	}
 }
 
@@ -304,7 +344,7 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 	}
 	if shared {
 		switch input.Method {
-		case "host.context", "host.capabilities", "config.get", "storage.get", "storage.set":
+		case "host.context", "host.capabilities", "app.status", "config.get", "storage.get", "storage.set":
 		case "shared.list":
 			if len(sharedAssets) == 0 {
 				problem(w, 403, errors.New("shared files not authorized for this session"))
@@ -317,6 +357,7 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 			}
 			a.servePluginSharedList(w, id, raw, sharedAssets)
 			return
+		case "audio.recording.play": // approved below, played by the browser
 		default:
 			problem(w, 403, errors.New("method not available in a shared app session"))
 			return
@@ -336,7 +377,14 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 		}
 		return false
 	}
+	if shared && input.Method == "audio.recording.play" {
+		a.approveSharedRecording(w, id, input.Payload, sharedAssets, allowed("audio") && allowed("shared-assets"))
+		return
+	}
 	switch input.Method {
+	case "app.status":
+		// Says nothing but whether this very app is shown on the box.
+		jsonResponse(w, 200, map[string]any{"running": a.communityAppRunning(id, time.Now())})
 	case "host.context":
 		if shared {
 			jsonResponse(w, 200, map[string]any{"apiVersion": "1", "sdkRevision": "1.2", "appId": id, "language": a.boxLanguage(), "preview": false, "shared": true})
@@ -354,7 +402,8 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 			if len(sharedAssets) > 0 && allowed("shared-assets") {
 				if methods, ok := caps["methods"].([]map[string]any); ok {
 					for _, method := range methods {
-						if method["method"] == "shared.list" || method["method"] == "shared.read" {
+						name, _ := method["method"].(string)
+						if name == "shared.list" || name == "shared.read" || allowed("audio") && strings.HasPrefix(name, "audio.recording.") {
 							method["granted"], method["available"], method["touchOnly"] = true, true, false
 						}
 					}
@@ -420,6 +469,40 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		a.handlePluginWeather(w, r, manager, id, input.Payload)
+	case "wled.list", "wled.command":
+		if !allowed("wled") {
+			problem(w, 403, errors.New("wled permission not granted"))
+			return
+		}
+		if !a.communityAppsEnabled() {
+			problem(w, 403, errors.New("community apps disabled"))
+			return
+		}
+		if err := a.parentalPlaybackAllowed("games"); err != nil {
+			problem(w, 403, err)
+			return
+		}
+		a.wledBridge(w, r, input.Method, input.Payload)
+	case "audiobookshelf.books", "audiobookshelf.cover", "audiobookshelf.play":
+		if !allowed("audiobookshelf") {
+			problem(w, 403, errors.New("audiobookshelf permission not granted"))
+			return
+		}
+		if !a.communityAppsEnabled() {
+			problem(w, 403, errors.New("community apps disabled"))
+			return
+		}
+		a.audiobookshelfBridge(w, r, input.Method, input.Payload)
+	case "tidal.tiles", "tidal.browse", "tidal.cover", "tidal.play":
+		if !allowed("tidal") {
+			problem(w, 403, errors.New("tidal permission not granted"))
+			return
+		}
+		if !a.communityAppsEnabled() {
+			problem(w, 403, errors.New("community apps disabled"))
+			return
+		}
+		a.tidalAppBridge(w, r, input.Method, input.Payload)
 	case "homeassistant.list", "homeassistant.command":
 		if !allowed("homeassistant") {
 			problem(w, 403, errors.New("homeassistant permission not granted"))
@@ -622,6 +705,8 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		jsonResponse(w, 200, map[string]any{"value": value, "revision": revision})
+	case "statusbar.set", "statusbar.clear":
+		a.handlePluginStatusBar(w, manager, id, input.Method, input.Payload)
 	case "timer.set", "timer.list", "timer.cancel":
 		if !allowed("timers") {
 			problem(w, 403, errors.New("timer permission not granted"))
@@ -670,6 +755,8 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 }
 
 func (a *API) registerPluginAppsTouchRoutes(mux *http.ServeMux, manager *pluginapps.Manager) {
+	a.registerStatusBarRoutes(mux, manager)
+	a.registerLinksGuestRoutes(mux, manager)
 	permit := func(w http.ResponseWriter, r *http.Request) bool {
 		w.Header().Set("Cache-Control", "no-store")
 		if !touchRequestIsLocal(r) {
@@ -723,13 +810,14 @@ func (a *API) registerPluginAppsTouchRoutes(mux *http.ServeMux, manager *plugina
 			if !app.Enabled || parentalLegacyAppProviderBlocked(a.parentalSettings(), app.ID) || (app.Runtime == pluginapps.NotesRuntime && !qtguest.Available()) {
 				continue
 			}
-			visible = append(visible, map[string]any{"id": app.ID, "name": app.Name, "version": app.Version, "entry": app.Entry, "runtime": app.Runtime, "category": app.Settings.Category, "presentation": app.Settings, "display": app.Display, "icon": app.Icon, "cover": app.Cover})
+			visible = append(visible, map[string]any{"id": app.ID, "name": app.Name, "version": app.Version, "entry": app.Entry, "runtime": touchRuntime(app), "category": app.Settings.Category, "presentation": app.Settings, "display": app.Display, "icon": app.Icon, "cover": app.Cover})
 		}
 		jsonResponse(w, 200, map[string]any{"apps": visible})
 	})
 	mux.HandleFunc("POST /api/plugin-apps/touch/official.mupi-lost-notes/qt-guest", func(w http.ResponseWriter, r *http.Request) {
 		a.serveNotesGuest(w, r, manager)
 	})
+	mux.HandleFunc("POST /api/plugin-apps/touch/guests/close", a.serveGuestClose)
 	// Only the trusted, already-running native Qt touch UI uses this route.
 	// A short-lived per-app session is mandatory for the shared permissioned
 	// SDK bridge. Neither a downloaded JSON scene nor a LAN client gets it.
@@ -823,6 +911,7 @@ func (a *API) registerPluginAppsTouchRoutes(mux *http.ServeMux, manager *plugina
 			problem(w, 500, err)
 			return
 		}
+		pluginTouchTokens.setView(token, r.URL.Query().Get("view"))
 		controller := "false"
 		effective, grantErr := manager.EffectivePermissions(id)
 		if grantErr != nil {
@@ -949,6 +1038,17 @@ func (a *API) registerPluginAppsTouchRoutes(mux *http.ServeMux, manager *plugina
 			return
 		}
 		pluginTouchTokens.revoke(r.Header.Get("X-MuPiBox-Touch-Session"))
+		w.WriteHeader(204)
+	})
+	// Sent by the display itself when it takes the page down: the page often
+	// cannot say goodbye any more. Closing always works, also while parental
+	// rules just stopped the app.
+	mux.HandleFunc("POST /api/plugin-apps/touch/{id}/closed", func(w http.ResponseWriter, r *http.Request) {
+		if !touchRequestIsLocal(r) {
+			problem(w, 403, errors.New("touch plugin API is local-only"))
+			return
+		}
+		pluginTouchTokens.revokeView(r.PathValue("id"), r.URL.Query().Get("view"))
 		w.WriteHeader(204)
 	})
 	mux.HandleFunc("GET /plugin-apps/touch-exit", func(w http.ResponseWriter, r *http.Request) {

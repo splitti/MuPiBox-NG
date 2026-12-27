@@ -93,5 +93,5 @@ func (a *API) claimRFIDApp(w http.ResponseWriter, r *http.Request) {
 		problem(w, 403, err)
 		return
 	}
-	jsonResponse(w, 200, map[string]any{"app": map[string]any{"id": app.ID, "name": app.Name, "version": app.Version, "entry": app.Entry, "runtime": app.Runtime, "category": app.Settings.Category, "presentation": app.Settings, "display": app.Display, "icon": app.Icon, "cover": app.Cover}})
+	jsonResponse(w, 200, map[string]any{"app": map[string]any{"id": app.ID, "name": app.Name, "version": app.Version, "entry": app.Entry, "runtime": touchRuntime(app), "category": app.Settings.Category, "presentation": app.Settings, "display": app.Display, "icon": app.Icon, "cover": app.Cover}})
 }

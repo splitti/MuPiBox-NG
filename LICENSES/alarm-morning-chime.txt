@@ -1,0 +1,3 @@
+MuPiBox Morning Chime (alarm_morning_chime.wav)
+Original synthesized rising four-note cue created for the MuPiBox 1.2.0 alarm, generated from sine waves.
+No third-party recording or sample is used. Distributed under the project license.

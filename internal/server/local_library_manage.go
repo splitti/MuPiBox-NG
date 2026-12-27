@@ -42,6 +42,7 @@ func localLibrarySearch(lib *library.Library, query string, limit int, languages
 		if matches(album.Name) || matches(album.Artist) {
 			item := providerContentBase("local-library", "local-metadata-album", album.ID, "", album.Name,
 				album.Artist, album.Cover, "", 0, CapabilitiesForKind("local-metadata-album"), "", "")
+			item.Creator = album.Artist
 			item.PlaybackTarget = &PlaybackTarget{Provider: "local-library", Type: "local-folder", ID: album.FolderID, Name: album.Name, Cover: album.Cover}
 			add(item)
 		}

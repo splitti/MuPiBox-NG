@@ -61,10 +61,13 @@ func touchWakeAPI(t *testing.T, touchWake bool) (*API, *fakeTouchGrab, func() *o
 
 func writeEvents(t *testing.T, w *os.File, events ...[]byte) {
 	t.Helper()
+	// One write: an early event may already wake the box, which closes the pipe.
+	var all []byte
 	for _, event := range events {
-		if _, err := w.Write(event); err != nil {
-			t.Fatal(err)
-		}
+		all = append(all, event...)
+	}
+	if _, err := w.Write(all); err != nil {
+		t.Fatal(err)
 	}
 }
 

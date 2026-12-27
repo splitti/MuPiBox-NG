@@ -257,6 +257,9 @@ func (a *API) onRotaryStep(step int) {
 
 // The push switch is independent of quadrature volume events.
 func (a *API) onRotaryPress(action string) {
+	if a.stopRingingAlarm() {
+		return
+	}
 	a.noteUIActivity()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()

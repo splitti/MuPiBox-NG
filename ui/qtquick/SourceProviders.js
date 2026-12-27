@@ -3,7 +3,7 @@
 // A source badge is display-only. Never guess a provider for an aggregate.
 function badgeForProvider(value) {
     var p = String(value || "").trim().toLowerCase()
-    if (p === "local" || p === "local-library") return "local-media"
+    if (p === "local" || p === "local-library" || p === "usb" || p === "usb-library") return "local-media"
     if (p === "nas" || p === "nas-library") return "nas"
     if (p === "spotify" || p.indexOf("spotify-") === 0) return "spotify"
     if (p === "radio") return "radio"

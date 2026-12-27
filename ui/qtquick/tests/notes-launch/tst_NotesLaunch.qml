@@ -47,6 +47,31 @@ Item {
             compare(page.failureCode, "")
             compare(calls, 1)
         }
+        // Removing the compositor below a connected window crashes the interface.
+        function test_display_outlives_the_game() {
+            page.requested = true
+            verify(page.displayEnabled)
+            var fake = findChild(page, "guestDisplayStub")
+            verify(fake !== null)
+            page.guestRequest = {abort: function() {}}
+            fake.guestToplevel = {}
+            page.receivedImage = true
+            page.fail("early_exit")
+            compare(page.failureCode, "early_exit")
+            wait(600)
+            verify(page.displayEnabled)
+            // Trying again waits for the old window.
+            var oldSocket = page.socketID
+            page.begin()
+            compare(page.failureCode, "")
+            compare(page.socketID, oldSocket)
+            fake.guestToplevel = null
+            fake.disconnected()
+            verify(page.displayEnabled)
+            tryVerify(function() { return page.socketID !== oldSocket && !page.removing && page.displayEnabled })
+            page.requested = false
+            verify(!page.displayEnabled)
+        }
         function test_hidden_back_does_not_remove_failure_escape() {
             page.showBackButton = false
             page.requested = true

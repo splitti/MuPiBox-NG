@@ -38,6 +38,7 @@ const context={document,localStorage:{getItem:()=>null},console,
  adminSubviewIcon:()=> '•'
 };
 vm.createContext(context);
+vm.runInContext(js.match(/^function adminMovedRoute[^\n]*$/m)[0],context);
 function snippet(source,start,end){
  const i=source.indexOf(start),j=source.indexOf(end,i);
  assert(i>=0&&j>i,start+' not found');
@@ -54,7 +55,8 @@ snippet(dashboard,'function dashboardPickerRoutes(','function renderDashboardAdd
 snippet(settings,'function renderAdminDashboardPins(){','async function saveAdminDashboardFavorites(next){');
 
 const expert=['providers/music-assistant','providers/sendspin','tts/cache',
- 'hardware/fan','system/display','system/performance','system/terminal','maintenance/logs'];
+ 'hardware/fan','system/display','system/performance','system/terminal','maintenance/logs',
+ 'network/certificate','mqtt','telegram'];
 function isVisible(route){
  return vm.runInContext('adminRouteShown({view:'+JSON.stringify(route.split('/')[0])+
   ',subview:'+JSON.stringify(route.split('/')[1]||'')+'})',context);
@@ -70,8 +72,10 @@ function globalSearchKeys(){return Array.from(vm.runInContext('adminGlobalSearch
 function pickerKeys(){return Array.from(vm.runInContext('dashboardPickerRoutes().map(item=>item.key)',context))}
 for(const key of expert)assert(!isVisible(key),'Normal mode exposed '+key);
 assert(isVisible('tts/config'));
-for(const key of ['smart-home','mqtt','telegram']) {assert(isVisible(key));assert(globalSearchKeys().includes(key));}
-assert(settingsPages('network').includes('Home Assistant'));assert(settingsPages('network').includes('MQTT'));assert(settingsPages('network').includes('Telegram'));
+assert(isVisible('smart-home'));assert(globalSearchKeys().includes('smart-home'));
+for(const key of ['mqtt','telegram'])assert(!globalSearchKeys().includes(key),'Global search exposed '+key);
+assert(settingsPages('network').includes('Smart Home'));
+assert(!settingsPages('network').includes('MQTT'));assert(!settingsPages('network').includes('Telegram'));
 assert(!settingsPages('box').includes('Cache'),'TTS cache appeared in normal Settings landing');
 assert(!settingsPages('system').includes('Browser-Terminal'));
 assert(!settingsPages('system').includes('Protokolle'));

@@ -48,6 +48,7 @@ var errRFIDReaderNotPresent = errors.New("rfid reader not currently connected")
 var validRFIDDevicePath = regexp.MustCompile(`^/dev/input/event[0-9]+$`)
 var validPN532SerialPath = regexp.MustCompile(`^/dev/(?:tty(?:USB|ACM)[0-9]+|serial/by-id/[A-Za-z0-9._:+-]+)$`)
 var validRC522SPIPath = regexp.MustCompile(`^/dev/spidev0\.[01]$`)
+var validPN532I2CPath = regexp.MustCompile(`^/dev/i2c-1$`)
 var validPN532GPIOUARTPath = regexp.MustCompile(`^/dev/(?:serial0|ttyAMA0|ttyS0)$`)
 
 // RFIDReaderFactory opens a concrete Reader for a selected device. The
@@ -74,6 +75,7 @@ type rfidState struct {
 	playerUntil      time.Time
 	lastAppTag       string
 	lastAppScan      time.Time
+	cardPlayback     rfidCardPlayback
 	reader           rfid.Reader
 	learnMode        bool
 	learnStartedAt   time.Time
@@ -158,6 +160,18 @@ func (a *API) rfidLazyInit() *rfidState {
 
 func (a *API) rfidReaderFactory(readerType rfid.ReaderType) RFIDReaderFactory {
 	switch readerType {
+	case rfid.ReaderTypePN5180SPI:
+		if a.PN5180ReaderFactory != nil {
+			return a.PN5180ReaderFactory
+		}
+		return a.openPN5180
+	case rfid.ReaderTypePN532I2C:
+		if a.PN532I2CReaderFactory != nil {
+			return a.PN532I2CReaderFactory
+		}
+		return func(readerID, devicePath, name string, debounceMS int) (rfid.Reader, error) {
+			return rfid.NewPN532I2CReader(readerID, devicePath, name, time.Duration(debounceMS)*time.Millisecond)
+		}
 	case rfid.ReaderTypePN532SPI:
 		if a.PN532SPIReaderFactory != nil {
 			return a.PN532SPIReaderFactory
@@ -253,8 +267,14 @@ func (a *API) StartRFIDReader(devicePath, name string) (rfid.ReaderInfo, error) 
 // so the same transport is restored after a reboot.
 func (a *API) StartRFIDReaderWithType(readerType rfid.ReaderType, devicePath, name string) (rfid.ReaderInfo, error) {
 	readerType = normalizeRFIDReaderType(readerType)
-	if readerType != rfid.ReaderTypeHIDKeyboardWedge && readerType != rfid.ReaderTypePN532UART && readerType != rfid.ReaderTypeRC522SPI && readerType != rfid.ReaderTypePN532SPI && readerType != rfid.ReaderTypePN532GPIOUART {
+	if readerType != rfid.ReaderTypeHIDKeyboardWedge && readerType != rfid.ReaderTypePN532UART && readerType != rfid.ReaderTypeRC522SPI && readerType != rfid.ReaderTypePN532SPI && readerType != rfid.ReaderTypePN532GPIOUART && readerType != rfid.ReaderTypePN532I2C && readerType != rfid.ReaderTypePN5180SPI {
 		return rfid.ReaderInfo{}, fmt.Errorf("unsupported rfid reader type %q", readerType)
+	}
+
+	if readerType == rfid.ReaderTypeHIDKeyboardWedge && a.Store != nil {
+		if r, err := a.Store.LoadRemoteSettings(); err == nil && a.inputOwnedBy(r.Address, devicePath) {
+			return rfid.ReaderInfo{}, errors.New("this device is the selected remote control")
+		}
 	}
 
 	state := a.rfidLazyInit()
@@ -264,6 +284,19 @@ func (a *API) StartRFIDReaderWithType(readerType rfid.ReaderType, devicePath, na
 	}
 	debounceMS := settings.RFID.DebounceMS
 	readerID := "reader-" + string(readerType) + "-" + devicePath
+	// The same device, or a PN5180 with its exclusively held GPIO lines,
+	// cannot be opened a second time: let go of the old reader first.
+	state.mu.Lock()
+	var held rfid.Reader
+	if state.reader != nil {
+		if info := state.reader.Info(); info.DevicePath == devicePath || info.Type == rfid.ReaderTypePN5180SPI {
+			held, state.reader = state.reader, nil
+		}
+	}
+	state.mu.Unlock()
+	if held != nil {
+		_ = held.Close()
+	}
 	reader, err := a.rfidReaderFactory(readerType)(readerID, devicePath, name, debounceMS)
 	if err != nil {
 		attempted := rfid.ReaderInfo{
@@ -275,6 +308,10 @@ func (a *API) StartRFIDReaderWithType(readerType rfid.ReaderType, devicePath, na
 		state.lastAttempt = &attempted
 		state.mu.Unlock()
 		return rfid.ReaderInfo{}, err
+	}
+
+	if reporter, can := reader.(rfid.RemovalReporter); can {
+		reporter.ReportRemovals(func() bool { return a.rfidRemoveAction() != "" })
 	}
 
 	state.mu.Lock()
@@ -360,6 +397,12 @@ func (a *API) StartRFIDReaderFromSettings(settings store.RFIDSettings) (rfid.Rea
 	if readerType == rfid.ReaderTypePN532SPI && !validRC522SPIPath.MatchString(devicePath) {
 		return rfid.ReaderInfo{}, fmt.Errorf("invalid PN532 SPI path %q", devicePath)
 	}
+	if readerType == rfid.ReaderTypePN5180SPI && !validRC522SPIPath.MatchString(devicePath) {
+		return rfid.ReaderInfo{}, fmt.Errorf("invalid PN5180 SPI path %q", devicePath)
+	}
+	if readerType == rfid.ReaderTypePN532I2C && !validPN532I2CPath.MatchString(devicePath) {
+		return rfid.ReaderInfo{}, fmt.Errorf("invalid PN532 I2C path %q", devicePath)
+	}
 	if readerType == rfid.ReaderTypePN532GPIOUART && !validPN532GPIOUARTPath.MatchString(devicePath) {
 		return rfid.ReaderInfo{}, fmt.Errorf("invalid PN532 GPIO UART path %q", devicePath)
 	}
@@ -367,7 +410,7 @@ func (a *API) StartRFIDReaderFromSettings(settings store.RFIDSettings) (rfid.Rea
 		return rfid.ReaderInfo{}, fmt.Errorf("invalid PN532 USB serial path %q", devicePath)
 	}
 	info, err := a.StartRFIDReaderWithType(readerType, devicePath, settings.SelectedReaderName)
-	if err != nil && (readerType == rfid.ReaderTypePN532UART || readerType == rfid.ReaderTypeRC522SPI || readerType == rfid.ReaderTypePN532SPI || readerType == rfid.ReaderTypePN532GPIOUART) && errors.Is(err, os.ErrNotExist) {
+	if err != nil && (readerType == rfid.ReaderTypePN532UART || readerType == rfid.ReaderTypeRC522SPI || readerType == rfid.ReaderTypePN532SPI || readerType == rfid.ReaderTypePN532GPIOUART || readerType == rfid.ReaderTypePN532I2C || readerType == rfid.ReaderTypePN5180SPI) && errors.Is(err, os.ErrNotExist) {
 		state := a.rfidLazyInit()
 		state.mu.Lock()
 		state.lastConnectError = errRFIDReaderNotPresent
@@ -406,6 +449,10 @@ func (a *API) handleRFIDTag(ev rfid.TagEvent) {
 	state := a.rfidLazyInit()
 	state.scanMu.Lock()
 	defer state.scanMu.Unlock()
+	if ev.Removed {
+		a.handleRFIDRemoval(ev)
+		return
+	}
 	state.mu.Lock()
 	state.expireLearnLocked(time.Now())
 	if state.learnMode {
@@ -501,6 +548,18 @@ func (a *API) handleRFIDTag(ev rfid.TagEvent) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if !restart && a.cardStillPlaying(ev.TagUID, target) {
+		return
+	}
+	if a.continueLiftedCard(ctx, ev.TagUID, target) {
+		if exists && settings.RFID.OpenNowPlaying {
+			state.mu.Lock()
+			state.playerGeneration++
+			state.playerUntil = time.Now().Add(12 * time.Second)
+			state.mu.Unlock()
+		}
+		return
+	}
 	if enabled && !restart {
 		var resume *ResumeTarget
 		resume, err = a.rfidResumeTarget(target)
@@ -512,6 +571,9 @@ func (a *API) handleRFIDTag(ev rfid.TagEvent) {
 	} else {
 		target.Restart = restart
 		err = a.ExecutePlaybackTarget(ctx, target)
+	}
+	if err == nil {
+		a.rememberCardPlayback(ev.TagUID, target)
 	}
 	state.mu.Lock()
 	if err == nil && exists && settings.RFID.OpenNowPlaying {
@@ -576,7 +638,7 @@ func (a *API) rfidResumeTarget(target PlaybackTarget) (*ResumeTarget, error) {
 		}
 		resume := &ResumeTarget{Provider: p.Provider, AccountID: p.AccountID, MediaID: p.MediaID, ContextID: p.ContextID, ItemIndex: p.ItemIndex, PositionMS: p.PositionMS}
 		switch {
-		case (target.Type == "local-folder" || target.Type == "local-playlist") && (p.Provider == "local" || p.Provider == "nas"):
+		case (target.Type == "local-folder" || target.Type == "local-playlist") && (p.Provider == "local" || p.Provider == "nas" || p.Provider == "usb"):
 			index, found := folderIDs[p.MediaID]
 			if found && p.ContextID == target.ID {
 				resume.ItemIndex = index
@@ -615,7 +677,7 @@ func (a *API) rfidResumeTarget(target PlaybackTarget) (*ResumeTarget, error) {
 // an ambiguous (0 or >1 item) row is a clear error rather than a guess.
 func (a *API) resolveRFIDTarget(binding store.RFIDBinding) (PlaybackTarget, error) {
 	switch binding.TargetType {
-	case "local-folder", "spotify-artist", "spotify-album", "spotify-playlist", "radio-station", "ard-sounds-episode", "audible-book":
+	case "local-folder", "spotify-artist", "spotify-album", "spotify-playlist", "radio-station", "ard-sounds-episode", "audible-book", audiobookshelfTargetType:
 		return PlaybackTarget{Type: binding.TargetType, ID: binding.TargetID}, nil
 	case "navigation-row":
 		return a.resolveNavigationRowTarget(binding.TargetID)
@@ -678,6 +740,16 @@ func (a *API) resolveNavigationRowTarget(rowID string) (PlaybackTarget, error) {
 					return PlaybackTarget{}, fmt.Errorf("navigation row %q does not resolve to a single Audible audiobook", rowID)
 				}
 				return PlaybackTarget{Type: "audible-book", ID: row.SourceRef}, nil
+			}
+			if row.Provider == absProvider {
+				books, err := a.Store.ListAudiobookshelfContent(row.ID)
+				if err != nil {
+					return PlaybackTarget{}, err
+				}
+				if len(books) != 1 {
+					return PlaybackTarget{}, fmt.Errorf("navigation row %q does not resolve to exactly one audiobook (has %d)", rowID, len(books))
+				}
+				return PlaybackTarget{Type: audiobookshelfTargetType, ID: books[0].BookID}, nil
 			}
 			if row.Provider == "podcast" {
 				if err := podcastprovider.ValidateFeedURL(row.SourceRef); err != nil {
@@ -800,6 +872,11 @@ func (a *API) resolveRFIDBindingLabel(b store.RFIDBinding) (label string, resolv
 			}
 		}
 		return "Audible · " + b.TargetID, false
+	case audiobookshelfTargetType:
+		if title := a.audiobookTitle(b.TargetID); title != "" {
+			return "Audiobookshelf · " + title, true
+		}
+		return "Audiobookshelf · " + b.TargetID, false
 	case "radio-station":
 		if a.Store != nil {
 			if station, found, err := a.Store.GetRadioStationByID(b.TargetID); err == nil && found {
@@ -890,6 +967,8 @@ func (a *API) registerRFIDRoutes(mux *http.ServeMux) {
 		candidates = append(candidates, rfid.DetectRC522SPICandidates(a.rfidDevRoot())...)
 		candidates = append(candidates, rfid.DetectPN532GPIOUARTCandidates(a.rfidDevRoot())...)
 		candidates = append(candidates, rfid.DetectPN532SPICandidates(a.rfidDevRoot())...)
+		candidates = append(candidates, rfid.DetectPN532I2CCandidates(a.rfidDevRoot())...)
+		candidates = append(candidates, rfid.DetectPN5180Candidates(a.rfidDevRoot())...)
 		jsonResponse(w, http.StatusOK, map[string]any{"candidates": candidates})
 	})
 	mux.HandleFunc("GET /api/admin/rfid/status", func(w http.ResponseWriter, r *http.Request) {
@@ -924,6 +1003,16 @@ func (a *API) registerRFIDRoutes(mux *http.ServeMux) {
 		case rfid.ReaderTypePN532GPIOUART:
 			if !validPN532GPIOUARTPath.MatchString(input.DevicePath) {
 				problem(w, http.StatusBadRequest, errors.New("PN532 GPIO UART must use /dev/serial0, /dev/ttyAMA0 or /dev/ttyS0"))
+				return
+			}
+		case rfid.ReaderTypePN5180SPI:
+			if !validRC522SPIPath.MatchString(input.DevicePath) {
+				problem(w, http.StatusBadRequest, errors.New("PN5180 must use /dev/spidev0.0 or /dev/spidev0.1"))
+				return
+			}
+		case rfid.ReaderTypePN532I2C:
+			if !validPN532I2CPath.MatchString(input.DevicePath) {
+				problem(w, http.StatusBadRequest, errors.New("PN532 I2C must use /dev/i2c-1"))
 				return
 			}
 		case rfid.ReaderTypePN532SPI:

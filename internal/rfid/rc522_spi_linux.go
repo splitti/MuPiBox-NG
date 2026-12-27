@@ -57,6 +57,7 @@ type rc522SPITransfer struct {
 // RC522SPIReader implements the shared Reader contract. The reader is
 // explicitly chosen in admin; it does not probe unrelated SPI devices.
 type RC522SPIReader struct {
+	removal                    removalWatch
 	readerID, devicePath, name string
 	fd                         int
 	debouncer                  *Debouncer
@@ -96,7 +97,7 @@ func (r *RC522SPIReader) Info() ReaderInfo {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return ReaderInfo{
-		ReaderID: r.readerID, Type: ReaderTypeRC522SPI, DevicePath: r.devicePath,
+		ReaderID: r.readerID, ReportsRemoval: true, Type: ReaderTypeRC522SPI, DevicePath: r.devicePath,
 		Name: r.name, Status: r.status, LastTagUID: r.lastTagUID, LastSeenAt: r.lastSeenAt,
 	}
 }
@@ -330,9 +331,15 @@ func (r *RC522SPIReader) readLoop() {
 				if missed >= 2 {
 					presentUID = ""
 				}
+				if errors.Is(err, errRC522Collision) {
+					r.removal.unclear()
+				} else if !r.removal.emitRemoval(r.readerID, r.debouncer, r.events, r.done) {
+					return
+				}
 				continue
 			}
 			if err != nil {
+				r.removal.unclear()
 				ioErrors++
 				if ioErrors >= 5 {
 					r.mu.Lock()
@@ -347,6 +354,7 @@ func (r *RC522SPIReader) readLoop() {
 			r.mu.Lock()
 			r.lastTagUID, r.lastSeenAt = uid, now
 			r.mu.Unlock()
+			r.removal.seen(uid)
 			if uid == presentUID {
 				continue
 			}
@@ -362,3 +370,6 @@ func (r *RC522SPIReader) readLoop() {
 		}
 	}
 }
+
+// ReportRemovals implements RemovalReporter.
+func (r *RC522SPIReader) ReportRemovals(wanted func() bool) { r.removal.report(wanted) }
