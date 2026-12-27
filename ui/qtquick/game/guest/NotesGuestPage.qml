@@ -14,6 +14,9 @@ Item {
     property string socketID: ""
     property string failureCode: ""
     property bool displayEnabled: false
+    // The game has been told to go, its window is still connected.
+    property bool removing: false
+    property bool beginAgain: false
     readonly property bool german: language.toLowerCase().startsWith("de")
     signal exitRequested(string reason)
 
@@ -30,14 +33,39 @@ Item {
         closing = false
         var session = guestRequest
         guestRequest = null
+        beginAgain = false
+        var shown = receivedImage
         receivedImage = false
-        if (session)
+        if (session) {
+            // Aborting alone keeps the connection open and the game alive.
+            var end = new XMLHttpRequest()
+            end.open("POST", apiBase + "/api/plugin-apps/touch/guests/close")
+            end.setRequestHeader("Content-Type", "application/json")
+            end.send(JSON.stringify({socket: socketID}))
             session.abort()
+        }
+        // Removing the compositor below a connected window takes the whole
+        // interface down. The game leaves first, then the display.
+        if (removing) return
+        if (displayEnabled && display.item && (shown || display.item.guestToplevel)) {
+            removing = true
+            if (display.item.guestToplevel) removeTimeout.restart()
+            else removeDelay.restart()
+            return
+        }
         displayEnabled = false
+    }
+    function removeDisplay() {
+        removeDelay.stop()
+        removeTimeout.stop()
+        displayEnabled = false
+        removing = false
+        if (beginAgain && requested) begin()
     }
     function begin() {
         stop()
         failureCode = ""
+        if (removing) { beginAgain = true; return }
         socketID = makeSocketID()
         displayEnabled = true
         startDelay.restart()
@@ -101,6 +129,10 @@ Item {
     Component.onDestruction: stop()
     Timer { id: startDelay; interval: 180; onTriggered: page.launch() }
     Timer { id: startTimeout; interval: 20000; onTriggered: page.fail("startup_timeout") }
+    // Some frames for the renderer to let go of the last picture.
+    Timer { id: removeDelay; interval: 300; onTriggered: page.removeDisplay() }
+    // The agent kills a game that does not stop after two seconds.
+    Timer { id: removeTimeout; interval: 10000; onTriggered: page.removeDisplay() }
     Timer { id: closeTimeout; interval: 3000; onTriggered: page.leave("qt_guest_back") }
 
     Rectangle { anchors.fill: parent; color: "#15263f" }
@@ -114,16 +146,19 @@ Item {
         id: display
         anchors.fill: parent
         active: page.displayEnabled && page.Window.window !== null && page.Window.window !== undefined
-        visible: page.receivedImage
+        // Covered instead of hidden: a hidden item keeps its last picture.
+        z: page.receivedImage ? 0 : -1
+        enabled: page.receivedImage
         sourceComponent: GuestDisplay {
             hostWindow: page.Window.window
             guestSocket: "/run/mupibox-qt/notes-" + page.socketID
             onFirstBuffer: {
-                if (!page.requested || !page.displayEnabled || !page.guestRequest) return
+                if (!page.requested || !page.displayEnabled || page.removing || !page.guestRequest) return
                 page.receivedImage = true
                 startTimeout.stop()
             }
             onDisconnected: {
+                if (page.removing) { removeDelay.restart(); return }
                 if (page.requested && page.receivedImage) {
                     var disconnectedSocket = page.socketID
                     Qt.callLater(function() {

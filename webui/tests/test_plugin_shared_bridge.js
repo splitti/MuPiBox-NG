@@ -11,8 +11,16 @@ const start = source.indexOf(marker);
 assert.ok(start >= 0, 'runner missing');
 const script = source.slice(start + marker.length, source.indexOf('`\n', start + marker.length));
 
-function runner(touch = true, bridgeError, shared = false) {
- const callbacks = new Map(), replies = [], requests = [];
+function runner(touch = true, bridgeError, shared = false, playError) {
+ const callbacks = new Map(), replies = [], requests = [], players = [], revoked = [];
+ const sound = {hidden:true, onclick:null};
+ class Audio {
+  constructor(){players.push(this);this.plays=0;this.paused=true}
+  async play(){this.plays++;if(playError&&this.plays===1)throw Object.assign(Error('x'),{name:playError});this.paused=false}
+  pause(){this.paused=true}
+  removeAttribute(){this.src=''}
+ }
+ const timers = [];
  let focusCount = 0, reloadCount = 0;
  const restart = {hidden:true, focus:()=>{focusCount++;}};
  const frame = {contentWindow: {postMessage: response => replies.push(response)}, addEventListener: () => {}, src: '', dataset: {}}; // a real <iframe> always has a dataset
@@ -21,7 +29,7 @@ function runner(touch = true, bridgeError, shared = false) {
                   touch: String(touch), shared: String(shared), token: 'b'.repeat(64)}},
   hidden: false,
   querySelector: selector => ({
-   '#game': frame, '#status': {textContent: ''},
+   '#sound': shared ? sound : undefined, '#game': frame, '#status': {textContent: '', setAttribute: () => {}},
    '#session-restart': touch ? restart : undefined,
    '#close': {click:()=>{},onclick:null},
    '#camera-live': {hidden:true}, '#camera-consent': {hidden:true}
@@ -39,14 +47,15 @@ function runner(touch = true, bridgeError, shared = false) {
     json: async()=>({entries:[{name:'Ole',path:'books/Ole',isDir:true}],revision:'abc',truncated:false}),
     blob: async()=>new Blob(['{"title":"Ole"}'],{type:'application/json'})};
  };
- vm.runInNewContext(script,{window,document,fetch,Blob,console,
+ vm.runInNewContext(script,{window,document,fetch,Blob,console,Audio,crypto,setTimeout:(fn)=>{timers.push(fn)},
+   URL:{createObjectURL:()=>'blob:x',revokeObjectURL:url=>revoked.push(url)},
    location:{hostname:'127.0.0.1',href:'',reload:()=>{reloadCount++;}},setInterval:()=>{}});
  const send = async (method,payload) => {
   const seq = replies.length+1;
   await callbacks.get('message')({source:frame.contentWindow,data:{kind:'mupi.invoke',seq,method,payload}});
   return replies[replies.length-1];
  };
- return {send,requests,restart,focusCount:()=>focusCount,reloadCount:()=>reloadCount};
+ return {send,players,revoked,sound,timers,callbacks,requests,restart,focusCount:()=>focusCount,reloadCount:()=>reloadCount};
 }
 
 test('SMB list stays inside trusted touch bridge; read uses scoped binary URL',async()=>{
@@ -132,4 +141,71 @@ test("expired web session rotates once and retries only the rejected operation",
  assert.equal(instance.reloadCount(),0);
  await instance.send("storage.get",{key:"day"});
  assert.equal(instance.requests.length,4);
+});
+
+test('paired browser plays recordings itself and only after the box agreed',async()=>{
+ const i=runner(false,undefined,true);
+ const started=await i.send('audio.recording.play',{path:'books/Ole/page1.ogg'});
+ assert.deepEqual(i.requests.map(r=>r.url),['/plugin-apps/share/community.buecherkiste/bridge','/plugin-apps/share/community.buecherkiste/shared/books/Ole/page1.ogg']);
+ assert.equal(started.data.playing,true);
+ const id=started.data.request_id;
+ assert.match(id,/^[0-9a-f]{24}$/);
+ assert.equal(i.players[0].paused,false);
+ assert.equal((await i.send('audio.recording.status',{})).data.state,'playing');
+ const waiting=i.send('audio.recording.wait',{request_id:id});
+ i.players[0].onended();
+ const ended=(await waiting).data;
+ assert.deepEqual([ended.state,ended.done],['completed',true]);
+ assert.deepEqual(i.revoked,['blob:x']);
+ // The next page replaces the running one; a late stop does not reach it.
+ const second=(await i.send('audio.recording.play',{path:'books/Ole/page2.ogg'})).data.request_id;
+ const third=(await i.send('audio.recording.play',{path:'books/Ole/page3.ogg'})).data.request_id;
+ assert.equal(i.players.length,1);
+ assert.equal((await i.send('audio.recording.wait',{request_id:second})).data.state,'stopped');
+ assert.equal((await i.send('audio.recording.stop',{request_id:second})).data.stopped,false);
+ assert.equal(i.players[0].paused,false);
+ assert.equal((await i.send('audio.recording.stop',{request_id:third})).data.stopped,true);
+ assert.equal(i.players[0].paused,true);
+ // Nothing but approval and file goes to the box.
+ assert.equal(i.requests.length,6);
+ await i.send('audio.recording.play',{path:'books/Ole/page1.ogg'});
+ i.callbacks.get('pagehide')();
+ assert.equal(i.players[0].paused,true);
+});
+
+test('a waiting app hears from a long recording every 15 seconds',async()=>{
+ const i=runner(false,undefined,true);
+ const id=(await i.send('audio.recording.play',{path:'books/a.ogg'})).data.request_id;
+ const waiting=i.send('audio.recording.wait',{request_id:id});
+ await Promise.resolve();
+ i.timers.splice(0).forEach(fn=>fn());
+ const state=(await waiting).data;
+ assert.deepEqual([state.state,state.done],['playing',false]);
+});
+
+test('a browser that wants a touch first shows the sound button',async()=>{
+ const i=runner(false,undefined,true,'NotAllowedError');
+ const started=await i.send('audio.recording.play',{path:'books/a.ogg'});
+ assert.equal(started.data.playing,true);
+ assert.equal(i.sound.hidden,false);
+ i.sound.onclick();
+ assert.equal(i.sound.hidden,true);
+ assert.equal(i.players[0].plays,2);
+ assert.equal(i.players[0].paused,false);
+});
+
+test('a revoked pairing or an unplayable file is an error',async()=>{
+ const revoked=runner(false,'community app session expired or revoked',true);
+ assert.match((await revoked.send('audio.recording.play',{path:'books/a.ogg'})).error,/expired or revoked/);
+ assert.equal(revoked.players.length,0);
+ const broken=runner(false,undefined,true,'NotSupportedError');
+ assert.match((await broken.send('audio.recording.play',{path:'books/a.ogg'})).error,/could not be played/);
+ assert.equal((await broken.send('audio.recording.status',{})).data.playing,false);
+});
+
+test('the display still plays through the box',async()=>{
+ const i=runner(true);
+ await i.send('audio.recording.play',{path:'books/a.ogg'});
+ assert.deepEqual(i.requests.map(r=>r.url),['/api/plugin-apps/touch/community.buecherkiste/bridge']);
+ assert.equal(i.players.length,0);
 });

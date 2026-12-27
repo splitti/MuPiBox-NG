@@ -31,7 +31,9 @@ jobs:
         with:
           node-version: '24'
       - name: Verify Go dependencies
-        run: go mod download && go mod verify
+        run: |
+          go mod download && go mod verify
+          cd cmd/mupibox-acme && go mod download && go mod verify
       - name: Compile core and all test packages
         env:
           CGO_ENABLED: '1'
@@ -39,6 +41,10 @@ jobs:
           go build ./cmd/...
           go vet ./...
           go test -run '^$' ./...
+      # Its own module, see cmd/mupibox-acme/main.go. The complete orders of
+      # lab.sh need a local Pebble and are skipped here.
+      - name: Certificate helper
+        run: cd cmd/mupibox-acme && go vet ./... && go test -count=1 ./...
       - name: Focused regression tests
         env:
           CGO_ENABLED: '1'

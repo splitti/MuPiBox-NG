@@ -48,6 +48,7 @@ Rectangle {
             width: parent.width
             text: menu.feedback || menu.host.trUi(menu.action === "reboot" ? "power.confirm_reboot"
                 : menu.action === "poweroff" ? "power.confirm_off" : "power.title")
+                + (!menu.feedback && menu.action === "poweroff" && menu.host.alarmDue ? "\n" + menu.host.trUi("alarm.power_warning") : "")
             font.pixelSize: 24
             color: "white"
             horizontalAlignment: Text.AlignHCenter

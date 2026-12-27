@@ -516,12 +516,13 @@ func TestJellyfinPlaybackUsesLocalProxyAndStartsPlayer(t *testing.T) {
 	if status.State != "playing" || len(status.Queue) != 1 || status.Queue[0].Provider != "jellyfin" {
 		t.Fatalf("unexpected Jellyfin player status %#v", status)
 	}
-	wantStream := "http://127.0.0.1:8090/api/external/jellyfin/stream/track1"
+	wantStream := api.jellyfinStreamURL("track1")
 	if status.Queue[0].Path != wantStream {
 		t.Fatalf("stream path=%q want %q", status.Queue[0].Path, wantStream)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/api/external/jellyfin/stream/track1", nil)
+	req := httptest.NewRequest(http.MethodGet, strings.TrimPrefix(wantStream, "http://127.0.0.1:8090"), nil)
+	req.RemoteAddr = "127.0.0.1:1"
 	req.Header.Set("Range", "bytes=0-3")
 	proxy := httptest.NewRecorder()
 	handler.ServeHTTP(proxy, req)

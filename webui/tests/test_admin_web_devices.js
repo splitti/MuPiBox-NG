@@ -23,7 +23,7 @@ const all=(e,ok,found=[])=>{if(ok(e))found.push(e);for(const c of e.children||[]
 const text=e=>(e.textContent||'')+(e.children||[]).map(text).join('');
 
 function setup(lang,{confirm=true,devices=[]}={}){
- const from=source.indexOf('  const shareLabels = {'), to=source.indexOf('  function installedControls(app){');
+ const from=source.indexOf('  const shareLabels = {'), to=source.indexOf('  function installedControls(app,');
  const elementAt=source.indexOf('  function element(tag, text, className) {');
  assert.ok(from>0&&to>from&&elementAt>0);
  const state={requests:[],messages:[],prompts:[],devices};

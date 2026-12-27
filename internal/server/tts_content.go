@@ -164,6 +164,9 @@ func (a *API) registerLibrarySpeech(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		if isUSBSource(folder.Source) {
+			continue // guests: spoken on demand only
+		}
 		_ = a.CurrentTTSManager().EnsureText(ctx, "library-folder", folder.ID, folder.Name, tts.PriorityLow)
 	}
 	// Metadata-derived albums/episodes are real local playback contexts too.

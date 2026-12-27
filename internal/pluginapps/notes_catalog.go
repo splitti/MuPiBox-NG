@@ -25,7 +25,7 @@ var notesPublicPEM []byte
 // The separate feed is ignored by legacy firmware. One signed first-party
 // app is admitted; ordinary developer and catalog uploads stay data-only.
 func (s *CatalogService) appendNotes(ctx context.Context, catalog *Catalog) {
-	if s.AllowNotes == nil || !s.AllowNotes() || len(catalog.Apps) >= 64 {
+	if s.AllowNotes == nil || !s.AllowNotes() {
 		return
 	}
 	if _, found := catalog.Find(NotesID); found {
@@ -113,21 +113,21 @@ func InspectCatalog(blob []byte, entry CatalogEntry) (Manifest, error) {
 	return s.manifest, err
 }
 
-func (m *Manager) InstallCatalog(blob []byte, approved []string, entry CatalogEntry) (App, error) {
+func (m *Manager) InstallCatalog(blob []byte, approved []string, entry CatalogEntry, options ...InstallOptions) (App, error) {
 	s, err := scanCatalogArchive(blob, entry)
 	if err != nil {
 		return App{}, err
 	}
-	return m.install(s, approved, false)
+	return m.install(s, approved, false, options...)
 }
 
 // UpdateCatalog never creates a missing app or replaces an equal/newer version.
-func (m *Manager) UpdateCatalog(blob []byte, approved []string, entry CatalogEntry) (App, error) {
+func (m *Manager) UpdateCatalog(blob []byte, approved []string, entry CatalogEntry, options ...InstallOptions) (App, error) {
 	s, err := scanCatalogArchive(blob, entry)
 	if err != nil {
 		return App{}, err
 	}
-	return m.install(s, approved, true)
+	return m.install(s, approved, true, options...)
 }
 
 func supportedInstalledRuntime(a Manifest) bool {

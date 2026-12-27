@@ -59,6 +59,7 @@ function setup(mode){
     return respond(404,{error:'unexpected request '+url});
   };
   const window={addEventListener:(type,fn)=>events[type]=fn,confirm:()=>true,open:()=>{}};
+  window.mupiStore=require('../static/admin/store-model.js');
   const code=fs.readFileSync(path.join(__dirname,'../static/admin/plugin-apps.js'),'utf8');
   vm.runInNewContext(code,{window,document:doc,location:{hash:'#providers/plugins'},navigator:{language:'de'},fetch,
     FormData:FakeFormData,console,encodeURIComponent,setTimeout:()=>0},{filename:'plugin-apps.js'});

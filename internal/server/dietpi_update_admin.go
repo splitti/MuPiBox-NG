@@ -184,6 +184,9 @@ func (a *API) dietPiUpdateStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Mode == "install" {
+		if !a.pluginUpdatesIdle(w) {
+			return
+		}
 		current, latest := installedDietPiVersion(), cachedDietPiAvailableVersion()
 		if !newerDietPiVersion(current, latest) {
 			problem(w, http.StatusConflict, errors.New("check for a new DietPi release before installing"))

@@ -19,7 +19,7 @@ func homeItemRequirement(item HomeItem) string {
 		return requiresOffline
 	}
 	switch item.Provider {
-	case "local-library", "local", "piano", "tonstudio", "games", "coloring-book", "gallery":
+	case "local-library", "local", "usb-library", "usb", "piano", "tonstudio", "games", "coloring-book", "gallery":
 		return requiresOffline
 	case "spotify":
 		return requiresSpotify

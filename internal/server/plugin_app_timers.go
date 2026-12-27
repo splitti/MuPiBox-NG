@@ -54,8 +54,12 @@ func (s *pluginTimerState) initialize(db *store.Store) error {
 	if s.initialized {
 		return s.loadErr
 	}
+	return s.loadLocked(db)
+}
+
+func (s *pluginTimerState) loadLocked(db *store.Store) error {
 	s.initialized = true
-	s.db = db
+	s.db, s.loadErr, s.timers = db, nil, nil
 	if db == nil {
 		return nil
 	}
@@ -121,6 +125,19 @@ func (s *pluginTimerState) set(key pluginTimerKey, version string, delay time.Du
 	next[key] = pluginTimer{Slot: key.Slot, DueAt: now.Add(delay), Version: version}
 	return s.commitLocked(next)
 }
+
+// pending copies the timers that have not fired yet.
+func (s *pluginTimerState) pending() map[pluginTimerKey]pluginTimer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	result := s.copyLocked()
+	for key, t := range result {
+		if t.Delivered {
+			delete(result, key)
+		}
+	}
+	return result
+}
 func (s *pluginTimerState) list(id, profile, version string) []pluginTimer {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -152,6 +169,27 @@ func (s *pluginTimerState) clearApp(id string) error {
 		}
 	}
 	if len(next) == len(s.timers) && s.loadErr == nil {
+		return nil
+	}
+	return s.commitLocked(next)
+}
+
+// moveApp keeps the timers of an app whose new version may still use them.
+func (s *pluginTimerState) moveApp(id, version string) error {
+	s.dispatchMu.Lock()
+	defer s.dispatchMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.copyLocked()
+	changed := false
+	for k, t := range next {
+		if k.AppID == id && t.Version != version {
+			t.Version = version
+			next[k] = t
+			changed = true
+		}
+	}
+	if !changed && s.loadErr == nil {
 		return nil
 	}
 	return s.commitLocked(next)

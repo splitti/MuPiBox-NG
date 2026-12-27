@@ -33,6 +33,10 @@ const (
 	ReaderTypePN532GPIOUART ReaderType = "pn532-gpio-uart"
 	// ReaderTypePN532SPI uses SPI0 CE0/CE1 on GPIO8–11 or GPIO7–11.
 	ReaderTypePN532SPI ReaderType = "pn532-spi"
+	// ReaderTypePN532I2C uses the I2C1 pins (GPIO2/3).
+	ReaderTypePN532I2C ReaderType = "pn532-i2c"
+	// ReaderTypePN5180SPI reads ISO 14443 A and ISO 15693 on SPI0.
+	ReaderTypePN5180SPI ReaderType = "pn5180-spi"
 )
 
 // ReaderStatus is the admin-visible connection state of one reader.
@@ -55,6 +59,8 @@ type ReaderInfo struct {
 	Status     ReaderStatus `json:"status"`
 	LastTagUID string       `json:"last_tag_uid,omitempty"`
 	LastSeenAt time.Time    `json:"last_seen_at,omitempty"`
+	// ReportsRemoval: this reader can tell that a card was lifted.
+	ReportsRemoval bool `json:"reports_removal,omitempty"`
 }
 
 // TagEvent is one normalized tag read, already debounced (see Debouncer).
@@ -62,6 +68,9 @@ type TagEvent struct {
 	ReaderID string
 	TagUID   string
 	At       time.Time
+	// Removed: the card left the reader (see RemovalReporter). It shares the
+	// channel with reads, so the order stays intact.
+	Removed bool
 }
 
 // Reader is the minimal contract any concrete reader implementation must
@@ -124,6 +133,13 @@ func NewDebouncer(window time.Duration) *Debouncer {
 		window = DefaultDebounceWindow
 	}
 	return &Debouncer{Window: window, last: map[string]time.Time{}}
+}
+
+// Forget lets the next read of a card through, used once it was lifted.
+func (d *Debouncer) Forget(readerID, tagUID string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.last, readerID+"\x00"+tagUID)
 }
 
 // Allow reports whether this (readerID, tagUID) read at time at should be

@@ -23,7 +23,7 @@ function has(query,expected){
  assert(matches.some(result=>result.key===expected),`${query}: expected ${expected}; got ${matches.map(r=>r.key).join(', ')}`);
 }
 for(const [term,target] of [
- ['barcode','hardware/rfid'],['WLAN','network/wifi'],['gpio','hardware/controls'],
+ ['barcode','hardware/rfid'],['WLAN','network/overview'],['gpio','hardware/controls'],
  ['nas','providers/nas'],['Spotify','providers/spotify'],['Lüfter','hardware/fan'],
  ['updates','maintenance/updates'],['Mixed Media','navigation'],
  ['Elternkontrolle','parental'],['bootzeit','system/performance'],

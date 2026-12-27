@@ -160,11 +160,11 @@ func (a *API) archiveFavorite(item HomeItem, export bool) (HomeItem, bool) {
 				next.ItemIndex = 0
 				next.FolderQueue = false
 			}
-		case "audible-book", "ard-sounds-episode":
+		case "audible-book", "ard-sounds-episode", audiobookshelfTargetType:
 			if !portableMediaID.MatchString(t.ID) || !strings.HasPrefix(t.Type, t.Provider+"-") {
 				return HomeItem{}, false
 			}
-			if t.Provider != "audible" && t.Provider != "ard-sounds" {
+			if t.Provider != "audible" && t.Provider != "ard-sounds" && t.Provider != absProvider {
 				return HomeItem{}, false
 			}
 			if t.ContextURI != "" {
@@ -265,7 +265,7 @@ func archiveMarkSafe(key string) bool {
 	return portableMediaID.MatchString(parts[0]) && portableMediaID.MatchString(parts[1]) && (portableMediaID.MatchString(parts[2]) || portableSpotifyURI.MatchString(parts[2]))
 }
 func (a *API) sanitizeArchiveData(d store.ProfileArchiveData, export, mapSpotify bool) (store.ProfileArchiveData, int, error) {
-	out := store.ProfileArchiveData{Overrides: map[string]string{}, Completions: map[string]string{}}
+	out := store.ProfileArchiveData{Overrides: map[string]string{}, Completions: map[string]string{}, Audiobooks: d.Audiobooks}
 	excluded := 0
 	for _, f := range d.Favorites {
 		var item HomeItem

@@ -106,7 +106,7 @@ func (a *API) currentLyricsQuery(playbackSource, trackID, lyricsSource string, c
 // fallback, and restricts karaoke to real local/NAS music. Remote book
 // providers also use the local player controller and must be excluded.
 func localLyricsQuery(track library.Track, folder string, duration float64, lyricsSource string, cache bool) (lyrics.Query, bool) {
-	if (track.Provider != "local" && track.Provider != "nas") ||
+	if (track.Provider != "local" && track.Provider != "nas" && track.Provider != "usb") ||
 		strings.TrimSpace(track.Path) == "" || isAudiobookTrack(track) {
 		return lyrics.Query{}, false
 	}

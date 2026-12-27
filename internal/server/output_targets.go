@@ -202,21 +202,24 @@ func (a *API) waitBluetoothAudioReady(ctx context.Context, address string) (bool
 	address = strings.ToUpper(strings.TrimSpace(address))
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
+	// A device without audio (a remote control) always runs into the end of
+	// the wait, which may also cut off the last query. Neither is a failure.
+	var failed error
 	for {
 		known, err := a.Connectivity.KnownBluetooth(ctx)
 		if err == nil {
+			failed = nil
 			for _, device := range known {
 				if strings.EqualFold(device.Address, address) && device.Paired && device.Connected && device.AudioSink {
 					return true, nil
 				}
 			}
+		} else if ctx.Err() == nil {
+			failed = err
 		}
 		select {
 		case <-ctx.Done():
-			if err != nil {
-				return false, err
-			}
-			return false, nil
+			return false, failed
 		case <-ticker.C:
 		}
 	}

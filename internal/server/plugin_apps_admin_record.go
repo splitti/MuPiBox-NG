@@ -151,7 +151,7 @@ func (a *API) handleAdminAudioRecord(w http.ResponseWriter, r *http.Request, man
 		problem(w, 403, errors.New("recording permission required"))
 		return
 	}
-	cookie, err := r.Cookie(adminSessionCookie)
+	cookie, err := a.adminCookie(r)
 	if err != nil {
 		problem(w, 403, errors.New("admin session required"))
 		return

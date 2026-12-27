@@ -25,10 +25,12 @@ import (
 	"time"
 
 	"mupibox/internal/bootconfig"
+	"mupibox/internal/certificate"
 	"mupibox/internal/connectivity"
 	"mupibox/internal/mupihat"
 	"mupibox/internal/onoffshim"
 	"mupibox/internal/powerbutton"
+	"mupibox/internal/qtguest"
 	"mupibox/internal/wireguard"
 )
 
@@ -66,7 +68,9 @@ var hostnameLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-
 type request struct {
 	WireGuardSettings    *wireguard.Settings              `json:"wireguard_settings,omitempty"`
 	WireGuardHomeIndex   *int                             `json:"wireguard_home_index,omitempty"`
+	CertificateSettings  *certificate.Settings            `json:"certificate_settings,omitempty"`
 	PluginVolume         int                              `json:"plugin_volume,omitempty"`
+	LinkPage             *qtguest.LinkPage                `json:"link_page,omitempty"`
 	Action               string                           `json:"action"`
 	Protocol             string                           `json:"protocol,omitempty"`
 	Pin                  int                              `json:"pin,omitempty"`
@@ -91,6 +95,7 @@ type request struct {
 	IPv4DNS              []string                         `json:"ipv4_dns,omitempty"`
 	Profiles             []connectivity.WiFiProfileConfig `json:"profiles,omitempty"`
 	WiFiPowerSave        bool                             `json:"wifi_power_save"`
+	ChangeID             string                           `json:"change_id,omitempty"`
 	StandbyUSBWiFiOff    bool                             `json:"standby_usb_wifi_off,omitempty"`
 	StandbyBluetoothOff  bool                             `json:"standby_bluetooth_off,omitempty"`
 	StandbySignalOff     bool                             `json:"standby_signal_off,omitempty"`
@@ -121,6 +126,7 @@ type request struct {
 	LogPriority          string                           `json:"log_priority,omitempty"`
 	TouchX               int                              `json:"touch_x,omitempty"`
 	TouchY               int                              `json:"touch_y,omitempty"`
+	USBID                string                           `json:"usb_id,omitempty"`
 	NASID                string                           `json:"nas_id,omitempty"`
 	NASServer            string                           `json:"nas_server,omitempty"`
 	NASShare             string                           `json:"nas_share,omitempty"`
@@ -172,6 +178,9 @@ func applyIPv4(ctx context.Context, input request) error {
 	}
 	if _, err := os.Stat(filepath.Join("/sys/class/net", input.Interface)); err != nil {
 		return errors.New("network interface not found")
+	}
+	if defaultWiFiEnv().isAdditional(input.Interface) {
+		return errors.New("additional adapters are configured with network-add")
 	}
 	return runDietPiNetwork(ctx, args...)
 }
@@ -1804,9 +1813,19 @@ func handle(connection net.Conn) {
 	switch input.Action {
 	case "wireguard-status", "wireguard-update", "wireguard-forget", "wireguard-trust", "wireguard-untrust":
 		dataJSON, err = handleWireGuard(input)
+	case "certificate-status", "certificate-update", "certificate-test", "certificate-enable", "certificate-remove":
+		dataJSON, err = handleCertificate(input)
+	case "tidal-app-status", "tidal-app-install", "tidal-app-start", "tidal-app-stop", "tidal-app-purge":
+		dataJSON, err = handleTIDALApp(input.Action)
 	case "lost-notes-guest":
 		if err := serveNotesGuest(connection, input.Target, input.PluginVolume); err != nil {
 			log.Printf("Lost Notes launcher unavailable: %v", err)
+			_ = json.NewEncoder(connection).Encode(response{Error: err.Error()})
+		}
+		return
+	case "links-guest":
+		if err := serveLinksGuest(connection, input.Target, input.LinkPage); err != nil {
+			log.Printf("Links browser unavailable: %v", err)
 			_ = json.NewEncoder(connection).Encode(response{Error: err.Error()})
 		}
 		return
@@ -2051,40 +2070,46 @@ func handle(connection net.Conn) {
 		} else {
 			dataJSON = string(raw)
 		}
+	case "network-change-begin", "network-change-step", "network-change-applied", "network-change-keep",
+		"network-change-revert", "network-change-status", "network-path", "network-add", "network-remove", "network-main":
+		_ = connection.SetDeadline(time.Now().Add(160 * time.Second))
+		dataJSON, err = handleNetworkChange(input)
 	case "wifi-state":
-		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-		err = setWiFiState(ctx, input.Interface, input.Enabled, input.WiFiPowerSave)
-		cancel()
+		err = networkOperation(networkGuard, input.ChangeID, 90*time.Second, func(ctx context.Context) error {
+			return setWiFiState(ctx, input.Interface, input.Enabled, input.WiFiPowerSave)
+		})
 	case "network-select":
-		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-		err = selectActiveNetworkAdapter(ctx, input.Interface, input.WiFiPowerSave)
-		cancel()
+		err = networkOperation(networkGuard, input.ChangeID, 120*time.Second, func(ctx context.Context) error {
+			return selectActiveNetworkAdapter(ctx, input.Interface, input.WiFiPowerSave)
+		})
 	case "wifi-select":
 		// Compatibility path for older clients; selection now uses the same
 		// single-active-adapter safety logic as the generic network endpoint.
-		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-		err = selectWiFiAdapter(ctx, input.Interface, input.WiFiPowerSave)
-		cancel()
+		err = networkOperation(networkGuard, input.ChangeID, 120*time.Second, func(ctx context.Context) error {
+			return selectWiFiAdapter(ctx, input.Interface, input.WiFiPowerSave)
+		})
 	case "wifi-onboard":
-		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-		err = setOnboardWiFi(ctx, input.Enabled)
-		cancel()
+		err = networkOperation(networkGuard, input.ChangeID, 90*time.Second, func(ctx context.Context) error {
+			return setOnboardWiFi(ctx, input.Enabled)
+		})
 	case "wifi-path":
 		ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
 		err = checkWiFiPath(ctx, input.Interface)
 		cancel()
 	case "wifi-profiles":
-		err = applyWiFiProfiles(input.Profiles, input.WiFiPowerSave)
+		err = networkOperation(networkGuard, input.ChangeID, 15*time.Second, func(context.Context) error {
+			return applyWiFiProfiles(input.Profiles, input.WiFiPowerSave)
+		})
 	case "wifi-stability":
 		changed, err = setRTW88DeepLPSDisabled(input.DisableRTW88DeepLPS)
 	case "ipv4-config":
-		ctx, cancel := context.WithTimeout(context.Background(), 65*time.Second)
-		err = applyIPv4(ctx, input)
-		cancel()
+		err = networkOperation(networkGuard, input.ChangeID, 65*time.Second, func(ctx context.Context) error {
+			return applyIPv4(ctx, input)
+		})
 	case "release-update":
 		if !releaseName.MatchString(input.Target) {
 			err = errors.New("invalid release target")
-		} else {
+		} else if err = changeOpen(); err == nil {
 			err = runCommand(context.Background(), "systemctl", "start", "--no-block", "mupibox-update@"+input.Target+".service")
 		}
 	case "dietpi-update":
@@ -2092,6 +2117,9 @@ func handle(connection net.Conn) {
 		// out-of-process via systemd so a reboot cannot strand this request.
 		switch input.Target {
 		case "check", "install":
+			if err = changeOpen(); err != nil {
+				break
+			}
 			err = runCommand(context.Background(), "systemctl", "start", "--no-block",
 				"mupibox-dietpi-update@"+input.Target+".service")
 		default:
@@ -2102,6 +2130,9 @@ func handle(connection net.Conn) {
 		// arguments or shell expressions ever cross the agent boundary.
 		switch input.Target {
 		case "check", "upgrade", "full-upgrade":
+			if err = changeOpen(); err != nil {
+				break
+			}
 			err = runCommand(context.Background(), "systemctl", "start", "--no-block",
 				"mupibox-os-package-update@"+input.Target+".service")
 		default:
@@ -2132,6 +2163,8 @@ func handle(connection net.Conn) {
 			err = errors.New("invalid manifest source")
 		case !updateChannelName.MatchString(input.Channel):
 			err = errors.New("invalid update channel")
+		case changeOpen() != nil:
+			err = changeOpen()
 		default:
 			if dirErr := ensureUpdateStateDir(updateStateDir); dirErr != nil {
 				err = dirErr
@@ -2171,6 +2204,21 @@ func handle(connection net.Conn) {
 	case "nas-unmount":
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		err = unmountNAS(ctx, strings.TrimSpace(input.NASID))
+		cancel()
+	case "usb-list":
+		var media []usbMedium
+		if media, err = realUSBHost.list(); err == nil {
+			var raw []byte
+			raw, err = json.Marshal(media)
+			dataJSON = string(raw)
+		}
+	case "usb-mount":
+		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+		err = mountUSB(ctx, input.USBID)
+		cancel()
+	case "usb-unmount":
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		err = unmountUSB(ctx, input.USBID)
 		cancel()
 	case "set-hostname":
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -2295,6 +2343,7 @@ func run() error {
 	if err = os.Chmod(socketPath, 0660); err != nil {
 		return err
 	}
+	networkGuard.Recover()
 	recoverStandbyBluetoothOnStart()
 	startWaveshare43TouchOnBoot()
 	defer ws43.stop()
@@ -2320,6 +2369,24 @@ func run() error {
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--detach-read-only-nas" && os.Geteuid() == 0 {
 		if err := detachNASForShutdown(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--network-restore" && os.Geteuid() == 0 {
+		if err := runNetworkRestore(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if handled, err := runTIDALApp(os.Args[1:]); handled {
+		if err != nil {
+			log.Fatalf("TIDAL: %v", err)
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "--links-browser" && os.Geteuid() != 0 {
+		if err := runLinksBrowser(os.Stdin); err != nil {
 			log.Fatal(err)
 		}
 		return

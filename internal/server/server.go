@@ -33,6 +33,7 @@ import (
 	"mupibox/internal/lyrics"
 	applepodcastsprovider "mupibox/internal/providers/applepodcasts"
 	ardsoundsprovider "mupibox/internal/providers/ardsounds"
+	"mupibox/internal/pluginapps"
 	"mupibox/internal/providers/podcast"
 	"mupibox/internal/providers/spotify"
 	"mupibox/internal/store"
@@ -120,6 +121,7 @@ type HomeItem struct {
 	ResumePolicy     string       `json:"resume_policy,omitempty"`
 	Provider         string       `json:"provider,omitempty"`
 	OfflineAvailable bool         `json:"offline_available"`
+	New              bool         `json:"new,omitempty"`      // fresh from a subscription
 	Requires         string       `json:"requires,omitempty"` // see homeItemRequirement
 	Command          core.Command `json:"command"`
 	// Capabilities lets the admin portal/QML decide what to offer (RFID
@@ -286,7 +288,23 @@ type ExternalPlayTarget struct {
 }
 
 type API struct {
+	netStatus                   networkStatusRuntime
+	netControl                  networkControlRuntime
+	remote                      remoteRuntime
+	streamKeyOnce               sync.Once
+	streamKey                   string
 	pluginTimers                pluginTimerState
+	webShares                   atomic.Pointer[pluginWebShares] // set with the routes
+	alarms                      alarmRuntime
+	alarmSound                  alarmSounder
+	statusBar                   statusBarRuntime
+	pluginUpdates               pluginUpdateRuntime
+	notesGuests                 atomic.Int32 // open Lost Notes sessions
+	guests                      guestSessions
+	links                       sync.Mutex   // held while the links browser is open
+	linksOpen                   atomic.Bool
+	linksBlockedMu              sync.Mutex
+	linksBlocked                map[string]map[string]int // address, refused host, attempts
 	smartListening              smartListeningReport
 	smartAlbumStop              smartAlbumStopState
 	smartCaptureEpoch           atomic.Uint64
@@ -329,6 +347,8 @@ type API struct {
 	internetStandby             atomic.Bool                // standby as the internet monitor sees it, without the standby lock
 	internetTrigger             atomic.Pointer[chan struct{}]
 	standby                     standbyState
+	wled                        wledRuntime
+	abs                         absStreaming
 	TTSManager                  *tts.Manager
 	runtimeTTSManager           atomic.Pointer[tts.Manager]
 	pianoMu                     sync.Mutex
@@ -408,6 +428,7 @@ type API struct {
 	CrawlTuning          *crawlTuning
 	crawl                crawlQueue
 	artistPrefetching    sync.Map // artist id -> prefetch running
+	tidalApp             tidalAppState
 	tidalCoverNext       sync.Map // private TIDAL cover retry slots; no network on Home render
 	bg                   bgTaskQueue
 	preload              preloadJob
@@ -487,6 +508,8 @@ type API struct {
 	PN532ReaderFactory         RFIDReaderFactory
 	PN532GPIOUARTReaderFactory RFIDReaderFactory
 	PN532SPIReaderFactory      RFIDReaderFactory
+	PN532I2CReaderFactory      RFIDReaderFactory
+	PN5180ReaderFactory        RFIDReaderFactory
 	RC522ReaderFactory         RFIDReaderFactory
 	RFIDSysfsRoot              string
 	RFIDByIDRoot               string
@@ -518,6 +541,7 @@ type API struct {
 	libraryMu                sync.RWMutex
 	libraryPublishMu         sync.Mutex // serialize library + Player.SetLibrary publication
 	embeddedCovers           embeddedCoverState
+	usb                      usbMediaState
 	// NASIndexDir holds the NAS index snapshots (empty disables them).
 	NASIndexDir           string
 	mupihatCacheMu        sync.Mutex
@@ -538,6 +562,7 @@ type API struct {
 	adminSessionInit      sync.Once
 	restoreMu             sync.Mutex       // serializes backup restores
 	homeCache             homeCache        // last encoded /api/home body, see home_cache.go
+	mediaCatalogState     mediaCatalogState
 	mediaSearchIndex      mediaSearchIndex // normalized NAS titles, refreshed only when library snapshot changes
 	adminSessions         *adminSessionStore
 	appPairingMu          sync.Mutex
@@ -618,6 +643,11 @@ func jsonResponse(w http.ResponseWriter, status int, v any) {
 func problem(w http.ResponseWriter, status int, err error) {
 	if errors.Is(err, core.ErrNASUnavailable) {
 		jsonResponse(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error(), "code": "nas_unavailable"})
+		return
+	}
+	var newer *pluginapps.NeedsNewerError
+	if errors.As(err, &newer) {
+		jsonResponse(w, status, map[string]string{"error": err.Error(), "code": "incompatible", "min_ng": newer.NG})
 		return
 	}
 	if errors.Is(err, errMAReferenceOutdated) {
@@ -709,6 +739,7 @@ func (a *API) runBackground(fn func(ctx context.Context)) {
 // Shutdown cancels and waits for every tracked runBackground task. Call
 // this once during graceful server shutdown, before closing the store.
 func (a *API) Shutdown() {
+	a.wledShutdown()
 	a.standby.mu.Lock()
 	started := a.standby.started
 	a.standby.mu.Unlock()
@@ -795,16 +826,23 @@ func (a *API) localDirectories() ([]library.Directory, error) {
 	}
 	return library.Directories(lib.Root)
 }
+// cleanLocalRowPath returns the folder a local row points to, relative to the
+// music root; empty means the whole library.
+func cleanLocalRowPath(ref string) string {
+	clean := pathpkg.Clean(strings.Trim(strings.ReplaceAll(ref, "\\", "/"), "/"))
+	if clean == "." {
+		return ""
+	}
+	return clean
+}
+
 func (a *API) localLibraryItems(row HomeRowConfig) []HomeItem {
 	if a.librarySnapshot() == nil {
 		return []HomeItem{}
 	}
 	selected := ""
 	if row.SourceType == "path" {
-		selected = pathpkg.Clean(strings.Trim(strings.ReplaceAll(row.SourceRef, "\\", "/"), "/"))
-		if selected == "." {
-			selected = ""
-		}
+		selected = cleanLocalRowPath(row.SourceRef)
 	}
 	if selected != "" {
 		if item, ok := a.selectedLocalPathItem(selected); ok {
@@ -951,6 +989,7 @@ func (a *API) Home() Home {
 		}
 		categories = append(categories, out)
 	}
+	categories = a.usbHomeCategories(categories)
 	if favs, _, err := a.favoriteItems(); err == nil && len(favs) > 0 {
 		favs = parentalFilterItems(parental, favs)
 		if len(favs) > 0 {
@@ -1417,6 +1456,9 @@ func (a *API) Handler() http.Handler {
 		log.Print("community timer storage unavailable")
 	}
 	mux := http.NewServeMux()
+	a.registerRemoteRoutes(mux)
+	a.registerNetworkStatusRoutes(mux)
+	a.registerNetworkControlRoutes(mux)
 	a.registerTelemetryRoutes(mux)
 	a.registerMaintenanceRoutes(mux)
 	a.registerAdminDashboardRoutes(mux)
@@ -1443,8 +1485,12 @@ func (a *API) Handler() http.Handler {
 	a.registerDisplayRoutes(mux)
 	a.registerDisplayPowerRoutes(mux)
 	a.registerStandbyRoutes(mux)
+	a.registerWLEDRoutes(mux)
 	a.registerPowerButtonDiagnosticsRoute(mux)
 	a.registerIdlePowerRoutes(mux)
+	a.registerTimerRoutes(mux)
+	a.registerAlarmRoutes(mux)
+	a.registerAlarmControlRoutes(mux)
 	a.registerLogRoutes(mux)
 	a.registerDiagnosticRoutes(mux)
 	a.registerSplashRoutes(mux)
@@ -1475,10 +1521,12 @@ func (a *API) Handler() http.Handler {
 	a.registerCDImportRoutes(mux)
 	a.registerAudiobookshelfCheck(mux)
 	a.registerAudiobookshelfImport(mux)
+	a.registerAudiobookshelf(mux)
 	a.registerLocalUploadRoutes(mux)
 	a.registerMediaLibrarySearchRoutes(mux)
 	a.registerLibraryReleaseRoutes(mux)
 	a.registerNASRoutes(mux)
+	a.registerUSBMediaRoutes(mux)
 	a.registerWireGuardValidationRoute(mux)
 	a.registerCollectionRoutes(mux)
 	a.registerFavoriteRoutes(mux)
@@ -1538,6 +1586,9 @@ func (a *API) Handler() http.Handler {
 		jsonResponse(w, 200, map[string]any{"adapters": adapters, "primary_interface": primary, "selected_interface": selected})
 	})
 	mux.HandleFunc("PUT /api/connectivity/adapter", func(w http.ResponseWriter, r *http.Request) {
+		if a.networkBusy(w, r) {
+			return
+		}
 		if a.Store == nil || a.Connectivity == nil {
 			problem(w, 503, fmt.Errorf("persistent connectivity settings unavailable"))
 			return
@@ -1632,6 +1683,9 @@ func (a *API) Handler() http.Handler {
 		jsonResponse(w, 200, map[string]any{"adapters": adapters, "primary_interface": primary, "selected_interface": selected})
 	})
 	mux.HandleFunc("POST /api/connectivity/wifi/adapters/state", func(w http.ResponseWriter, r *http.Request) {
+		if a.networkBusy(w, r) {
+			return
+		}
 		if a.Connectivity == nil {
 			problem(w, 503, fmt.Errorf("connectivity manager unavailable"))
 			return
@@ -1663,6 +1717,9 @@ func (a *API) Handler() http.Handler {
 		jsonResponse(w, 200, map[string]any{"interface": request.Interface, "enabled": true})
 	})
 	mux.HandleFunc("PUT /api/connectivity/wifi/preferences", func(w http.ResponseWriter, r *http.Request) {
+		if a.networkBusy(w, r) {
+			return
+		}
 		if a.Store == nil || a.Connectivity == nil {
 			problem(w, 503, fmt.Errorf("persistent connectivity settings unavailable"))
 			return
@@ -1755,6 +1812,9 @@ func (a *API) Handler() http.Handler {
 		jsonResponse(w, 200, map[string]any{"networks": networks})
 	})
 	mux.HandleFunc("PUT /api/connectivity/wifi/saved/priority", func(w http.ResponseWriter, r *http.Request) {
+		if a.networkBusy(w, r) {
+			return
+		}
 		if a.Connectivity == nil {
 			problem(w, 503, fmt.Errorf("connectivity manager unavailable"))
 			return
@@ -1779,6 +1839,9 @@ func (a *API) Handler() http.Handler {
 		jsonResponse(w, 200, map[string]any{"ssid": request.SSID, "priority": *request.Priority})
 	})
 	mux.HandleFunc("PUT /api/connectivity/wifi/saved/profile", func(w http.ResponseWriter, r *http.Request) {
+		if a.networkBusy(w, r) {
+			return
+		}
 		if a.Store == nil || a.Connectivity == nil {
 			problem(w, 503, fmt.Errorf("persistent connectivity settings unavailable"))
 			return
@@ -1813,6 +1876,9 @@ func (a *API) Handler() http.Handler {
 		jsonResponse(w, 200, map[string]any{"ssid": request.SSID, "ipv4": settings.WiFi.Profiles[request.SSID]})
 	})
 	mux.HandleFunc("POST /api/connectivity/wifi/saved/assign-static", func(w http.ResponseWriter, r *http.Request) {
+		if a.networkBusy(w, r) {
+			return
+		}
 		if a.Store == nil || a.Connectivity == nil {
 			problem(w, 503, fmt.Errorf("persistent connectivity settings unavailable"))
 			return
@@ -1886,6 +1952,9 @@ func (a *API) Handler() http.Handler {
 		jsonResponse(w, 200, map[string]any{"ssid": request.SSID, "ipv4": profile})
 	})
 	mux.HandleFunc("DELETE /api/connectivity/wifi/saved", func(w http.ResponseWriter, r *http.Request) {
+		if a.networkBusy(w, r) {
+			return
+		}
 		if a.Store == nil || a.Connectivity == nil {
 			problem(w, 503, fmt.Errorf("persistent connectivity settings unavailable"))
 			return
@@ -2036,6 +2105,9 @@ func (a *API) Handler() http.Handler {
 		jsonResponse(w, 200, map[string]any{"interface": iface, "networks": networks, "saved_ssids": savedSSIDs})
 	})
 	mux.HandleFunc("POST /api/connectivity/wifi/connect", func(w http.ResponseWriter, r *http.Request) {
+		if a.networkBusy(w, r) {
+			return
+		}
 		if a.Connectivity == nil {
 			problem(w, 503, fmt.Errorf("connectivity manager unavailable"))
 			return
@@ -2054,7 +2126,8 @@ func (a *API) Handler() http.Handler {
 			}
 			request.Interface = selected
 		}
-		if _, err := a.wifiAdapter(request.Interface); err != nil {
+		adapter, err := a.wifiAdapter(request.Interface)
+		if err != nil {
 			problem(w, 409, err)
 			return
 		}
@@ -2091,7 +2164,8 @@ func (a *API) Handler() http.Handler {
 				problem(w, 502, applyErr)
 				return
 			}
-			if !request.SaveOnly {
+			// Choosing a network does not make an additional adapter the main one.
+			if !request.SaveOnly && !adapter.Additional {
 				go func(iface string, powerSave bool) {
 					ctx, cancel := context.WithTimeout(context.Background(), 125*time.Second)
 					defer cancel()
@@ -2229,6 +2303,9 @@ func (a *API) Handler() http.Handler {
 				state.RFIDAppPending = a.hasRFIDAppLaunch()
 				state.CommunityTimerPending = !state.Standby && a.hasPluginTimerLaunch()
 				state.RFIDPlayerGeneration = a.rfidPlayerRequest()
+				state.Alarm = a.ringingAlarm()
+				state.AlarmDue = a.alarmHoldsPower(time.Now())
+				state.StatusBarRevision = a.statusBarRevisionAt(time.Now())
 			}
 		}
 		jsonResponse(w, 200, state)
@@ -2876,6 +2953,7 @@ func (a *API) Handler() http.Handler {
 			problem(w, 400, err)
 			return
 		}
+		a.statusBarChanged() // community apps may have been switched on or off
 		if a.SpotifyWebAPI != nil && current.Providers.Spotify.Country != v.Providers.Spotify.Country {
 			a.SpotifyWebAPI.SetMarket(v.Providers.Spotify.Country)
 		}
@@ -2938,6 +3016,9 @@ func (a *API) Handler() http.Handler {
 				hardwareWarnings = append(hardwareWarnings, message)
 				log.Printf("%s", message)
 			}
+		}
+		if on := func(s store.BoxSettings) bool { return s.Services.CommunityApps != nil && s.Services.CommunityApps.Enabled }; on(current) != on(saved) {
+			a.integrationsChanged()
 		}
 		if current.Services.Sendspin != saved.Services.Sendspin || (saved.Services.Sendspin.Enabled && current.Audio.Device != saved.Audio.Device) ||
 			(saved.Services.Sendspin.Enabled && saved.Services.Sendspin.Engine == "cpp" &&
@@ -3242,10 +3323,7 @@ func (a *API) Handler() http.Handler {
 		// the *exact requested host and port*, not all websocket endpoints.
 		// RejectForeignHosts (outer LAN listener) validates the Host header;
 		// the terminal itself also enforces Origin == Host and Admin auth.
-		wsHost := r.Host
-		if !localRequestHost(wsHost) {
-			wsHost = "localhost"
-		}
+		wsHost := webSocketHost(r)
 		policy := fmt.Sprintf("default-src 'self'; connect-src 'self' ws://%s wss://%s; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'", wsHost, wsHost)
 		// Media library covers may be hosted on a provider's HTTPS CDN.
 		// This image-only exception applies to browser library pages, never
@@ -3330,7 +3408,7 @@ func (a *API) Handler() http.Handler {
 // allow it -- see docs/spotify.md and the Phase 3A architecture report.
 var localPlaybackActions = map[string]bool{
 	"folder": true, "resume": true, "play": true, "toggle": true,
-	"next": true, "previous": true, "select_track": true, "radio": true, "podcast": true, "ard-sounds": true, "audible": true, "jellyfin": true, "tidal": true, "optical": true,
+	"next": true, "previous": true, "select_track": true, "radio": true, "podcast": true, "ard-sounds": true, "audible": true, "jellyfin": true, "audiobookshelf": true, "tidal": true, "optical": true,
 }
 
 // spotifyPauseConfirmPollInterval is the default cadence

@@ -13,12 +13,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -41,20 +44,26 @@ var digestRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var catalogIconRE = regexp.MustCompile(`^examples/[A-Za-z0-9_-]+/(?:[A-Za-z0-9_-]+/){0,3}[A-Za-z0-9_.-]+\.(?:png|jpg|jpeg|webp)$`)
 
 type CatalogEntry struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name"`
-	Description    string   `json:"description"`
-	Icon           string   `json:"icon,omitempty"`
-	PublishedAt    string   `json:"publishedAt,omitempty"`
-	UpdatedAt      string   `json:"updatedAt,omitempty"`
-	Category       string   `json:"category"`
-	StoreCategory  string   `json:"storeCategory,omitempty"`
-	Author         string   `json:"author"`
-	Version        string   `json:"version"`
-	ReleaseTag     string   `json:"releaseTag"`
-	Asset          string   `json:"asset"`
-	SHA256         string   `json:"sha256"`
-	Permissions    []string `json:"permissions"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	Icon          string `json:"icon,omitempty"`
+	PublishedAt   string `json:"publishedAt,omitempty"`
+	UpdatedAt     string `json:"updatedAt,omitempty"`
+	Category      string `json:"category"`
+	StoreCategory string `json:"storeCategory,omitempty"`
+	// StoreCategories are the store groups, the main one first.
+	StoreCategories []string `json:"storeCategories,omitempty"`
+	Author          string   `json:"author"`
+	Version         string   `json:"version"`
+	ReleaseTag      string   `json:"releaseTag"`
+	Asset           string   `json:"asset"`
+	SHA256          string   `json:"sha256"`
+	Permissions     []string `json:"permissions"`
+	// MinNG is the oldest MuPiBox NG release the app runs on.
+	MinNG string `json:"minNg,omitempty"`
+	// Incompatible is set by the box, never by the catalog.
+	Incompatible   bool `json:"incompatible,omitempty"`
 	notesSignature string
 }
 
@@ -69,6 +78,41 @@ type CatalogService struct {
 	AllowNotes             func() bool
 	AllowExtended          bool
 	AllowCapabilityCatalog bool
+	// AllowStoreFeed reads the catalog for boxes from 1.2.0 on first.
+	AllowStoreFeed bool
+	HostVersion    string
+
+	cacheMu  sync.Mutex
+	cached   Catalog
+	cachedAt time.Time
+}
+
+// Cached returns a catalog that is at most maxAge old. Opening the store,
+// reviewing an app and installing it otherwise load the same files each time.
+func (s *CatalogService) Cached(ctx context.Context, maxAge time.Duration) (Catalog, error) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	if !s.cachedAt.IsZero() && time.Since(s.cachedAt) < maxAge {
+		return s.cached.clone(), nil
+	}
+	catalog, err := s.Fetch(ctx)
+	if err != nil {
+		return Catalog{}, err
+	}
+	s.cached, s.cachedAt = catalog, time.Now()
+	return catalog.clone(), nil
+}
+
+// Forget makes the next request load the catalog again.
+func (s *CatalogService) Forget() {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	s.cachedAt = time.Time{}
+}
+
+func (c Catalog) clone() Catalog {
+	c.Apps = slices.Clone(c.Apps)
+	return c
 }
 
 // HTTPS only, no arbitrary redirect targets. GitHub release assets are
@@ -95,7 +139,7 @@ func NewCatalogService() *CatalogService {
 			return nil
 		},
 	}
-	return &CatalogService{Client: client, downloadTimeout: packageDownloadTimeout, AllowExtended: true, AllowCapabilityCatalog: true}
+	return &CatalogService{Client: client, downloadTimeout: packageDownloadTimeout, AllowExtended: true, AllowCapabilityCatalog: true, AllowStoreFeed: true}
 }
 func (s *CatalogService) client() *http.Client {
 	if s != nil && s.Client != nil {
@@ -188,6 +232,17 @@ func ValidateCatalog(c Catalog) error {
 }
 
 func (s *CatalogService) Fetch(ctx context.Context) (Catalog, error) {
+	if s.AllowStoreFeed {
+		catalog, err := s.storeFeed(ctx)
+		if err == nil {
+			s.appendNotes(ctx, &catalog)
+			return catalog, nil
+		}
+		if ctx.Err() != nil {
+			return Catalog{}, err
+		}
+		log.Printf("CommunityApps: using the older catalogs: %v", err)
+	}
 	body, err := getLimited(ctx, s.client(), CatalogURL, maxCatalogBytes)
 	if err != nil {
 		return Catalog{}, err
@@ -201,40 +256,54 @@ func (s *CatalogService) Fetch(ctx context.Context) (Catalog, error) {
 	if err := ValidateCatalog(catalog); err != nil {
 		return Catalog{}, err
 	}
-	// Dates are display-only metadata from a separate, fixed file. Keeping
-	// them outside apps.json preserves older NG clients with strict decoders.
-	// An unavailable metadata feed must never break app installations.
-	if dates, err := getLimited(ctx, s.client(), CatalogDatesURL, 32<<10); err == nil {
-		var metadata struct {
-			Schema int `json:"schema"`
-			Apps   map[string]struct {
-				PublishedAt   string `json:"publishedAt"`
-				UpdatedAt     string `json:"updatedAt"`
-				StoreCategory string `json:"storeCategory"`
-			} `json:"apps"`
-		}
-		if err := json.Unmarshal(dates, &metadata); err == nil && metadata.Schema == 1 {
-			for i := range catalog.Apps {
-				if item, ok := metadata.Apps[catalog.Apps[i].ID]; ok {
-					if validCatalogDate(item.PublishedAt) {
-						catalog.Apps[i].PublishedAt = item.PublishedAt
-					}
-					if validCatalogDate(item.UpdatedAt) {
-						catalog.Apps[i].UpdatedAt = item.UpdatedAt
-					}
-					// Published here because releases before 1.1.2 reject an
-					// unknown field in apps.json but ignore it in this file.
-					if catalog.Apps[i].StoreCategory == "" && ValidStoreCategory(item.StoreCategory) {
-						catalog.Apps[i].StoreCategory = item.StoreCategory
-					}
-				}
-			}
-		}
-	}
 	s.appendExtended(ctx, &catalog)
 	s.appendCapabilityCatalog(ctx, &catalog)
 	s.appendNotes(ctx, &catalog)
+	s.applyListingMetadata(ctx, &catalog)
 	return catalog, nil
+}
+
+// applyListingMetadata adds display-only data from a separate, fixed file, for
+// every feed. Keeping it outside apps.json preserves older NG clients with
+// strict decoders. An unavailable file must never break app installations.
+func (s *CatalogService) applyListingMetadata(ctx context.Context, catalog *Catalog) {
+	for i := range catalog.Apps {
+		catalog.Apps[i].StoreCategories = nil // only the metadata file sets them
+	}
+	raw, err := getLimited(ctx, s.client(), CatalogDatesURL, 64<<10)
+	if err != nil {
+		return
+	}
+	var metadata struct {
+		Schema int `json:"schema"`
+		Apps   map[string]struct {
+			PublishedAt     string   `json:"publishedAt"`
+			UpdatedAt       string   `json:"updatedAt"`
+			StoreCategory   string   `json:"storeCategory"`
+			StoreCategories []string `json:"storeCategories"`
+		} `json:"apps"`
+	}
+	if json.Unmarshal(raw, &metadata) != nil || metadata.Schema != 1 {
+		return
+	}
+	for i := range catalog.Apps {
+		item, ok := metadata.Apps[catalog.Apps[i].ID]
+		if !ok {
+			continue
+		}
+		if validCatalogDate(item.PublishedAt) {
+			catalog.Apps[i].PublishedAt = item.PublishedAt
+		}
+		if validCatalogDate(item.UpdatedAt) {
+			catalog.Apps[i].UpdatedAt = item.UpdatedAt
+		}
+		// Releases before 1.1.2 reject an unknown field in apps.json but
+		// ignore it in this file.
+		if catalog.Apps[i].StoreCategory == "" && ValidStoreCategory(item.StoreCategory) {
+			catalog.Apps[i].StoreCategory = item.StoreCategory
+		}
+		catalog.Apps[i].StoreCategories = listingCategories(item.StoreCategories)
+	}
 }
 
 func validCatalogDate(value string) bool {
@@ -261,7 +330,13 @@ func SamePermissions(a, b []string) bool {
 	return true
 }
 
+// ErrIncompatible: the catalog asks for a newer MuPiBox NG.
+var ErrIncompatible = errors.New("the app needs a newer MuPiBox NG release")
+
 func (s *CatalogService) Download(ctx context.Context, e CatalogEntry) ([]byte, error) {
+	if e.Incompatible {
+		return nil, ErrIncompatible
+	}
 	if err := ValidateCatalog(Catalog{Schema: 1, Apps: []CatalogEntry{e}}); err != nil {
 		return nil, err
 	}

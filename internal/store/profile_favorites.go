@@ -109,6 +109,12 @@ func (s *Store) SaveParentalRuntimeDeletingProfile(r ParentalRuntimeState, id st
 		if _, err := tx.Exec("DELETE FROM settings WHERE key=?", profileFavoritesKey(id)); err != nil {
 			return err
 		}
+		if _, err := tx.Exec("DELETE FROM settings WHERE key=?", mediaSearchCatalogPrefix+id); err != nil {
+			return err
+		}
+		if err := deleteAudiobookProfile(tx, id); err != nil {
+			return err
+		}
 		prefix := profileProgressPrefix + id + ":"
 		for _, table := range []string{"playback_progress", "listening_history"} {
 			if _, err := tx.Exec("DELETE FROM "+table+" WHERE substr(account_id,1,?)=?", len(prefix), prefix); err != nil {

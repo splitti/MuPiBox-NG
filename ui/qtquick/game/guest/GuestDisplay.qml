@@ -20,7 +20,16 @@ Item {
         return true
     }
 
-
+    // Stays in front of the compositor: children go in this order, and a view
+    // that outlives its output crashes the whole interface.
+    ShellSurfaceItem {
+        id: view
+        anchors.fill: parent
+        onSurfaceDestroyed: {
+            page.guestToplevel = null
+            page.disconnected()
+        }
+    }
     WaylandCompositor {
         id: compositor
         socketName: page.guestSocket
@@ -43,14 +52,6 @@ Item {
         }
     }
 
-    ShellSurfaceItem {
-        id: view
-        anchors.fill: parent
-        onSurfaceDestroyed: {
-            page.guestToplevel = null
-            page.disconnected()
-        }
-    }
     Connections {
         target: view.surface
         function onHasContentChanged() {

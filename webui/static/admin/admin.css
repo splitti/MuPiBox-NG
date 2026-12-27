@@ -156,6 +156,8 @@ html[data-theme="arcade-8bit"] .remote-display-shell{border-radius:0}
 .bt-spinner{width:16px;height:16px;margin-top:1px;flex:none;border:2px solid var(--line);border-top-color:var(--accent,#58a9ff);border-radius:50%;animation:bt-spin .8s linear infinite}
 .bt-progress{height:5px;overflow:hidden;border-radius:999px;background:color-mix(in srgb,var(--line) 75%,transparent)}
 .bt-progress>span{display:block;width:38%;height:100%;border-radius:inherit;background:var(--accent,#58a9ff);animation:bt-progress 1.15s ease-in-out infinite}
+.tidal-app-state{display:flex;align-items:center;gap:10px}.tidal-app-state .bt-spinner{margin-top:0}
+@media(prefers-reduced-motion:reduce){.tidal-app-state .bt-spinner{animation-duration:6s}}
 @keyframes bt-spin{to{transform:rotate(360deg)}}
 @keyframes bt-progress{0%{transform:translateX(-120%)}50%{transform:translateX(90%)}100%{transform:translateX(300%)}}
 
@@ -1682,7 +1684,16 @@ body:has(#navigation-view:not([hidden]) .navigation-save-bar:not([hidden])) #mes
 .os-package-safety summary{cursor:pointer;font-weight:650;font-size:13px}
 .os-package-safety .warning-inline{margin:12px 0 6px}
 .os-package-panel #os-package-details{margin-top:16px}
-@media(min-width:1130px){.maintenance-updates-layout{grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr)}}
+.app-update-list{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px;overflow-wrap:anywhere}
+.app-update-list:empty{display:none}
+.app-update-row{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.app-update-head{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between}
+.app-update-version{font-variant-numeric:tabular-nums}
+.app-update-consent{display:flex;gap:10px;align-items:flex-start;margin-top:8px}
+.app-update-consent input{flex:none;width:22px;height:22px;margin:0}
+#app-updates-result li{padding-left:10px;border-left:3px solid var(--line)}
+#app-updates-result li[data-state=failed]{border-color:#d9534f}
+@media(min-width:1130px){.maintenance-updates-layout{grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);grid-template-rows:auto 1fr}.maintenance-updates-layout>#os-package-panel{grid-column:2;grid-row:1 / span 2}}
 
 /* The branded work screen is a real framed dialog rather than art floating
    directly on the dimmed page. It remains nonblocking for ongoing tasks. */
@@ -2057,3 +2068,111 @@ html:not([data-admin-expert="1"]) [data-admin-expert-only="true"]{display:none!i
 
 /* A maintained jack contact needs room for its explanation and wiring settings. */
 #buttons-grid .button-pin-row[data-action="headphone_detect"]{grid-column:1/-1;width:100%;max-width:440px;box-sizing:border-box}
+
+/* Report entry on the dashboard: an important function, not an alarm. The
+   glow is static; only pointer, touch or focus make it a little stronger. */
+.quick-diagnostics-entry{margin-bottom:16px}
+#quick-diagnostics{min-height:46px;border-color:color-mix(in srgb,var(--err,#ef4b5f) 60%,var(--line));box-shadow:0 0 14px color-mix(in srgb,var(--err,#ef4b5f) 32%,transparent);transition:border-color .16s ease,box-shadow .16s ease}
+#quick-diagnostics:is(:hover,:active,:focus-visible){border-color:var(--err,#ef4b5f);box-shadow:0 0 20px color-mix(in srgb,var(--err,#ef4b5f) 50%,transparent)}
+@media(max-width:720px){.quick-diagnostics-entry{margin-bottom:12px}}
+@media(prefers-reduced-motion:reduce){#quick-diagnostics{transition:none}}
+
+/* A toolbar that mixes a labelled select with buttons and links: one height,
+   one baseline, one type size; full width below each other on phones. */
+.toolbar.toolbar-fields{align-items:flex-end;margin:22px 0 16px}
+.toolbar-fields label{margin:0}
+.toolbar.toolbar-fields :where(button,select,.button-link){margin:0;min-height:46px;padding:10px 12px;border-radius:10px;font-size:16px;line-height:1.3}
+.toolbar.toolbar-fields select{padding-inline:8px}
+.toolbar-fields .button-link{display:inline-flex;align-items:center;justify-content:center;text-align:center}
+@media(max-width:720px){.toolbar.toolbar-fields{gap:12px}.toolbar-fields>*{flex:1 1 100%;min-width:0}.toolbar.toolbar-fields :where(button,.button-link){padding:10px 8px}}
+
+/* Network status */
+.netstatus-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 6px}
+.netstatus-check{display:flex;flex-direction:column;gap:2px;padding:11px 14px;border:1px solid var(--line);border-left:5px solid var(--muted);border-radius:10px;background:var(--panel2)}
+.netstatus-check[data-ok="yes"]{border-left-color:var(--ok,#43c86a)}
+.netstatus-check[data-ok="no"]{border-left-color:var(--err,#ef4b5f)}
+.netstatus-check small{color:var(--muted)}
+.netstatus-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:12px;align-items:stretch;margin:12px 0}
+.netstatus-card{border:1px solid var(--line);border-top:4px solid var(--muted);border-radius:12px;background:var(--panel2);padding:12px 14px;min-width:0}
+.netstatus-card[data-state="connected"]{border-top-color:var(--ok,#43c86a)}
+.netstatus-card[data-state="no_address"]{border-top-color:var(--warn,#f2cf4a)}
+.netstatus-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.netstatus-head>div{display:flex;flex-direction:column;margin-right:auto;min-width:0}
+.netstatus-head small{color:var(--muted)}
+.netstatus-icon{width:22px;height:22px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.netstatus-copy .netstatus-icon{width:16px;height:16px}
+.netstatus-badge{font-size:12px;padding:2px 8px;border:1px solid var(--line);border-radius:999px}
+.netstatus-active{border-color:var(--ok,#43c86a)}
+#netstatus-panel dl{display:grid;grid-template-columns:minmax(90px,max-content) minmax(0,1fr);align-items:center;gap:4px 12px;margin:0}
+#netstatus-panel dt{color:var(--muted)}
+#netstatus-panel dd{display:flex;align-items:center;gap:6px;margin:0;min-width:0}
+#netstatus-panel dd>span{overflow-wrap:anywhere}
+.netstatus-copy{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:32px;min-height:32px;padding:0;margin:0}
+#netstatus-virtual-box[data-empty="true"],#netstatus-vpn:empty{display:none}
+@media(max-width:480px){#netstatus-panel dl{grid-template-columns:minmax(0,1fr);gap:0}#netstatus-panel dd{margin-bottom:6px}}
+#netstatus-vpn{margin-top:10px}
+
+/* Community store: one main action per card, everything else in its details. */
+.store-toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.store-toolbar input[type=search]{flex:1 1 220px;min-width:0;margin:0}
+.store-toolbar select{width:auto;min-width:150px;margin:0}
+.store-chips{margin-top:10px}
+.store-chips button{padding:5px 12px;border-radius:999px;min-height:36px}
+.store-more,.store-box-settings{margin-top:10px}
+.store-more>summary,.store-box-settings>summary{cursor:pointer;color:var(--muted)}
+.plugin-app-grid .store-card{align-items:flex-start;align-content:flex-start}
+.store-card .plugin-app-details{min-width:180px}
+.store-summary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.store-state{display:block;margin-top:4px;font-weight:600}
+.store-state:empty{display:none}
+.store-state[data-state=update],.store-state[data-state=setup]{color:var(--accent)}
+.store-card>.plugin-app-actions{align-self:center}
+.store-card-details{flex-basis:100%;min-width:0}
+.store-card-details>summary{cursor:pointer;color:var(--muted);font-size:13px}
+.store-card-details>*+*{margin-top:8px}
+.store-card-details>small,.store-card-details>.plugin-catalog-trust{display:block}
+@media(min-width:900px){#plugin-apps-catalog{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}#plugin-apps-catalog>.hint{grid-column:1/-1}}
+@media(max-width:700px){.store-card>.plugin-app-actions{width:100%}.store-card .store-primary{width:100%}}
+.store-dialog{max-width:min(520px,92vw);border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);padding:18px}
+.store-dialog::backdrop{background:rgba(0,0,0,.6)}
+.store-dialog .toolbar{justify-content:flex-end;margin-top:14px}
+
+/* Adapter switches and settings on the network status page. */
+.netstatus-card{display:flex;flex-direction:column}
+.netcontrol-switch{position:relative;display:inline-flex;align-items:center;flex:0 0 auto;width:46px;min-height:32px;margin:0;cursor:pointer}
+.netcontrol-switch input{position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%;cursor:pointer}
+.netcontrol-switch span{width:46px;height:26px;border-radius:999px;border:1px solid var(--line);background:var(--panel);position:relative;pointer-events:none}
+.netcontrol-switch span::after{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--muted);transition:transform .15s}
+.netcontrol-switch input:checked+span{background:var(--ok,#43c86a);border-color:var(--ok,#43c86a)}
+.netcontrol-switch input:checked+span::after{background:#fff;transform:translateX(20px)}
+.netcontrol-switch input:disabled,.netcontrol-switch input:disabled+span{opacity:.45;cursor:default}
+.netcontrol-switch input:disabled{opacity:0}
+.netcontrol-switch input:focus-visible+span{outline:2px solid currentColor;outline-offset:2px}
+.netcontrol-badges{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.netcontrol-error{border-color:var(--err,#ef4b5f)}
+.netstatus-more{margin-top:10px}
+.netstatus-more summary{cursor:pointer;color:var(--muted);min-height:32px;line-height:32px}
+.netcontrol-foot{margin-top:auto;padding-top:12px}
+.netcontrol-foot button{width:100%;margin:0}
+.netcontrol-banner{margin:12px 0;padding:12px 14px;border:1px solid var(--line);border-left:5px solid var(--muted);border-radius:10px;background:var(--panel2)}
+.netcontrol-banner p{margin:0 0 6px}
+.netcontrol-banner p:last-child{margin:0}
+.netcontrol-banner[data-kind="wait"]{border-left-color:var(--warn,#f2cf4a)}
+.netcontrol-banner[data-kind="ok"]{border-left-color:var(--ok,#43c86a)}
+.netcontrol-banner[data-kind="bad"]{border-left-color:var(--err,#ef4b5f)}
+.netcontrol-config{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 12px}
+.netcontrol-config-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.netcontrol-group{margin-top:16px}
+.netcontrol-saved{display:block;margin-bottom:10px}
+.netcontrol-saved-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.netcontrol-priority{display:flex;flex-wrap:wrap;align-items:end;gap:8px}
+.netcontrol-priority label,.netcontrol-priority button{margin:0}
+.netcontrol-priority input{margin-bottom:0}
+.netcontrol-priority input,.netcontrol-priority button{box-sizing:border-box;height:44px}
+.netcontrol-message:empty{display:none}
+.link-row textarea,#community-links-others textarea{width:100%;border:1px solid #4a5668;background:#0d1118;color:var(--text);border-radius:9px;padding:10px;font:inherit}
+.link-row details,.link-row>.danger{margin-top:10px}
+
+/* Buttons never touch the field or the tiles before and after them. */
+:where(fieldset) .toolbar,:where(fieldset) .spotify-resolve-row{margin-block:12px}
+.plugin-app-setup-hint{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:10px 0;padding:10px 12px;border-left:4px solid var(--accent);background:var(--panel2)}

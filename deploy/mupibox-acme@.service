@@ -1,0 +1,49 @@
+[Unit]
+Description=MuPiBox certificate from Let's Encrypt (%i)
+# Shipped but idle until the administrator switches the feature on. After a
+# return to an older release the program is missing: skip instead of failing.
+ConditionPathExists=/opt/mupibox-release/current/bin/mupibox-acme
+ConditionPathExists=/var/lib/mupibox-acme/config.json
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Talks to the internet and knows the DNS credentials, so it gets a user of
+# its own that owns nothing else on the box.
+User=mupibox-acme
+DynamicUser=yes
+StateDirectory=mupibox-acme-state
+StateDirectoryMode=0700
+LoadCredential=config:/var/lib/mupibox-acme/config.json
+ExecStart=/opt/mupibox-release/current/bin/mupibox-acme run %i
+# As root, also after a failure: checks the result and hands it to the web
+# server. No network, no credentials, nothing from ExecStart is executed.
+ExecStopPost=+/opt/mupibox-release/current/bin/mupibox-acme publish
+# Above lockWait plus runTime in cmd/mupibox-acme plus the removal of the
+# record.
+TimeoutStartSec=27min
+TimeoutStopSec=2min
+UMask=0077
+Nice=10
+CPUWeight=20
+IOSchedulingClass=idle
+MemoryMax=128M
+ProtectHome=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+InaccessiblePaths=-/run/mupibox-system-agent -/var/lib/mupibox-ng -/var/lib/mupibox-tls -/etc/mupibox-ng -/srv/mupibox
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=

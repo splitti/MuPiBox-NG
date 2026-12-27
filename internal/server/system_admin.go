@@ -409,6 +409,7 @@ func (a *API) regenerateSpotifyConfigForHostname(ctx context.Context, hostname s
 func (a *API) registerSystemRoutes(mux *http.ServeMux) {
 	a.registerSDControllerRoutes(mux)
 	a.registerAdditionalHostnameRoutes(mux)
+	a.registerCertificateRoutes(mux)
 	mux.HandleFunc("GET /api/admin/system", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 		defer cancel()

@@ -123,6 +123,7 @@ func (m *Manager) persistWPA(ctx context.Context, iface string, before, after []
 	if runErr != nil || strings.TrimSpace(output) != "OK" {
 		return errors.New("wpa_supplicant could not save Wi-Fi configuration")
 	}
+	m.markOtherSupplicants(iface)
 	return nil
 }
 
@@ -147,7 +148,7 @@ func (m *Manager) KeepWiFiScanHint(ctx context.Context, iface func() string) {
 		wait := wifiHintPollIdle
 		if wifiInterfaceName.MatchString(name) {
 			m.wpaMu.Lock()
-			if ctx.Err() == nil {
+			if ctx.Err() == nil && !m.wpaBehind[name] {
 				bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
 				hinted, err := m.hintedNetworks(bounded, name)
 				if err == nil {

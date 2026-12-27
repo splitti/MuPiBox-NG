@@ -23,12 +23,13 @@ import (
 	"time"
 
 	"github.com/grandcat/zeroconf"
+	"mupibox/internal/certificate"
 	"mupibox/internal/server"
 )
 
 // Separate opt-in TLS listener; legacy HTTP remains untouched.
 // The CA never leaves the box except its public certificate.
-func homeAssistantTLS(ctx context.Context, handler http.Handler, security *server.HAV1Security, deviceID string, advertise bool, additional ...string) error {
+func homeAssistantTLS(ctx context.Context, handler http.Handler, security *server.HAV1Security, deviceID string, advertise bool, public *certificate.Live, additional ...string) error {
 	dir := security.Dir
 	identity := func() ([]string, []net.IP) { return haLocalNames(additional...) }
 	names, ips := identity()
@@ -74,7 +75,7 @@ func homeAssistantTLS(ctx context.Context, handler http.Handler, security *serve
 	log.Printf("HA v1 HTTPS active on :8443 (SPKI SHA-256 %s)", security.SPKIFingerprint)
 	// Separate port: HA's restricted TLS API on 8443 remains unchanged.
 	// Existing Admin authentication and Host/Origin checks also protect HTTPS.
-	if err := secureAdminTLS(ctx, handler, dir, cert, identity, additional...); err != nil {
+	if err := secureAdminTLS(ctx, handler, dir, cert, identity, public, additional...); err != nil {
 		log.Printf("Admin HTTPS unavailable: %v", err)
 	}
 
@@ -99,12 +100,12 @@ func haTLSHandler(handler http.Handler, ca []byte, additional ...string) http.Ha
 	return server.RejectForeignHosts(h, additional...)
 }
 
-func secureAdminTLS(ctx context.Context, handler http.Handler, dir string, cert tls.Certificate, identity func() ([]string, []net.IP), additional ...string) error {
-	listener, err := tls.Listen("tcp", ":8444", &tls.Config{GetCertificate: haCertificateSelectorWithIdentity(dir, cert, identity, time.Now), MinVersion: tls.VersionTLS12})
+func secureAdminTLS(ctx context.Context, handler http.Handler, dir string, cert tls.Certificate, identity func() ([]string, []net.IP), public *certificate.Live, additional ...string) error {
+	listener, err := tls.Listen("tcp", ":8444", &tls.Config{GetCertificate: preferPublic(public, haCertificateSelectorWithIdentity(dir, cert, identity, time.Now)), MinVersion: tls.VersionTLS12})
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: server.RejectForeignHosts(handler, additional...), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	srv := &http.Server{Handler: server.RejectForeignHostsExcept(handler, public.Allows, additional...), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		<-ctx.Done()
 		stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -118,6 +119,20 @@ func secureAdminTLS(ctx context.Context, handler http.Handler, dir string, cert 
 	}()
 	log.Printf("Admin HTTPS active on :8444")
 	return nil
+}
+
+// preferPublic answers with the public certificate for exactly its own name
+// and leaves everything else, all other names and addresses, as it was. Port
+// 8443 never uses it: Home Assistant recognises the box by its own key.
+func preferPublic(public *certificate.Live, local func(*tls.ClientHelloInfo) (*tls.Certificate, error)) func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		if hello != nil {
+			if cert := public.For(hello.ServerName); cert != nil {
+				return cert, nil
+			}
+		}
+		return local(hello)
+	}
 }
 
 // haV1DiscoveryTXT publishes the same box name as the authenticated /info

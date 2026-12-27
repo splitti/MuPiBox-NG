@@ -37,7 +37,7 @@ func (a *API) registerPluginAdminPageRoutes(mux *http.ServeMux, manager *plugina
 	const maxLeases = 128
 	const leaseTTL = time.Hour
 	issueLease := func(r *http.Request, app pluginapps.App) (string, error) {
-		cookie, err := r.Cookie(adminSessionCookie)
+		cookie, err := a.adminCookie(r)
 		if err != nil {
 			return "", err
 		}
@@ -395,7 +395,7 @@ window.addEventListener("message",async function(e){
   try{reply({data:await recordingAction(method,payload)})}catch(error){reply({error:String(error.message||error)})}finally{inFlight--}
   return;
  }
- if(!["settings.read","settings.write","files.list","files.read","files.write","files.trash","library.folders","library.tracks"].includes(method)){
+ if(!["app.status","settings.read","settings.write","files.list","files.read","files.write","files.trash","library.folders","library.tracks"].includes(method)){
   reply({error:"Unsupported management method"});return;
  }
  if(inFlight>=8){reply({error:"Too many requests"});return}
@@ -462,6 +462,7 @@ function decode(data){
  return bytes;
 }
 global.MuPiBoxAdminSDK=Object.freeze({
+ app:Object.freeze({status:()=>invoke("app.status",{})}),
  library:Object.freeze({
   folders:(query="",offset=0,limit=50)=>invoke("library.folders",{query,offset,limit}),
   tracks:(folderID,offset=0,limit=50)=>invoke("library.tracks",{folder_id:folderID,offset,limit})

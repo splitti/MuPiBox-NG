@@ -25,7 +25,7 @@ func (m *Manager) ListNetworkAdapters() ([]NetworkAdapter, error) {
 		result = append(result, NetworkAdapter{
 			Interface: adapter.Interface, MAC: adapter.MAC, Driver: adapter.Driver,
 			State: adapter.State, Kind: "wifi", Bus: adapter.Bus, Onboard: adapter.Onboard,
-			Enabled: adapter.Enabled, Connected: adapter.Connected,
+			Enabled: adapter.Enabled, Connected: adapter.Connected, Additional: adapter.Additional,
 		})
 	}
 	entries, err := os.ReadDir(m.networkPath())
@@ -49,14 +49,15 @@ func (m *Manager) ListNetworkAdapters() ([]NetworkAdapter, error) {
 			driver = filepath.Base(target)
 		}
 		result = append(result, NetworkAdapter{
-			Interface: name,
-			MAC:       readTrimmed(filepath.Join(base, "address")),
-			Driver:    driver,
-			State:     readTrimmed(filepath.Join(base, "operstate")),
-			Kind:      "ethernet",
-			Bus:       AdapterBus(m.networkPath(), name),
-			Enabled:   DietPiInterfaceEnabled(m.interfacesDir(), m.interfacesFile(), name),
-			Connected: m.hasIPv4(name),
+			Interface:  name,
+			MAC:        readTrimmed(filepath.Join(base, "address")),
+			Driver:     driver,
+			State:      readTrimmed(filepath.Join(base, "operstate")),
+			Kind:       "ethernet",
+			Bus:        AdapterBus(m.networkPath(), name),
+			Enabled:    DietPiInterfaceEnabled(m.interfacesDir(), m.interfacesFile(), name),
+			Connected:  m.hasIPv4(name),
+			Additional: m.isAdditional(name),
 		})
 	}
 	sort.Slice(result, func(i, j int) bool {

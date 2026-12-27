@@ -110,17 +110,37 @@ type AuthManager struct {
 
 func NewAuthManager(store TokenStore) *AuthManager {
 	m := &AuthManager{store: store, pending: map[string]pendingAuth{}, httpClient: &http.Client{Timeout: 10 * time.Second}}
-	if store != nil {
-		if token, ok, err := store.LoadSpotifyRefreshToken(); err == nil && ok {
-			m.refreshToken = token
-		}
-		if scopeStore, ok := store.(OAuthScopeStore); ok {
-			if scopes, found, err := scopeStore.LoadSpotifyOAuthScopes(); err == nil && found {
-				m.grantedScopes = strings.TrimSpace(scopes)
-			}
+	m.loadLocked()
+	return m
+}
+
+func (m *AuthManager) loadLocked() {
+	m.refreshToken, m.grantedScopes = "", ""
+	m.accessToken, m.accessExpiry = "", time.Time{}
+	if m.store == nil {
+		return
+	}
+	if token, ok, err := m.store.LoadSpotifyRefreshToken(); err == nil && ok {
+		m.refreshToken = token
+	}
+	if scopeStore, ok := m.store.(OAuthScopeStore); ok {
+		if scopes, found, err := scopeStore.LoadSpotifyOAuthScopes(); err == nil && found {
+			m.grantedScopes = strings.TrimSpace(scopes)
 		}
 	}
-	return m
+}
+
+// ReplaceStored runs swap, which exchanges the stored account, and then uses
+// the new one. No refresh can write the previous account back in between.
+func (m *AuthManager) ReplaceStored(swap func() error) error {
+	m.refreshMu.Lock()
+	defer m.refreshMu.Unlock()
+	err := swap()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.pending = map[string]pendingAuth{}
+	m.loadLocked()
+	return err
 }
 
 func (m *AuthManager) SetClientID(id string) {

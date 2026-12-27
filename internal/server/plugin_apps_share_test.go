@@ -88,11 +88,15 @@ func TestPluginWebShareAuthorization(t *testing.T) {
 	join := "{\"code\":\"" + link.Fragment + "\"}"
 	call("POST", view+"/join", join, "https://foreign.example", nil, 403)
 	paired := call("POST", view+"/join", join, origin, nil, 204).Result().Cookies()[0]
-	if paired.Name != pluginShareCookie || !paired.HttpOnly || !paired.Secure || paired.Path != view || paired.SameSite != http.SameSiteStrictMode || paired.Value == link.Fragment {
+	if paired.Name != pluginShareCookieTLS || !paired.HttpOnly || !paired.Secure || paired.Path != view || paired.SameSite != http.SameSiteStrictMode || paired.Value == link.Fragment {
 		t.Fatal("paired session cookie lacks required isolation")
 	}
 	call("POST", view+"/join", join, origin, nil, 403)
 	page := call("GET", view, "", "", paired, 200)
+	if !strings.Contains(page.Body.String(), `<button id="sound" type="button" hidden>Ton einschalten</button>`) ||
+		!strings.Contains(page.Header().Get("Content-Security-Policy"), "media-src blob:") {
+		t.Fatal("the paired page cannot play a recording")
+	}
 	if !strings.Contains(page.Body.String(), "data-shared=\"true\"") || !strings.Contains(page.Body.String(), "sandbox=\"allow-scripts\"") || strings.Contains(page.Body.String(), paired.Value) {
 		t.Fatal("shared runner was not isolated from app code")
 	}
@@ -101,10 +105,15 @@ func TestPluginWebShareAuthorization(t *testing.T) {
 	call("GET", "/api/admin/plugin-apps", "", "", paired, 401)
 	call("POST", adminRoute, "", origin, paired, 401)
 	pairBridge := view + "/bridge"
+	if status := call("POST", pairBridge, "{\"method\":\"app.status\"}", origin, paired, 200); !strings.Contains(status.Body.String(), "\"running\":false") {
+		t.Fatal("paired browser gets no app status", status.Body.String())
+	}
 	call("POST", pairBridge, "{\"method\":\"host.context\"}", origin, nil, 403)
 	call("POST", pairBridge, "{\"method\":\"host.context\"}", "https://foreign.example", paired, 403)
 	call("POST", pairBridge, "{\"method\":\"device.system\"}", origin, paired, 403)
 	call("POST", pairBridge, "{\"method\":\"homeassistant.command\"}", origin, paired, 403)
+	call("POST", pairBridge, "{\"method\":\"wled.command\"}", origin, paired, 403)
+	call("POST", pairBridge, "{\"method\":\"audiobookshelf.play\"}", origin, paired, 403)
 	call("POST", pairBridge, "{\"method\":\"shared.list\"}", origin, paired, 403)
 	call("POST", pairBridge, "{\"method\":\"storage.set\",\"payload\":{\"key\":\"progress\",\"value\":4}}", origin, paired, 200)
 	stored := call("POST", pairBridge, "{\"method\":\"storage.get\",\"payload\":{\"key\":\"progress\"}}", origin, paired, 200)

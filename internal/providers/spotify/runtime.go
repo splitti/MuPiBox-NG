@@ -35,6 +35,8 @@ func WriteSoloistRuntimeConfig(configDir, apiKey, backend string, startupVolume 
 	keyPath := filepath.Join(configDir, "soloist-api-key")
 	if strings.TrimSpace(apiKey) == "" {
 		_ = os.Remove(keyPath)
+		// Soloist's own copy, written by run-soloist.sh.
+		_ = os.Remove(filepath.Join(configDir, "soloist-data", "credentials", "api_key"))
 	} else if err := os.WriteFile(keyPath, []byte(strings.TrimSpace(apiKey)+"\n"), 0600); err != nil {
 		return fmt.Errorf("spotify: write soloist api key: %w", err)
 	}

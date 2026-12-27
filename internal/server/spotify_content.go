@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,6 +44,7 @@ func (a *API) spotifyContentItemsForRow(row HomeRowConfig) []HomeItem {
 		return []HomeItem{}
 	}
 	out := make([]HomeItem, 0, len(items))
+	fresh := a.newSubscriptionItems(time.Now())
 	for _, item := range items {
 		if !profileSpotifyItemAllowed(row, item.ID) {
 			continue
@@ -54,6 +56,7 @@ func (a *API) spotifyContentItemsForRow(row HomeRowConfig) []HomeItem {
 			OfflineAvailable: false, CreatedAt: item.CreatedAt,
 			Capabilities:     CapabilitiesForKind(kind),
 			SpeechSourceType: "spotify-item", SpeechSourceRef: item.ID,
+			New: fresh[item.ProviderType+":"+item.ProviderID],
 		}
 		switch item.ProviderType {
 		case "album", "playlist", "track", "episode":
@@ -746,6 +749,19 @@ func (a *API) registerSpotifyContentRoutes(mux *http.ServeMux) {
 		if parentalProviderBlocked(a.parentalSettings(), "spotify") {
 			problem(w, http.StatusForbidden, errors.New("Spotify ist durch die Elternkontrolle gesperrt"))
 			return
+		}
+		// This page needs no login. Without one, the rule of the display
+		// search applies: parents have to approve the catalogue first.
+		if !a.parentActionAuthorized(r) {
+			approved, err := a.approvedMediaCatalogs()
+			if err != nil {
+				problem(w, http.StatusServiceUnavailable, err)
+				return
+			}
+			if !slices.ContainsFunc(approved, func(c mediaCatalog) bool { return c.ID == "spotify" }) {
+				mediaCatalogProblem(w, "spotify", errMediaCatalogLocked)
+				return
+			}
 		}
 		spotifyLibraryCatalogSearch(w, r)
 	})

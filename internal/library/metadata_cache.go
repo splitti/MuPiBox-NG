@@ -126,6 +126,28 @@ func (c *MetadataCache) release(shard *metadataShard) {
 	}
 }
 
+// ForgetMetadata drops the cached tags of a source that is not coming back.
+func ForgetMetadata(root string) {
+	c := currentMetadataCache()
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if shard := c.shards[root]; shard != nil {
+		shard.mu.Lock()
+		busy := shard.users > 0
+		shard.mu.Unlock()
+		if busy {
+			return
+		}
+		delete(c.shards, root)
+	}
+	if path := c.shardPath(root); path != "" {
+		_ = os.Remove(path)
+	}
+}
+
 // intern shares repeated tag values between the tracks of an album/series.
 func (s *metadataShard) intern(meta MediaMetadata) MediaMetadata {
 	for _, field := range []*string{&meta.Artist, &meta.AlbumArtist, &meta.Album, &meta.Series, &meta.Genre} {

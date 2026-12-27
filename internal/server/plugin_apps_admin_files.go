@@ -4,6 +4,7 @@ package server
 // manifest and performed by the authenticated host, never inside a plugin.
 // All paths remain beneath the pinned app-specific SMB root.
 import (
+    "time"
     "crypto/rand"
     "crypto/sha256"
     "encoding/base64"
@@ -297,6 +298,9 @@ func (a *API) handlePluginAdminBridge(w http.ResponseWriter,r *http.Request,mana
     var input adminBridgeInput
     if err:=decoder.Decode(&input);err!=nil{problem(w,400,err);return}
     if decoder.Decode(new(any))!=io.EOF{problem(w,400,errors.New("trailing input"));return}
+    if input.Method=="app.status" {
+        jsonResponse(w,200,map[string]any{"running":a.communityAppRunning(id,time.Now())});return
+    }
     capability:=input.Method
     switch input.Method {
     case "library.folders", "library.tracks": capability="library.read"

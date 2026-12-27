@@ -5,6 +5,11 @@
       "mode": 420,
       "path": "LICENSE"
     },
+    "LICENSES/alarm-morning-chime.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/alarm-morning-chime.txt"
+    },
     "LICENSES/dietpi-gpl-2.0.txt": {
       "input": "source",
       "mode": 420,
@@ -149,6 +154,16 @@
       "input": "source",
       "mode": 420,
       "path": "LICENSES/mupi-victory-fanfare-ccby.txt"
+    },
+    "LICENSES/mupibox-classic-mit.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/mupibox-classic-mit.txt"
+    },
+    "LICENSES/mupibox-acme-dependencies.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/mupibox-acme-dependencies.txt"
     },
     "LICENSES/notification-sounds-cc0.txt": {
       "input": "source",
@@ -302,7 +317,15 @@
       "input": "core",
       "mode": 493
     },
+    "bin/mupibox-acme": {
+      "input": "core",
+      "mode": 493
+    },
     "bin/mupibox-boot-confirm": {
+      "input": "core",
+      "mode": 493
+    },
+    "bin/mupibox-classic-migrate": {
       "input": "core",
       "mode": 493
     },
@@ -357,6 +380,21 @@
       "mode": 420,
       "path": "deploy/91-mupibox-rc522-spi.rules"
     },
+    "deploy/dhclient-additional": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/dhclient-additional"
+    },
+    "deploy/92-mupibox-pn532-i2c.rules": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/92-mupibox-pn532-i2c.rules"
+    },
+    "deploy/69-mupibox-bt-input.rules": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/69-mupibox-bt-input.rules"
+    },
     "deploy/config.example.json": {
       "input": "source",
       "mode": 420,
@@ -401,6 +439,16 @@
       "input": "source",
       "mode": 420,
       "path": "deploy/dietpi-wifi.example.txt"
+    },
+    "deploy/mupibox-acme.timer": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-acme.timer"
+    },
+    "deploy/mupibox-acme@.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-acme@.service"
     },
     "deploy/mupibox-artifact-update@.service": {
       "input": "source",
@@ -742,6 +790,11 @@
       "mode": 493,
       "path": "scripts/install-wpa-guard.sh"
     },
+    "scripts/migrate-classic-to-ng.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/migrate-classic-to-ng.sh"
+    },
     "scripts/mupibox-ng-shell.bash": {
       "input": "source",
       "mode": 420,
@@ -766,6 +819,11 @@
       "input": "source",
       "mode": 420,
       "path": "scripts/resolve-update-display-orientation.py"
+    },
+    "scripts/restore-classic-image.py": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/restore-classic-image.py"
     },
     "scripts/run-artifact-update.sh": {
       "input": "source",
@@ -842,6 +900,11 @@
       "mode": 493,
       "path": "scripts/sync-runtime-systemd.sh"
     },
+    "scripts/ui-start.sh": {
+      "input": "source",
+      "mode": 493,
+      "path": "scripts/ui-start.sh"
+    },
     "scripts/update-soloist.sh": {
       "input": "source",
       "mode": 493,
@@ -876,6 +939,11 @@
       "input": "source",
       "mode": 493,
       "path": "scripts/wpa_action_guard.sh"
+    },
+    "system-sounds/alarm_morning_chime.wav": {
+      "input": "source",
+      "mode": 420,
+      "path": "assets/system-sounds/alarm_morning_chime.wav"
     },
     "system-sounds/battery_low_oyster.mp3": {
       "input": "source",
@@ -926,6 +994,16 @@
       "input": "source",
       "mode": 420,
       "path": "assets/system-sounds/startup_soft_retro.mp3"
+    },
+    "ui/qtquick/AlarmOverlay.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/AlarmOverlay.qml"
+    },
+    "ui/qtquick/AlarmSetup.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/AlarmSetup.qml"
     },
     "ui/qtquick/App.qml": {
       "input": "source",
@@ -1087,6 +1165,11 @@
       "mode": 420,
       "path": "ui/qtquick/SourceProviders.js"
     },
+    "ui/qtquick/StatusBarApps.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/StatusBarApps.qml"
+    },
     "ui/qtquick/StorybookCoverMask.qml": {
       "input": "source",
       "mode": 420,
@@ -1121,6 +1204,11 @@
       "input": "source",
       "mode": 420,
       "path": "ui/qtquick/Update.qml"
+    },
+    "ui/qtquick/UsbMediaOverlay.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/UsbMediaOverlay.qml"
     },
     "ui/qtquick/assets/PressStart2P-Regular.ttf": {
       "input": "source",
@@ -1641,6 +1729,11 @@
       "mode": 420,
       "path": "ui/qtquick/game/CommunityWebView.qml"
     },
+    "ui/qtquick/game/LinksPage.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/game/LinksPage.qml"
+    },
     "ui/qtquick/game/RunnerGame.qml": {
       "input": "source",
       "mode": 420,
@@ -1650,6 +1743,11 @@
       "input": "source",
       "mode": 420,
       "path": "ui/qtquick/game/guest/GuestDisplay.qml"
+    },
+    "ui/qtquick/game/guest/LinksBrowser.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/game/guest/LinksBrowser.qml"
     },
     "ui/qtquick/game/guest/NotesGuestPage.qml": {
       "input": "source",

@@ -1,7 +1,7 @@
 'use strict';
 // The shell is network-first. Offline copies are scoped to the admin PWA;
 // each worker revision removes its older caches after activation.
-const CACHE='mupibox-admin-v53';
+const CACHE='mupibox-admin-v69';
 const STATIC=[
  '/admin/fonts/IBMPlexMono-Regular.ttf',
  '/admin/',
@@ -15,6 +15,11 @@ const STATIC=[
  '/admin/classic-navigation.css',
  '/admin/admin.js',
  '/admin/wireguard.js',
+ '/admin/certificate.js',
+ '/admin/remote.js',
+ '/admin/network-status.js',
+ '/admin/network-control.js',
+ '/admin/app-updates.js',
  '/admin/effects-preview.js',
  '/admin/first-run.js',
  '/admin/first-run.css',
@@ -22,9 +27,19 @@ const STATIC=[
  '/admin/assets/first-run/classic.webp',
  '/admin/assets/first-run/phonie.webp',
  '/admin/gpio-inventory.js',
+ '/admin/statusbar-settings.js',
+ '/admin/media-search.js','/admin/usb-media.js',
+ '/admin/store-model.js',
  '/admin/plugin-apps.js',
  '/admin/donations.js',
  '/admin/notice-settings.js',
+ '/admin/alarms.js',
+ '/admin/wled-settings.js',
+ '/admin/audiobookshelf-settings.js',
+ '/admin/tidal-app.js',
+ '/admin/display-output.js',
+ '/admin/gallery-nextcloud.js',
+ '/admin/spotify-subscriptions.js',
  '/admin/classic-navigation.js',
  '/admin/classic-home.js?v=4',
  '/admin/settings-navigation.js',

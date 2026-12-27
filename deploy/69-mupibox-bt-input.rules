@@ -1,0 +1,4 @@
+# A Bluetooth remote must not switch the box off: without ID_INPUT_KEY,
+# 70-power-switch.rules never tags it for logind (a tag cannot be taken back
+# later). Full keyboards keep their behaviour.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/bustype}=="0005", ENV{ID_INPUT_KEYBOARD}!="1", ENV{ID_INPUT_KEY}=""

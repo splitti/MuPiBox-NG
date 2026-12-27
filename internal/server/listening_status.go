@@ -93,6 +93,9 @@ func selectListeningStatus(item HomeItem, records []store.ListeningRecord, known
 		if provider == "local-library" && rec.Provider != "local" {
 			continue
 		}
+		if provider == usbProvider && rec.Provider != "usb" {
+			continue
+		}
 		if provider == "nas-library" && rec.Provider != "nas" && rec.Provider != "local" {
 			continue
 		}
@@ -230,6 +233,10 @@ func (a *API) listeningContextsWithCatalogue(contexts []store.ListeningContext, 
 		case "nas":
 			item.Provider = "nas-library"
 			item.PlaybackTarget.Provider = "nas-library"
+			item.PlaybackTarget.Type = "local-folder"
+		case "usb":
+			item.Provider = usbProvider
+			item.PlaybackTarget.Provider = usbProvider
 			item.PlaybackTarget.Type = "local-folder"
 		case "spotify":
 			if !strings.HasPrefix(c.ContextID, "spotify:album:") {

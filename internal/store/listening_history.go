@@ -383,6 +383,8 @@ func listeningContextFromFavoriteKey(key string) (provider, contextID string, ok
 		provider = "local"
 	case "nas-library":
 		provider = "nas"
+	case "usb-library":
+		provider = "usb"
 	}
 	contextID = parts[2]
 	if parts[1] == "local-track" {
@@ -401,7 +403,8 @@ func listeningKeyBelongsToContext(key, provider, contextID string) bool {
 	source, kind, id := chunks[0], chunks[1], chunks[2]
 	belongs := source == provider ||
 		(provider == "local" && source == "local-library") ||
-		(provider == "nas" && source == "nas-library")
+		(provider == "nas" && source == "nas-library") ||
+		(provider == "usb" && source == "usb-library")
 	if !belongs {
 		return false
 	}

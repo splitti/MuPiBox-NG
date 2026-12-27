@@ -14,9 +14,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"mupibox/internal/certificate"
+	"mupibox/internal/server"
 )
 
 func TestHATLSIdentityPersistsAndCertificateVerifies(t *testing.T) {
@@ -318,5 +322,48 @@ func TestHATLSHandlerHostPolicy(t *testing.T) {
 		if tc.code == 200 && (w.Body.String() != "public-test-certificate" || w.Header().Get("Cache-Control") != "no-store") {
 			t.Fatal("incorrect CA response")
 		}
+	}
+}
+
+func TestPublicCertificateOnlyForItsOwnName(t *testing.T) {
+	dir := t.TempDir()
+	own, _, err := ensureHACertificateForNames(filepath.Join(dir, "own"), []string{"box.local"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Any pair for the name will do; the publishing step judged it before.
+	if _, _, err := ensureHACertificateForNames(filepath.Join(dir, "public"), []string{"mupibox.example.org"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	key, _ := os.ReadFile(filepath.Join(dir, "public", "server-key.pem"))
+	chain, _ := os.ReadFile(filepath.Join(dir, "public", "server.pem"))
+	public := &certificate.Live{Path: filepath.Join(dir, "certificate.pem")}
+	if err := os.WriteFile(public.Path, append(key, chain...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pick := preferPublic(public, func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return &own, nil })
+	for name, want := range map[string]string{"mupibox.example.org": "mupibox.example.org", "MUPIBOX.example.org": "mupibox.example.org", "box.local": "box.local", "": "box.local", "www.example.org": "box.local"} {
+		cert, err := pick(&tls.ClientHelloInfo{ServerName: name})
+		if err != nil || cert.Leaf.DNSNames[0] != want {
+			t.Errorf("%q got %v", name, cert.Leaf.DNSNames)
+		}
+	}
+	h := server.RejectForeignHostsExcept(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }), public.Allows)
+	for host, code := range map[string]int{"mupibox.example.org:8444": 204, "box.local:8444": 204, "attacker.example:8444": 421, "sub.mupibox.example.org": 421} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "https://"+host+"/", nil))
+		if w.Code != code {
+			t.Errorf("%s: %d", host, w.Code)
+		}
+	}
+	// Without a certificate everything is as before.
+	none := &certificate.Live{Path: filepath.Join(dir, "missing")}
+	if cert, _ := preferPublic(none, func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return &own, nil })(&tls.ClientHelloInfo{ServerName: "mupibox.example.org"}); cert != &own || none.Allows("mupibox.example.org") {
+		t.Error("changed without a certificate")
+	}
+	// Port 8443 is recognised by its own key and must never use it.
+	source, _ := os.ReadFile("ha_tls.go")
+	if !strings.Contains(string(source), `tls.Listen("tcp", ":8443", &tls.Config{GetCertificate: haCertificateSelectorWithIdentity(`) {
+		t.Error("the Home Assistant port changed")
 	}
 }

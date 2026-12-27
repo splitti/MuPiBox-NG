@@ -57,6 +57,7 @@ const LIBRARY_EN = {
   "Keine passenden Medien gefunden": "No matching media found",
   "Gesucht werden eingerichtete Medien, lokale Dateien und indizierte NAS-Alben. Probiere einen kürzeren Begriff oder wähle „Alle Quellen“.": "The search covers configured media, local files and indexed NAS albums. Try a shorter term or select “All sources”.",
   "Spotify-Katalog nicht erreichbar.": "Spotify catalog unavailable.",
+  "Spotify-Katalog ist für dieses Profil nicht freigegeben.": "The Spotify catalogue is not approved for this profile.",
   " Kategorien": " categories",
   "NAS-Alben kannst du oben über die Suche finden.": "Search for NAS albums above.",
   "Keine Kategorien für diese Quelle eingerichtet.": "No categories configured for this source.",
@@ -337,13 +338,13 @@ window.MupiLibraryI18n=MupiLibraryI18n;
  Library.prototype.drawSources=function(){
   this.sources.replaceChildren();
   const mediaProviders=new Set(['local-library','spotify','audible','radio','podcast','podcasts',
-   'ard-sounds','ardsounds','music-assistant','jellyfin','collection','web-radio','webradio','nas-library']);
+   'ard-sounds','ardsounds','music-assistant','jellyfin','collection','web-radio','webradio','nas-library','usb-library']);
   const sources=new Set(this.homeCategories.flatMap(cat=>cat.items.map(item=>this.providerOf(item)))
    .filter(source=>mediaProviders.has(source)));
   sources.add('local-library');sources.add('nas-library');
   const labels={'all':LIB_T("Alle Quellen"),'local-library':LIB_T("Lokal"),'spotify':'Spotify','audible':'Audible',
    'radio':'Radio','podcast':'Podcasts','ard-sounds':'ARD Sounds','music-assistant':'Music Assistant',
-   'jellyfin':'Jellyfin','collection':LIB_T("Sammlungen"),'web-radio':'Webradio','nas-library':'NAS'};
+   'jellyfin':'Jellyfin','collection':LIB_T("Sammlungen"),'web-radio':'Webradio','nas-library':'NAS','usb-library':'USB'};
   const order=['all','spotify','audible','local-library','nas-library'];
   const available=['all',...Array.from(sources).sort((a,b)=>{
    const ai=order.indexOf(a),bi=order.indexOf(b);
@@ -528,7 +529,7 @@ window.MupiLibraryI18n=MupiLibraryI18n;
     node('p','', LIB_T("Gesucht werden eingerichtete Medien, lokale Dateien und indizierte NAS-Alben. Probiere einen kürzeren Begriff oder wähle „Alle Quellen“.")));
    this.results.append(empty);return;
   }
-  const names={'local-library':LIB_T("Lokal"),'nas-library':'NAS','spotify':'Spotify',
+  const names={'local-library':LIB_T("Lokal"),'nas-library':'NAS','usb-library':'USB','spotify':'Spotify',
     'audible':'Audible','radio':'Radio','podcast':'Podcasts','ard-sounds':'ARD Sounds',
     'music-assistant':'Music Assistant','jellyfin':'Jellyfin','collection':LIB_T("Sammlungen")};
   const groups=new Map();
@@ -566,7 +567,7 @@ window.MupiLibraryI18n=MupiLibraryI18n;
     return base;
    });
    this.catalogQuery=query;
-  }catch(err){if(this.query===query)this.catalogError=err.message||LIB_T("Spotify-Katalog nicht erreichbar.")}
+  }catch(err){if(this.query===query)this.catalogError=err.message==='catalog:not_approved'?LIB_T("Spotify-Katalog ist für dieses Profil nicht freigegeben."):(err.message||LIB_T("Spotify-Katalog nicht erreichbar."))}
   finally{
    this.catalogBusy=false;
    if(this.query===query&&this.searchData)this.drawSearchResults(this.searchData);

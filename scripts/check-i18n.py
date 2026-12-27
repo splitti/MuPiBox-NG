@@ -47,10 +47,10 @@ placeholder = lambda text: Counter(re.findall(r"\{[A-Za-z0-9_]+\}", text))
 shared_values = {
     "Spotify", "Piano", "Audible", "Bluetooth", "LRCLIB", "Radio", "IPv4",
     "{days} d {hours} h", "{hours} h {minutes} min", "{minutes} min",
-    "I2C1", "GPIO", "PN532 SPI", "PN532 GPIO UART", "PN532 USB/UART",
+    "I2C1", "GPIO", "PN532 SPI", "PN532 I²C", "PN5180 SPI", "PN532 GPIO UART", "PN532 USB/UART",
     "RC522 SPI", "MuPiHAT / IC", "Ethernet", "MuPiHAT", "OnOff SHIM",
     "Adafruit I²S", "TIDAL", "NAS", "Debian", "MuPiHAT+", "Offline",
-    "Home Assistant", "MQTT", "Telegram", "Port",
+    "LAN", "VPN", "Internet", "DHCP", "Home Assistant", "MQTT", "Telegram", "Port", "Streaming", "Audiobookshelf",
 }
 for key, value in locales["en"].items():
     if all(locales.get(lang, {}).get(key) == value for lang in ("es", "fr", "it", "nl", "sv")):

@@ -140,6 +140,9 @@ func (a *API) osPackageStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Mode != "check" {
+		if !a.pluginUpdatesIdle(w) {
+			return
+		}
 		if preview == nil || time.Since(time.Unix(preview.CheckedAt, 0)) > 30*time.Minute {
 			problem(w, http.StatusConflict, errors.New("check for OS package updates before installing"))
 			return

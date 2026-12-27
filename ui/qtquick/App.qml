@@ -31,6 +31,11 @@ Item {
     // Main.qml already transforms the scene and its input coordinates.
     // Select the explicit logical layout independently of physical panel rotation.
     property bool classicHome: false
+    // USB media: the list this profile may open, and how Home shows it.
+    property var usbItems: []
+    property var usbSources: []
+    property bool usbReading: false
+    property string usbOnPlug: "row"
     property string classicSymbolRail: "left"
     property bool classicSymbolRailOnly: false
     property string classicLayout: "stage"
@@ -441,6 +446,23 @@ Item {
     // display.status_hidden: status icons the owner switched off (volume,
     // wifi, bluetooth, battery, clock); empty shows all of them.
     property var statusHiddenIcons: []
+    property bool statusPowerShown: false
+    // The switch-off symbol always asks for the sleep timer PIN and is hidden
+    // without one. touchSleepPINRequired says something else: it is only set
+    // while a timer runs.
+    function openStatusPower() {
+        if (!root.touchPINSet) return
+        statusPowerPin.open()
+        statusPowerPin.selectedId = "power"
+    }
+    function checkStatusPowerPin(code) {
+        root.requestJson("POST", "/api/parental-control/touch-pin", {pin: code}, function() {
+            statusPowerPin.close()
+            root.displayPowerMenuOpen = true
+        }, function(status) {
+            statusPowerPin.fail(root.trUi(status === 429 ? "profile.locked" : status === 403 ? "profile.incorrect_pin" : "power.failed"))
+        })
+    }
     function statusIconShown(name) { return root.statusHiddenIcons.indexOf(name) < 0 }
     property int displayIdleBrightness: 20
     property bool displayIdleActive: false
@@ -669,12 +691,20 @@ Item {
     property string parentalActiveQuietWindow: ""
     property string parentalNextChange: ""
     property string parentalSleepReleaseAt: ""
+    property var ringingAlarm: null
+    property bool alarmDue: false
+    function alarmEnded() { ringingAlarm = null }
     property bool touchSleepEnabled: false
     property bool touchSleepPINRequired: false
+    property bool touchAlarmSetup: false
+    property bool touchPINSet: false
+    property bool alarmSetupOpen: false
     property int touchSleepRemaining: 0
     function applyTouchSleepStatus(data) {
         touchSleepEnabled = !!data.touch_sleep_enabled
         touchSleepPINRequired = !!data.touch_sleep_pin_required
+        touchAlarmSetup = !!data.touch_alarm_setup
+        touchPINSet = !!data.touch_pin_set
         touchSleepRemaining = Math.max(0, Number(data.sleep_timer_remaining_seconds || 0))
         touchSleepAction = String(data.sleep_timer_action || "stop")
         timedPoweroffRemaining = Math.max(0, Number(data.poweroff_timer_remaining_seconds || 0))
@@ -1104,6 +1134,11 @@ Item {
         // Keep an unconditional trusted touchscreen escape hatch even if an
         // administrator hides the normal back button in presentation settings.
         if (key === "showBackButton" && root.activeTouchPlugin.runtime === "qtquick-scene") return true
+        // The links page brings its own bar with an unconditional way back.
+        if (root.activeTouchPlugin.runtime === "links") {
+            if (key === "fullScreen") return true
+            if (key === "showBackButton" || key === "showSystemInfo") return false
+        }
         var p = root.activeTouchPlugin.presentation || {}
         return p[key] === undefined ? fallback : p[key]
     }
@@ -1148,8 +1183,11 @@ Item {
             // category's bundled illustration (not a music-note symbol).
             var art=String(app.cover || "")
             var title=CommunityHome.appTitle(app, root.boxLanguage)
+            var declared=""
             if (app.id === "official.mupi-lost-notes" && art === "assets/community-cover-de.jpg" &&
                     String(root.boxLanguage).toLowerCase().startsWith("en")) {
+                // Not every package brings an English picture.
+                declared = art
                 art = "assets/community-cover-en.jpg"
                 title = "MuPi & the lost notes"
             }
@@ -1158,6 +1196,7 @@ Item {
             result.push({id:"plugin-"+app.id,kind:"plugin-app",title:title,
                          plugin_category:category,
                          subtitle:root.localized(CommunityHome.categoryLabels(category), "App"),
+                         cover_fallback:declared ? "/api/plugin-apps/assets/"+encodeURIComponent(app.id)+"/"+declared : "",
                          cover:cover,offline_available:true,requires:"offline",provider:"games",plugin_id:app.id})
         }
         return result
@@ -1212,6 +1251,13 @@ Item {
             if (root.pluginActive()) root.exitTouchPlugin("timer_app_switch")
             root.launchTouchPluginFromElsewhere(app)
         }, function() { root.communityTimerClaimPending = false })
+    }
+    function openStatusBarApp(id) {
+        var app = root.touchPlugins.find(function(item) { return item.id === id })
+        if (!app) { root.refreshTouchPlugins(); return }
+        if (root.pluginActive() && root.activeTouchPlugin.id === id) return
+        if (root.pluginActive()) root.exitTouchPlugin("statusbar_app_switch")
+        root.launchTouchPluginFromElsewhere(app)
     }
     property string lastTouchPluginDenial: ""
     function refreshTouchPlugins() {
@@ -1762,7 +1808,7 @@ Item {
             if (root.startupAutostartChecked) return
             var app = data && data.app
             if (!app || !app.id) { root.completeStartupDecision(); return }
-            if (["web", "qtquick-scene", "qtquick"].indexOf(app.runtime) < 0) {
+            if (["web", "qtquick-scene", "qtquick", "links"].indexOf(app.runtime) < 0) {
                 root.completeStartupDecision(); return
             }
             root.startupAutostartID = app.id
@@ -1811,7 +1857,8 @@ Item {
         }
         var runtime = root.activeTouchPlugin.runtime
         var loader = runtime === "web" ? communityWebLoader :
-                     runtime === "qtquick-scene" ? communityQtSceneLoader : notesGuestLoader
+                     runtime === "qtquick-scene" ? communityQtSceneLoader :
+                     runtime === "links" ? communityLinksLoader : notesGuestLoader
         if (loader.status === Loader.Error) { root.finishStartupApp(false); return }
         var page = loader.item
         if (!page) return
@@ -1821,6 +1868,9 @@ Item {
         } else if (runtime === "qtquick-scene") {
             if (page.errorMessage) root.finishStartupApp(false)
             else if (page.sceneReady && page.sessionToken) root.finishStartupApp(true)
+        } else if (runtime === "links") {
+            if (page.failure) root.finishStartupApp(false)
+            else if (page.loaded) root.finishStartupApp(true)
         } else {
             if (page.failureCode) root.finishStartupApp(false)
             else if (page.receivedImage) root.finishStartupApp(true)
@@ -2165,6 +2215,10 @@ Item {
         root.maNavigationGeneration++
         root.maOpenPlayerDeadline = 0
         if (root.gamesView && root.gamesScreen === "plugin") {
+            if (communityLinksLoader.item && communityLinksLoader.item.pageOpen) {
+                communityLinksLoader.item.closePage()
+                return
+            }
             root.exitTouchPlugin("back_navigation")
             return
         }
@@ -3512,6 +3566,7 @@ Item {
     }
     function mediaCoverFallback(mediaData) {
         if (mediaData && mediaData.kind === "plugin-app") {
+            if (mediaData.cover_fallback) return root.coverUrl(mediaData.cover_fallback)
             var covers = {
                 creative:"/community-creative-cover.jpg",
                 learning:"/community-learning-cover.jpg",
@@ -4515,6 +4570,33 @@ Item {
         }, undefined, headers)
     }
 
+    function refreshUSB() {
+        root.requestPeriodicPoll("/api/usb-media", function(data) {
+            if (!data) return
+            var next = data.items || []
+            if (JSON.stringify(next) !== JSON.stringify(root.usbItems)) root.usbItems = next
+            root.usbSources = data.sources || []
+            root.usbReading = !!data.reading
+            root.usbOnPlug = data.on_plug || "row"
+            root.leaveRemovedUSB()
+        })
+    }
+    // A pulled stick must not stay open as a folder that can no longer play.
+    function leaveRemovedUSB() {
+        // Only while that folder is what is on screen: Back would otherwise
+        // end a game or close the player. A hidden one is left when it shows.
+        for (var guard = 0; guard < 12 && root.spotifyBrowseStack.length > 0
+                && root.contextBarActive() === "spotify" && !root.karaokeViewOpen; guard++) {
+            var frame = root.spotifyBrowseStack[root.spotifyBrowseStack.length - 1]
+            if (frame.provider !== "usb-library" || root.usbSources.indexOf(frame.id) >= 0) return
+            root.navBack()
+        }
+    }
+    function openUSB() {
+        if (root.usbItems.length === 1 && !root.usbReading) root.activateHomeItem(root.usbItems[0], null)
+        else usbMediaOverlay.opened = true
+    }
+
     function refreshInfo() {
         root.requestPeriodicPoll("/api/info", function(data) {
             var effectDisplay = data && data.display ? data.display : ({})
@@ -4569,6 +4651,7 @@ Item {
             root.idleStepsSignature = nextIdleSignature
             var nextHiddenIcons = data && data.display && data.display.status_hidden ? data.display.status_hidden.map(String) : []
             if (JSON.stringify(nextHiddenIcons) !== JSON.stringify(root.statusHiddenIcons)) root.statusHiddenIcons = nextHiddenIcons
+            root.statusPowerShown = !!(data && data.display && data.display.status_power)
             root.displayIdleBrightness = Math.max(1, Math.min(100, Math.round(nextIdleBrightness)))
             root.screensaverStyle = ["pixel-worm", "photo-gallery"].indexOf(nextScreensaverStyle) >= 0 ? nextScreensaverStyle : "pixel-worm"
             root.screensaverGalleryAlbum = data && data.display && data.display.screensaver_gallery_album
@@ -4918,6 +5001,12 @@ Item {
             var leavingStandby = root.standbyBlack && !(data && data.standby)
             if (activityChanged || leavingStandby) root.wakeDisplay()
             root.standbyBlack = !!(data && data.standby)
+            var nextAlarm = data && data.alarm ? data.alarm : null
+            if (!root.samePollPayload(root.ringingAlarm, nextAlarm)) {
+                if (nextAlarm && !root.ringingAlarm) root.wakeDisplay()
+                root.ringingAlarm = nextAlarm
+            }
+            root.alarmDue = !!(data && data.alarm_due)
             var playingNow = !!(data && data.playing)
             root.updateIdlePlayback(playingNow)
             root.applySendspinSnapshot(data, sendspinSequence, sendspinGeneration)
@@ -4928,6 +5017,7 @@ Item {
             if (previousMode!=="off" && previousProfile!==nextProfiles.active && !profileSwitcher.busy) root.resetProfileNavigation()
             if (!root.profileSwitcherVisible && profileSwitcher.opened && !profileSwitcher.busy) profileSwitcher.close()
             if (sleepTimerDialog.opened && !sleepTimerDialog.busy && (root.standbyBlack || root.screensaverActive || (root.parentalLocked && root.timedPoweroffRemaining === 0) || !root.touchSleepEnabled)) sleepTimerDialog.close()
+            statusBarApps.revision = Number(data && data.statusbar_revision || 0)
             var captureGeneration=Number(data && data.screenshot_generation || 0)
             root.handleScreenshotGeneration(captureGeneration, captureGeneration > 0 && captureGeneration === Number(data && data.screenshot_player_only || 0))
             root.applyHAPairingDisplay(data && data.ha_pairing ? data.ha_pairing : null)
@@ -6033,6 +6123,7 @@ Item {
             // /api/home rebuilds every row and is JSON-compared in QML; once the
             // first payload is in, a 6 s cadence is plenty for admin edits.
             if (!root.homeReady || tick % 3 === 0) root.refreshHome()
+            if (root.homeReady && tick % 2 === 0) root.refreshUSB()
             tick++
             root.refreshInfo()
             root.refreshSystem()
@@ -6163,7 +6254,7 @@ Item {
             // A fixed home-only fallback also works if all status icons are hidden.
             MouseArea {
                 anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
-                width: Math.max(0, Math.min(60, (mediaSearchButton.visible ? mediaSearchButton.x : statusIconsRow.x)))
+                width: Math.max(0, Math.min(60, (usbMediaButton.visible ? usbMediaButton.x : mediaSearchButton.visible ? mediaSearchButton.x : statusIconsRow.x)))
                 enabled: homeListView.onHome && !root.displayPowerMenuOpen
                 pressAndHoldInterval: root.parentHoldMs
                 onPressAndHold: root.displayPowerMenuOpen = true
@@ -6217,7 +6308,7 @@ Item {
                 objectName: "classic-header-slot"
                 // Reserve the home-only parent gesture and all status/search hitboxes.
                 x: 62
-                width: Math.max(0, (mediaSearchButton.visible ? mediaSearchButton.x : statusIconsRow.x) - x - 12)
+                width: Math.max(0, (usbMediaButton.visible ? usbMediaButton.x : mediaSearchButton.visible ? mediaSearchButton.x : statusIconsRow.x) - x - 12)
                 height: root.statusBarHeight
                 anchors.verticalCenter: statusIconsRow.verticalCenter
                 visible: root.classicHome && homeListView.onHome && !root.playerLayerShown
@@ -6284,7 +6375,7 @@ Item {
                 anchors.left: parent.left
                 // Recessed displays need more space between bezel and Back.
                 anchors.leftMargin: root.floatingChrome ? 16 : 20
-                anchors.right: mediaSearchButton.visible ? mediaSearchButton.left : statusIconsRow.left
+                anchors.right: usbMediaButton.visible ? usbMediaButton.left : mediaSearchButton.visible ? mediaSearchButton.left : statusIconsRow.left
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.verticalCenterOffset: root.floatingChrome ? 0 : root.statusBarTopInset / 2
@@ -6520,6 +6611,31 @@ Item {
                 border.color: root.galleryOverlayBorderColor
             }
 
+            // Only there while a stick is: always while it is read, afterwards
+            // where the interface has no own row for it.
+            Rectangle {
+                id: usbMediaButton
+                objectName: "usb-media-button"
+                visible: (root.usbReading || (root.usbItems.length > 0 && root.usbOnPlug === "symbol"))
+                         && !root.playerView && !root.gamesView && !root.galleryView
+                         && !root.coloringBookView && !root.pianoView && !root.tonstudioView && !root.parentalLocked
+                anchors.right: mediaSearchButton.left
+                anchors.rightMargin: 8
+                anchors.verticalCenter: statusIconsRow.verticalCenter
+                width: visible ? 44 : 0
+                height: 44
+                z: 5
+                radius: Math.min(height / 2, 12 * root.radiusFactor)
+                color: usbTouch.pressed ? root.panelColor : root.cardColor
+                border.width: 1
+                border.color: root.lineColor
+                opacity: root.usbReading ? 0.6 : 1
+                Accessible.role: Accessible.Button
+                Accessible.name: "USB"
+                CategorySymbol { width: 26; height: 26; anchors.centerIn: parent; ink: root.statusTextColor; symbol: "usb" }
+                MouseArea { id: usbTouch; anchors.fill: parent; onClicked: root.openUSB() }
+            }
+
             // Optional media search is a separate control; it does not alter
             // the fixed status icons or the existing navigation stack.
             Rectangle {
@@ -6574,12 +6690,21 @@ Item {
                 // speaker = output target, Wi-Fi = network, Bluetooth = pairing.
                 // A long press must never also fire the short-tap TTS action.
 
+                StatusBarApps {
+                    id: statusBarApps
+                    host: root
+                    anchors.verticalCenter: parent.verticalCenter
+                    // Nothing to press on a locked box.
+                    opacity: root.parentalLocked ? 0 : 1
+                    enabled: !root.parentalLocked
+                }
+
                 Rectangle {
                     objectName: "sleep-timer-chip"
                     Accessible.role: Accessible.Button
                     Accessible.name: root.trUi("sleep.title")
                     readonly property var timer: root.runningTimers.length > 0 ? root.runningTimers[0] : null
-                    visible: root.backendOnline && (root.touchSleepEnabled || timer !== null)
+                    visible: root.backendOnline && (root.touchSleepEnabled || root.touchAlarmSetup || timer !== null)
                     width: visible ? (timer !== null ? 76 : 44) : 0
                     height: 44
                     radius: 12
@@ -6606,8 +6731,8 @@ Item {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        enabled: root.touchSleepEnabled && !root.parentalLocked
-                        onClicked: sleepTimerDialog.open()
+                        enabled: (root.touchSleepEnabled || root.touchAlarmSetup) && !root.parentalLocked
+                        onClicked: if (root.touchSleepEnabled) sleepTimerDialog.open(); else root.alarmSetupOpen = true
                     }
                 }
                 Rectangle {
@@ -7226,6 +7351,22 @@ Item {
                         onClicked: if (root.ttsEnabled) root.speakText("system", "current-time", root.timeSpeechText())
                     }
                 }
+
+                // Same menu and confirmation as a long press on Home.
+                Rectangle {
+                    objectName: "status-power"
+                    Accessible.role: Accessible.Button
+                    Accessible.name: root.trUi("power.title")
+                    visible: root.statusPowerShown && root.touchPINSet && !root.parentalLocked
+                    width: visible ? 44 : 0
+                    height: 44
+                    radius: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: root.cardColor
+                    border.color: root.lineColor
+                    CategorySymbol { width: 20; height: 20; anchors.centerIn: parent; ink: root.statusTextColor; symbol: "poweroff" }
+                    MouseArea { anchors.fill: parent; onClicked: root.openStatusPower() }
+                }
             }
         }
 
@@ -7588,6 +7729,29 @@ Item {
                 value: root.pluginSetting("background","app")
             }
             Loader {
+                id: communityLinksLoader
+                anchors.fill: parent
+                z: 25
+                readonly property bool requested: root.gamesView && root.gamesScreen === "plugin" &&
+                    root.activeTouchPlugin.runtime === "links"
+                // Like the Lost Notes page: stays loaded once it was needed.
+                property bool initialized: false
+                active: requested || initialized
+                visible: requested
+                source: "game/LinksPage.qml"
+                onLoaded: {
+                    item.apiBase = root.apiBase
+                    item.title = Qt.binding(function() { return String(root.activeTouchPlugin.name || "") })
+                    item.tr = Qt.binding(function() { var language = root.boxLanguage; return function(key) { return root.trUi(key) } })
+                    item.exitRequested.connect(function(reason) { root.exitTouchPlugin(reason) })
+                    initialized = true
+                    item.requested = requested
+                }
+                onRequestedChanged: {
+                    if (item) item.requested = requested
+                }
+            }
+            Loader {
                 id: notesGuestLoader
                 anchors.fill: parent
                 z: 25
@@ -7614,6 +7778,7 @@ Item {
                 z: 26
                 visible: root.gamesScreen === "plugin" &&
                     (communityQtSceneLoader.status === Loader.Error ||
+                     (communityLinksLoader.requested && communityLinksLoader.status === Loader.Error) ||
                      (notesGuestLoader.requested && notesGuestLoader.status === Loader.Error))
                 color: "#15263f"
                 Text {
@@ -8251,6 +8416,24 @@ Item {
                                 // alpha mask below so the real background can
                                 // remain visible outside the rounded card.
                                 visible: status !== Image.Null && status !== Image.Error
+                            }
+                            Rectangle {
+                                z: 42
+                                visible: !!mediaData.new
+                                anchors.left: parent.left; anchors.top: parent.top
+                                anchors.margins: Math.max(4, parent.width * 0.04)
+                                width: newMark.implicitWidth + 14; height: newMark.implicitHeight + 6
+                                radius: height / 2
+                                color: root.accentColor
+                                Text {
+                                    id: newMark
+                                    anchors.centerIn: parent
+                                    text: root.trUi("media.new")
+                                    // Readable on light and dark accent colours.
+                                    color: (parent.color.r * 0.299 + parent.color.g * 0.587 + parent.color.b * 0.114) > 0.6 ? "#000000" : "#ffffff"
+                                    font.pixelSize: root.largeUI ? root.uiLarge(17) : 13
+                                    font.bold: true
+                                }
                             }
                             SourceBadge {
                                 z: 40
@@ -12844,23 +13027,37 @@ Item {
 
         // Optional overlay owns the entire search UI. Remove this item
         // and MediaSearchOverlay.qml to revert the child-facing feature.
+        UsbMediaOverlay {
+            id: usbMediaOverlay
+            objectName: "usb-media-overlay"
+            anchors.fill: parent
+            z: 900
+            items: root.usbItems
+            reading: root.usbReading
+            readingText: root.trUi("usb.reading")
+            colors: ({card: root.cardColor, panel: root.panelColor, line: root.lineColor, text: root.statusTextColor})
+            onChosen: function(item) { root.activateHomeItem(item, null) }
+        }
+
         MediaSearchOverlay {
             id: mediaSearchOverlay
             objectName: "media-search-overlay"
+            usbAvailable: root.usbItems.length > 0
             anchors.fill: parent
             z: 110
             apiBase: root.apiBase
             enabledByAdmin: root.mediaSearchEnabled && !root.parentalLocked
-            tidalAvailable: root.homeVisibleCategories.some(function(category) {
-                return (category.rows || []).some(function(row) {
-                    return (row.items || []).some(function(item) { return item.provider === "tidal" })
-                })
-            })
             keyboard: mupiKeyboard
             labels: ({ title: root.trUi("search.title"), hint: root.trUi("search.hint"),
                         placeholder: root.trUi("search.placeholder"), empty: root.trUi("search.empty"),
                         more: root.trUi("search.more"), all: root.trUi("search.all"), loading: root.trUi("common.loading"),
-                        error: root.trUi("search.error") })
+                        error: root.trUi("search.error"), local: root.trUi("search.source_local"),
+                        online: root.trUi("search.online"), catalogError: root.trUi("search.catalog_error"),
+                        sources: root.trUi("search.sources"),
+                        types: ({ all: root.trUi("search.type_all"), artist: root.trUi("search.type_artist"),
+                                  album: root.trUi("search.type_album"), track: root.trUi("search.type_track"),
+                                  playlist: root.trUi("search.type_playlist"), show: root.trUi("search.type_show"),
+                                  audiobook: root.trUi("search.type_audiobook"), radio: root.trUi("search.type_radio") }) })
             backgroundColor: root.backgroundColor
             panelColor: root.panelColor
             cardColor: root.cardColor
@@ -12872,6 +13069,8 @@ Item {
             fontFamily: root.uiFont
             radiusFactor: root.radiusFactor
             onChosen: function(item) { root.spotifyBrowseItemTapped(item, null) }
+            isFavorite: function(item) { return root.isFavorite(item) }
+            onFavoriteRequested: function(item) { root.toggleFavorite(item) }
         }
     }
 
@@ -12965,6 +13164,14 @@ Item {
                     color: root.statusTextColor; font.bold: true; font.pixelSize: 20 * root.uiScale
                     text: sleepTimerDialog.selected >= 0 ? root.trUi("profile.enter_pin") : root.trUi("sleep.title")
                     horizontalAlignment: Text.AlignHCenter
+                    Button {
+                        objectName: "alarm-setup-open"
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        width: 110 * root.uiScale; height: 34 * root.uiScale
+                        visible: root.touchAlarmSetup && !sleepTimerDialog.cancelOnly && sleepTimerDialog.selected < 0
+                        text: root.trUi("alarm.title")
+                        onClicked: { sleepTimerDialog.close(); root.alarmSetupOpen = true }
+                    }
                 }
                 Text {
                     width: parent.width; height: 28 * root.uiScale
@@ -13209,6 +13416,19 @@ Item {
             onPressAndHold: if(root.touchProfiles.mode==="hold")profileSwitcher.open()
         }
     }
+    ProfileSwitcher {
+        id: statusPowerPin
+        objectName: "status-power-pin"
+        pinOnly: true
+        z: 950
+        language: root.boxLanguage
+        backgroundColor: root.backgroundColor
+        cardColor: root.cardColor
+        textColor: root.textColor
+        accentColor: root.accentColor
+        onSubmitRequested: function(id, code) { root.checkStatusPowerPin(code) }
+    }
+
     ProfileSwitcher {
         id:profileSwitcher
         z:950
@@ -13457,6 +13677,20 @@ Item {
     // A passive PointHandler in a full-screen item above everything sees
     // every press and drag first and never takes it away from the controls
     // underneath. Touch feedback sounds stay off: this only marks activity.
+    Loader {
+        anchors.fill: parent
+        z: 935 // above the sleep timer, below a ringing alarm
+        active: root.alarmSetupOpen && !root.parentalLocked && !root.standbyBlack
+        sourceComponent: AlarmSetup { host: root; onClosed: root.alarmSetupOpen = false }
+    }
+    Loader {
+        id: alarmOverlayLoader
+        anchors.fill: parent
+        z: 90000
+        active: root.ringingAlarm !== null
+        sourceComponent: AlarmOverlay { host: root; alarm: root.ringingAlarm || ({}) }
+    }
+
     Item {
         id: touchActivityLayer
         anchors.fill: parent

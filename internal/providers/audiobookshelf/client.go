@@ -70,6 +70,10 @@ func allowedAddress(ip netip.Addr, privateOnly bool) bool {
 	}
 	return !privateOnly && artwork.DisallowLocalAndPrivate(net.IP(ip.AsSlice())) == nil
 }
+
+// AddressAllowed is replaced by tests that run a local fake server.
+var AddressAllowed = allowedAddress
+
 func New(ctx context.Context, raw, token string, allowPrivateHTTP bool) (*Client, error) {
 	u, err := validateOrigin(raw)
 	if err != nil {
@@ -87,7 +91,7 @@ func New(ctx context.Context, raw, token string, allowPrivateHTTP bool) (*Client
 		return nil, errors.New("Audiobookshelf address cannot be resolved")
 	}
 	for _, ip := range ips {
-		if !allowedAddress(ip, u.Scheme == "http") {
+		if !AddressAllowed(ip, u.Scheme == "http") {
 			return nil, errors.New("Audiobookshelf address is not permitted")
 		}
 	}
@@ -100,7 +104,7 @@ func New(ctx context.Context, raw, token string, allowPrivateHTTP bool) (*Client
 		}
 	}
 	expected := net.JoinHostPort(u.Hostname(), port)
-	transport := &http.Transport{Proxy: nil, ResponseHeaderTimeout: 10 * time.Second, IdleConnTimeout: 15 * time.Second, MaxIdleConnsPerHost: 2, MaxConnsPerHost: 2, ForceAttemptHTTP2: true}
+	transport := &http.Transport{Proxy: nil, ResponseHeaderTimeout: 10 * time.Second, IdleConnTimeout: 15 * time.Second, MaxIdleConnsPerHost: 2, MaxConnsPerHost: 4, ForceAttemptHTTP2: true}
 	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if addr != expected {
 			return nil, errors.New("unexpected Audiobookshelf destination")
@@ -129,22 +133,25 @@ func (c *Client) get(ctx context.Context, path string, q url.Values) (*http.Resp
 	req.Header.Set("Accept-Encoding", "identity")
 	r, err := c.http.Do(req)
 	if err != nil {
-		return nil, errors.New("Audiobookshelf request failed")
+		return nil, ErrUnreachable
 	}
 	if r.StatusCode != http.StatusOK {
 		r.Body.Close()
-		return nil, fmt.Errorf("Audiobookshelf returned HTTP %d", r.StatusCode)
+		return nil, statusError(r.StatusCode)
 	}
 	return r, nil
 }
 func (c *Client) json(ctx context.Context, path string, q url.Values, dst any) error {
+	return c.jsonUpTo(ctx, MaxJSON, path, q, dst)
+}
+func (c *Client) jsonUpTo(ctx context.Context, limit int, path string, q url.Values, dst any) error {
 	r, err := c.get(ctx, path, q)
 	if err != nil {
 		return err
 	}
 	defer r.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(r.Body, MaxJSON+1))
-	if err != nil || len(raw) > MaxJSON {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
+	if err != nil || len(raw) > limit {
 		return errors.New("Audiobookshelf response too large or unreadable")
 	}
 	if err = json.Unmarshal(raw, dst); err != nil {
@@ -175,8 +182,9 @@ func (c *Client) Libraries(ctx context.Context) ([]Library, error) {
 }
 
 type Book struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Author string `json:"author,omitempty"`
 }
 type Page struct {
 	Books []Book `json:"books"`
@@ -190,12 +198,15 @@ type item struct {
 	Invalid   bool   `json:"isInvalid"`
 	Media     struct {
 		Metadata struct {
-			Title string `json:"title"`
+			Title  string `json:"title"`
+			Author string `json:"authorName"`
 		} `json:"metadata"`
+		NumTracks  *int `json:"numTracks"`
 		AudioFiles []struct {
-			Ino      string `json:"ino"`
-			Index    int    `json:"index"`
-			Exclude  bool   `json:"exclude"`
+			Ino      string  `json:"ino"`
+			Index    int     `json:"index"`
+			Exclude  bool    `json:"exclude"`
+			Duration float64 `json:"duration"`
 			Metadata struct {
 				Ext      string `json:"ext"`
 				Size     int64  `json:"size"`
@@ -213,7 +224,7 @@ func (c *Client) Books(ctx context.Context, libraryID string, page int) (Page, e
 		Results []item `json:"results"`
 		Total   int    `json:"total"`
 	}
-	q := url.Values{"limit": {"50"}, "page": {fmt.Sprint(page)}, "minified": {"1"}}
+	q := url.Values{"limit": {"50"}, "page": {fmt.Sprint(page)}, "minified": {"1"}, "sortBy": {"media.metadata.title"}}
 	if err := c.json(ctx, "/api/libraries/"+libraryID+"/items", q, &response); err != nil {
 		return Page{}, err
 	}
@@ -225,7 +236,48 @@ func (c *Client) Books(ctx context.Context, libraryID string, page int) (Page, e
 		if i.LibraryID != libraryID || i.MediaType != "book" || i.Missing || i.Invalid || !ValidID(i.ID) || len(i.Media.Metadata.Title) > 512 {
 			continue
 		}
-		out.Books = append(out.Books, Book{ID: i.ID, Title: i.Media.Metadata.Title})
+		if i.Media.NumTracks != nil && *i.Media.NumTracks == 0 {
+			continue // an e-book without audio
+		}
+		author := i.Media.Metadata.Author
+		if len(author) > 512 {
+			author = ""
+		}
+		out.Books = append(out.Books, Book{ID: i.ID, Title: i.Media.Metadata.Title, Author: author})
+	}
+	return out, nil
+}
+
+// Search asks the server's own search for books of one library.
+func (c *Client) Search(ctx context.Context, libraryID, query string, limit int) ([]Book, error) {
+	if !ValidID(libraryID) || limit < 1 || limit > 25 {
+		return nil, errors.New("invalid search")
+	}
+	var response struct {
+		Book []struct {
+			LibraryItem item `json:"libraryItem"`
+		} `json:"book"`
+	}
+	q := url.Values{"q": {query}, "limit": {fmt.Sprint(limit)}}
+	if err := c.jsonUpTo(ctx, 8<<20, "/api/libraries/"+libraryID+"/search", q, &response); err != nil {
+		return nil, err
+	}
+	out := []Book{}
+	for _, hit := range response.Book {
+		i := hit.LibraryItem
+		if len(out) >= limit || i.LibraryID != libraryID || i.MediaType != "book" || i.Missing || i.Invalid ||
+			!ValidID(i.ID) || len(i.Media.Metadata.Title) > 512 {
+			continue
+		}
+		// An e-book without audio. The search may leave the track count out.
+		if i.Media.NumTracks != nil && *i.Media.NumTracks == 0 || i.Media.NumTracks == nil && len(i.Media.AudioFiles) == 0 {
+			continue
+		}
+		author := i.Media.Metadata.Author
+		if len(author) > 512 {
+			author = ""
+		}
+		out = append(out, Book{ID: i.ID, Title: i.Media.Metadata.Title, Author: author})
 	}
 	return out, nil
 }

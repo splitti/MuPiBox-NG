@@ -138,6 +138,10 @@ func NASMounted(id string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	return mountedAt(target)
+}
+
+func mountedAt(target string) (bool, error) {
 	file, err := os.Open("/proc/self/mountinfo")
 	if err != nil {
 		return false, err

@@ -1,0 +1,14 @@
+[Unit]
+Description=Renew the MuPiBox certificate from Let's Encrypt in time
+
+# Enabled only by the system agent while the feature is switched on. Most runs
+# end without any network access: a new certificate is due in the last third.
+[Timer]
+# After boot and after switching on, but never at that very moment.
+OnActiveSec=15min
+OnUnitActiveSec=12h
+RandomizedDelaySec=30min
+Unit=mupibox-acme@auto.service
+
+[Install]
+WantedBy=timers.target

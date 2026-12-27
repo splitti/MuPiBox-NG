@@ -1,0 +1,13 @@
+# MuPiBox-NG: an additional network adapter must not replace the DNS servers of
+# the main connection. Sourced by dhclient-script before it changes anything.
+# ifupdown passes the "metric" of the adapter as IF_METRIC; 400 and above is an
+# additional adapter. The last of these files wins, hence the name zz-… (see additionalMetric in the system agent).
+case "${IF_METRIC:-0}" in
+    *[!0-9]*) ;;
+    *)
+        if [ "${IF_METRIC:-0}" -ge 400 ] &&
+            ip -4 route show default | grep -v linkdown | grep -vq " metric "; then
+            make_resolv_conf() { :; }
+        fi
+        ;;
+esac

@@ -23,7 +23,7 @@ scripts/build-source.sh arm64 ./build-arm64
 ```
 
 The output path must not already exist. These commands produce the five
-core Go executables, source identity where available, and SHA-256 checksums.
+core Go executables, the certificate helper, source identity where available, and SHA-256 checksums.
 They do not install services, modify the host, create a complete DietPi
 image, or sign a release. A cross-built ARM64 executable must be tested on
 appropriate ARM64 hardware before use.
@@ -92,6 +92,65 @@ playback services. Saving a deactivation stops the Connect services.
 The [Spotify Developer Policy](https://developer.spotify.com/policy) governs which products
 and services may use the Spotify platform. It excludes products and services aimed at children.
 
+## Community apps in backups
+
+A full backup carries community apps and themes as packages (`files/apps/packages/<id>.mupiapp`,
+`files/themes/<id>.mupitheme`), app data, and the settings of the Home Assistant and links
+integrations. The archive format stays 2: older versions ignore these paths. Rules:
+
+- Packages go through the same checks as an upload (`Manager.Install`). Nothing is copied raw.
+- A restore never replaces an app or theme by an older version and never removes one. App data is
+  merged: files of the backup win, files that were saved later stay.
+- Revoked permissions are restored before the code. Recording and library access are never approved
+  by a backup, and code from a backup loses its camera approval. Two approvals do return: the status
+  bar grant, if the declaration of the installed app is the approved one, and the camera approval of
+  an app whose installed version equals the one in the backup.
+- Not included: the Home Assistant token, registered browsers, Qt runtime approvals, coloring pages
+  on the network share, and the package of Lost Notes, whose catalog signature cannot be recreated.
+- App photos and the folders in `CommunityApps` on the network share (recordings, own files) need
+  `include_media`. A contents-only backup holds no apps and no app data.
+- New files below `files/apps/` need a higher `schema` in `index.json`; an older box then asks for an
+  update. Unknown files below `files/integrations/` are ignored.
+- An app that fails is listed in `apps` of the response. It does not revert the restore.
+
+## HTTPS certificate over DNS-01 (`mupibox-acme`)
+
+Optional and off by default. Four parts, each with only the rights it needs:
+
+| Part | Task |
+| --- | --- |
+| Admin page and `/api/admin/system/certificate` | Signed-in administrator; changes only over HTTPS or loopback. Credentials are write-only |
+| System agent (`internal/certificate`) | Keeps settings and credentials in `/var/lib/mupibox-acme/config.json` (root only), starts the units, enables the timer. Never goes online |
+| `mupibox-acme run`, unit `mupibox-acme@test\|issue\|auto.service` | Unprivileged dynamic user without access to box data. Orders the certificate, writes only the TXT record of this order and removes it |
+| `mupibox-acme publish`, root, no network | Checks name, key, chain and validity and hands the pair to the web server in `/var/lib/mupibox-tls`, or withdraws it |
+
+Port 8444 answers with this certificate for exactly its own name. Every other
+name and port 8443 (Home Assistant, pinned key) keep the box's own
+certificate, and without the feature nothing changes. The settings are not in
+the database, so neither backups nor diagnostics contain them.
+
+Switching on needs a passed test run with the same settings against the
+staging CA. Later changes of credentials or provider keep the feature on, so
+the next renewal uses them even if they were not tested; only a new name
+switches it off. After a failure the timer waits between 6 hours and 7 days.
+A lock in the state directory allows one run at a time.
+
+`cmd/mupibox-acme` is a Go module of its own that uses
+[lego](https://github.com/go-acme/lego) as a library with five DNS providers,
+so its dependencies stay out of the core. `./...` in the repository root does
+not cover it:
+
+```sh
+cd cmd/mupibox-acme
+go vet ./... && go test ./...
+./notices.sh                            # after every dependency change
+./lab.sh <pebble binary> <pebble source>  # complete orders without internet
+```
+
+`lab.sh` runs against a local [Pebble](https://github.com/letsencrypt/pebble)
+in a network namespace without any outside connection. Never use real
+credentials or the production CA for development.
+
 ## Network contacts
 
 The box works without internet access. This list names the outside hosts the
@@ -121,6 +180,7 @@ no Spotify host is contacted.
 | Audible, TIDAL, Music Assistant, Jellyfin, NAS | The configured service or server |
 | Lyrics, disc metadata, weather | `lrclib.net`; `musicbrainz.org`, `coverartarchive.org`; `geocoding-api.open-meteo.com`, `api.open-meteo.com` |
 | Online voices | Microsoft Azure or Google, as selected |
+| HTTPS certificate (off by default) | `acme-staging-v02.api.letsencrypt.org`, `acme-v02.api.letsencrypt.org`, the API of the chosen DNS provider and the name servers of the domain. The name of the box appears in public certificate logs |
 | Telegram, MQTT, remote access | `api.telegram.org`, the configured broker, `app.mupibox.de` |
 
 The operating system adds its own contacts, for example time synchronization
@@ -298,6 +358,22 @@ python3 scripts/verify-device-package.py \
   ../ng-device/BUILD-PROVENANCE.json
 ```
 
+### Unofficial TIDAL service
+
+The app MuPi TIDAL plays TIDAL with the family's own account through the
+unofficial Python library `tidalapi`. TIDAL has not approved it; parents use it
+at their own risk and confirm that in Admin.
+
+- Nothing runs until an app with the permission `tidal` is enabled and a
+  parent agrees in Admin. The system agent then installs the packages from
+  `internal/tidalapp/requirements.lock`, each checked against its checksum, and
+  starts `mupibox-tidal-app.service` as an unprivileged transient unit. No unit
+  file stays on the box.
+- The service refuses excerpts and encrypted streams. It does not decrypt
+  anything.
+- Nothing of `tidalapi` is part of the packages. Test the service with
+  `python3 -B scripts/tests/test_tidal_app_service.py`.
+
 If the C++/Qt builds run from a source archive in the isolated environment,
 record receipts against that exact archive, then transfer the output
 directories and receipts to the clean checkout. The assembler validates
@@ -339,6 +415,50 @@ manual listening-status marks, parental rules and per-profile history resets
 remain private; the shared playback position follows the existing Audible
 account conflict resolution. Real provider tests must verify switching,
 resume, and synchronization without leaking private positions.
+
+## App guests: Lost Notes and the links browser
+
+Two community apps run outside the touch interface as a systemd service of
+their own: Lost Notes and the browser of `community.mupi-links`. The interface
+embeds their window (`ui/qtquick/game/guest/GuestDisplay.qml`), the system
+agent starts them, and the backend holds the session.
+
+**Session.** `POST /api/plugin-apps/touch/links/open` stays open while a page
+is shown. The backend asks the agent (`links-guest`), and the agent runs
+`systemd-run` until the connection closes. The interface ends a guest with
+`POST /api/plugin-apps/touch/guests/close`: `XMLHttpRequest.abort()` keeps the
+connection open in Qt, so the guest would run on unseen. Permission, parental
+control, standby and approval are checked again every two seconds.
+
+**Removing the display.** The guest has to leave before its compositor is
+removed, and the `ShellSurfaceItem` must be declared before the
+`WaylandCompositor`. Both are needed; otherwise QtWayland crashes the whole
+interface. Neither shows in a test without QtWayland.
+
+**Links browser.** The service has its own user, no network, no devices, and
+an empty `/etc`, `/run`, `/var`, `/opt` and `/srv`. Its only way out is the
+socket of `internal/linkfilter` in `/run/mupibox-ng/links`: `CONNECT` to port
+443 of exactly the approved hosts, never to an address of the home network.
+The filter dials the address it has checked. A child may navigate on the host
+of the link (with and without `www.`). Further hosts only deliver parts of a
+page and are approved per link; those a page asked for in vain are offered to
+parents and are kept in memory only. Pages are muted: a route past the volume
+limits does not exist.
+
+Required packages: `qml6-module-qtwebengine` and `qml6-module-qtwayland-compositor`,
+Qt 6.8 or newer. Without them the app reports that it is unavailable.
+
+**Memory.** Raspberry Pi OS starts the kernel with `cgroup_disable=memory`.
+systemd accepts `MemoryMax=` there without any effect. `internal/memguard`
+therefore reads `/proc/meminfo` while a guest is open, more often the less is
+left (every 250 to 20 ms), and kills the guest when less than an eighth of the
+memory (64 to 200 MB) is available. The agent locks itself in memory for this
+(`LimitMEMLOCK=infinity`) and opens everything beforehand. Both matter: with a
+fixed interval and an evictable agent, ending a fast memory hog on a Pi 4 with
+1 GB took 44 to 129 seconds in four of six runs, with the whole box stalled for
+up to two minutes; with them it took two to seven seconds in all 29 runs.
+A link only opens with 330 MB available beyond that reserve. Web apps inside the
+interface are not covered.
 
 ## Community web app timers (initial SDK)
 

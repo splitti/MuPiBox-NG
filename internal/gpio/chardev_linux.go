@@ -307,3 +307,45 @@ func readFullGPIO(fd int, wake *wakeup.Wakeup, buf []byte) (int, error) {
 	}
 	return total, nil
 }
+
+// LevelLine is an input that is only ever asked for its current level.
+type LevelLine interface {
+	Level() (bool, error)
+	Close() error
+}
+
+// OpenLevelLine requests an input without edge events, for handshake lines
+// that toggle with every bus transfer and are polled.
+func (ChardevBackend) OpenLevelLine(chipPath string, offset int) (LevelLine, error) {
+	chip, err := os.OpenFile(chipPath, os.O_RDWR, 0)
+	if err != nil {
+		return nil, fmt.Errorf("open gpio chip %q: %w", chipPath, err)
+	}
+	defer chip.Close()
+
+	req := make([]byte, gpioHandleRequestSize)
+	binary.LittleEndian.PutUint32(req[0:4], uint32(offset))
+	binary.LittleEndian.PutUint32(req[256:260], uint32(gpioHandleRequestInput))
+	copy(req[324:356], []byte("mupibox-ng-input\x00"))
+	binary.LittleEndian.PutUint32(req[356:360], 1)
+	if _, _, errno := unix.Syscall(unix.SYS_IOCTL, chip.Fd(), uintptr(gpioGetLineHandleIOCTL), uintptr(unsafe.Pointer(&req[0]))); errno != 0 {
+		return nil, fmt.Errorf("gpio input ioctl on %q offset %d: %w", chipPath, offset, errno)
+	}
+	return &chardevLevelLine{chardevOutputLine{fd: int(binary.LittleEndian.Uint32(req[360:364]))}}, nil
+}
+
+// chardevLevelLine shares the handle's lifetime rules with the output line.
+type chardevLevelLine struct{ chardevOutputLine }
+
+func (l *chardevLevelLine) Level() (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return false, errLineClosed
+	}
+	data := make([]byte, gpioHandleDataSize)
+	if _, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(l.fd), uintptr(gpioGetLineValuesIOCTL), uintptr(unsafe.Pointer(&data[0]))); errno != 0 {
+		return false, fmt.Errorf("get gpio input value: %w", errno)
+	}
+	return data[0] != 0, nil
+}

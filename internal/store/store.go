@@ -306,6 +306,9 @@ type DisplaySettings struct {
 	// StatusHidden lists the status bar icons hidden on the touch display
 	// (volume, wifi, bluetooth, battery, clock); empty shows all.
 	StatusHidden []string `json:"status_hidden,omitempty"`
+	// StatusPower adds a switch-off symbol to the status bar; off by default.
+	// It is not part of StatusHidden, which older versions validate.
+	StatusPower bool `json:"status_power,omitempty"`
 	// ClockFormat controls only the status-bar clock (24h or 12h with AM/PM).
 	ClockFormat string `json:"clock_format,omitempty"`
 	// IdleOffMinutes is the legacy pre-Phase-48 field. Normalization migrates
@@ -564,6 +567,11 @@ type ParentalControlSettings struct {
 	CameraApprovedApps       []string              `json:"camera_approved_apps,omitempty"`
 	BlockOutputSelection     bool                  `json:"block_output_selection"`
 	BlockChildOfflineChanges bool                  `json:"block_child_offline_changes"`
+
+	// BlockedProvidersExtra exists only in the database: see
+	// splitBlockedProviders. In memory every known provider is in
+	// BlockedProviders.
+	BlockedProvidersExtra []string `json:"blocked_providers_extra,omitempty"`
 }
 
 var ValidParentalWeekdays = map[string]bool{
@@ -573,7 +581,7 @@ var ValidParentalWeekdays = map[string]bool{
 var ValidParentalProviders = map[string]bool{
 	"ard-sounds": true, "audible": true, "coloring-book": true, "games": true, "gallery": true, "jellyfin": true, "local-library": true,
 	"music-assistant": true, "nas-library": true, "piano": true, "podcast": true, "radio": true, "tonstudio": true,
-	"resume-list": true, "spotify": true, "tidal": true,
+	"resume-list": true, "spotify": true, "tidal": true, "audiobookshelf": true,
 }
 
 var parentalTimeRE = regexp.MustCompile(`^(?:[01][0-9]|2[0-3]):[0-5][0-9]$`)
@@ -771,6 +779,13 @@ type RFIDSettings struct {
 	DoubleScanRestart bool `json:"double_scan_restart"`
 	// OpenNowPlaying requests the full touchscreen player after a successful media scan.
 	OpenNowPlaying bool `json:"open_now_playing,omitempty"`
+	// RemoveAction: what lifting a media card does with the playback it
+	// started: "" (nothing), "pause" or "stop". Only chip readers can tell.
+	RemoveAction string `json:"remove_action,omitempty"`
+	// BusyPin and ResetPin: the PN5180's two GPIO lines (BCM numbers);
+	// 0 means the default wiring, GPIO 25 and 23.
+	BusyPin  int `json:"busy_pin,omitempty"`
+	ResetPin int `json:"reset_pin,omitempty"`
 }
 
 // RFIDReaderIdentity mirrors internal/rfid.DeviceIdentity field-for-field.
@@ -1153,7 +1168,9 @@ var restoreTables = []restoreTable{
 	{name: "spotify_artist_album_exclusions"},
 	{name: "radio_stations"},
 	{name: "external_content_items"},
+	{name: "audiobookshelf_content_items"},
 	{name: "rfid_bindings"},
+	{name: "rfid_bindings_extra"},
 	{name: "rfid_reward_cards"},
 	{name: "battery_samples"}, // local battery history travels with database backup
 }
@@ -1205,6 +1222,7 @@ var portableContentTables = map[string]bool{
 	"navigation_nodes": true, "navigation_labels": true,
 	"spotify_content_items": true, "spotify_artist_album_exclusions": true,
 	"radio_stations": true, "external_content_items": true,
+	"audiobookshelf_content_items": true,
 	"media_favorites": true,
 	// Keep fetched Spotify album/artist listings so another box can render
 	// selected releases without immediately crawling the Spotify Web API.
@@ -2453,6 +2471,14 @@ SELECT id,row_id,provider_type,provider_id,provider_uri,provider_name,display_na
         )`); err != nil {
 		return fmt.Errorf("audible cloud positions table: %w", err)
 	}
+	// Audiobookshelf tiles and cards, outside the numbered chain for another
+	// reason: a higher schema number would keep every older version from
+	// starting, and 1.1.3 must stay a way back. Purely additive as well.
+	for _, q := range append(audiobookshelfContentSchema, rfidExtraSchema) {
+		if _, err := s.db.Exec(q); err != nil {
+			return fmt.Errorf("audiobookshelf tables: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -3136,8 +3162,11 @@ func ValidateBoxSettings(v BoxSettings) error {
 	if v.RFID.DebounceMS < 0 || v.RFID.DebounceMS > 60000 {
 		return errors.New("rfid.debounce_ms must be 0..60000")
 	}
-	if v.RFID.SelectedReaderType != "" && v.RFID.SelectedReaderType != "hid-keyboard-wedge" && v.RFID.SelectedReaderType != "pn532-uart" && v.RFID.SelectedReaderType != "rc522-spi" && v.RFID.SelectedReaderType != "pn532-gpio-uart" && v.RFID.SelectedReaderType != "pn532-spi" {
-		return errors.New("rfid.selected_reader_type must be hid-keyboard-wedge, pn532-uart, pn532-gpio-uart, pn532-spi or rc522-spi")
+	if v.RFID.RemoveAction != "" && v.RFID.RemoveAction != "pause" && v.RFID.RemoveAction != "stop" {
+		return errors.New("invalid RFID card removal action")
+	}
+	if v.RFID.SelectedReaderType != "" && v.RFID.SelectedReaderType != "hid-keyboard-wedge" && v.RFID.SelectedReaderType != "pn532-uart" && v.RFID.SelectedReaderType != "rc522-spi" && v.RFID.SelectedReaderType != "pn532-gpio-uart" && v.RFID.SelectedReaderType != "pn532-spi" && v.RFID.SelectedReaderType != "pn532-i2c" && v.RFID.SelectedReaderType != "pn5180-spi" {
+		return errors.New("rfid.selected_reader_type must be hid-keyboard-wedge, pn532-uart, pn532-gpio-uart, pn532-spi, pn532-i2c, pn5180-spi or rc522-spi")
 	}
 	// pins tracks every GPIO line claimed by an enabled subsystem: they
 	// all live on the same physical gpiochip0 address space, so a
@@ -3206,9 +3235,37 @@ func ValidateBoxSettings(v BoxSettings) error {
 			v.MuPiHAT.AudioEnabled && (pin.Pin == 16 || pin.Pin == 18 || pin.Pin == 19 || pin.Pin == 21) {
 			return errors.New("headphone detector GPIO is reserved by power or audio hardware")
 		}
-		if v.RFID.Enabled && ((v.RFID.SelectedReaderType == "rc522-spi" || v.RFID.SelectedReaderType == "pn532-spi") && pin.Pin >= 7 && pin.Pin <= 11 ||
-			v.RFID.SelectedReaderType == "pn532-gpio-uart" && (pin.Pin == 14 || pin.Pin == 15)) {
+		if v.RFID.Enabled && ((v.RFID.SelectedReaderType == "rc522-spi" || v.RFID.SelectedReaderType == "pn532-spi" || v.RFID.SelectedReaderType == "pn5180-spi") && pin.Pin >= 7 && pin.Pin <= 11 ||
+			v.RFID.SelectedReaderType == "pn532-gpio-uart" && (pin.Pin == 14 || pin.Pin == 15) ||
+			v.RFID.SelectedReaderType == "pn532-i2c" && (pin.Pin == 2 || pin.Pin == 3)) {
 			return errors.New("headphone detector GPIO is reserved by RFID")
+		}
+	}
+	for _, pin := range []int{v.RFID.BusyPin, v.RFID.ResetPin} {
+		if pin != 0 && (pin < 2 || pin > 27 || pin >= 7 && pin <= 11) {
+			return errors.New("rfid.busy_pin and rfid.reset_pin must be free BCM header GPIOs, not the SPI pins 7..11")
+		}
+	}
+	if v.RFID.Enabled && v.RFID.SelectedReaderType == "pn5180-spi" {
+		busy, reset := v.RFID.BusyPin, v.RFID.ResetPin
+		if busy == 0 {
+			busy = 25
+		}
+		if reset == 0 {
+			reset = 23
+		}
+		for _, pin := range []int{busy, reset} {
+			if (v.MuPiHAT.Enabled || v.OnOffShim.Enabled) && (pin == 4 || pin == 17) ||
+				v.MuPiHAT.Enabled && (pin == 2 || pin == 3) ||
+				v.MuPiHAT.AudioEnabled && (pin == 16 || pin == 18 || pin == 19 || pin == 21) {
+				return fmt.Errorf("gpio pin %d is reserved by power or audio hardware", pin)
+			}
+		}
+		if err := claim("rfid_busy", busy); err != nil {
+			return err
+		}
+		if err := claim("rfid_reset", reset); err != nil {
+			return err
 		}
 	}
 	if v.Rotary.Enabled {
@@ -3654,6 +3711,7 @@ func normalizeBoxSettings(v *BoxSettings) {
 		}
 		window.Weekdays = days
 	}
+	mergeBlockedProviders(&v.ParentalControl)
 	if len(v.ParentalControl.BlockedProviders) > 0 {
 		seen := map[string]bool{}
 		normalized := make([]string, 0, len(v.ParentalControl.BlockedProviders))
@@ -4238,6 +4296,7 @@ func (s *Store) saveBoxSettings(v BoxSettings, updateSpotifyTerms bool) error {
 	if err := ValidateBoxSettings(v); err != nil {
 		return err
 	}
+	splitBlockedProviders(&v.ParentalControl)
 	s.invalidateBoxSettingsCache()
 	err := s.saveStructSetting("box.settings", v)
 	s.invalidateBoxSettingsCache()
@@ -5354,7 +5413,7 @@ func (s *Store) LatestUnfinishedProgressInContext(provider, accountID, contextID
 
 // LatestFolderProgressMediaID implements the controller's scoped folder lookup.
 func (s *Store) LatestFolderProgressMediaID(provider, accountID, contextID string) (string, bool, error) {
-	if provider != "local" && provider != "nas" {
+	if provider != "local" && provider != "nas" && provider != "usb" {
 		return "", false, nil
 	}
 	p, found, err := s.LatestUnfinishedProgressInContext(provider, accountID, contextID)

@@ -15,7 +15,7 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
-CORE = {"mupibox", "mupibox-system-agent", "mupibox-updater", "mupi-update", "mupibox-boot-confirm"}
+CORE = {"mupibox", "mupibox-system-agent", "mupibox-updater", "mupi-update", "mupibox-boot-confirm", "mupibox-classic-migrate", "mupibox-acme"}
 MAX_FILE = 100 * 1024 * 1024
 
 def require(ok, message):

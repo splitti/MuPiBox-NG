@@ -22,7 +22,21 @@ import (
 	"mupibox/internal/store"
 )
 
-const adminSessionCookie = "mupibox_admin_session"
+// Browsers keep cookies per host, not per port, and never let a plain HTTP page
+// replace a Secure cookie. With one name for both, a login at :8444 would
+// silently block every later login at :8090.
+const (
+	adminSessionCookie    = "mupibox_admin_session_http"
+	adminSessionCookieTLS = "mupibox_admin_session"
+)
+
+func adminSessionCookieName(r *http.Request) string {
+	if r.TLS != nil {
+		return adminSessionCookieTLS
+	}
+	return adminSessionCookie
+}
+
 const passwordIterations = 210000
 
 type adminSessionStore struct {
@@ -85,6 +99,9 @@ func validateAdminPassword(password string) error {
 	}
 	return nil
 }
+
+// HashMigrationAdminPassword uses the same policy and verifier as normal setup.
+func HashMigrationAdminPassword(password string) (string, error) { return hashAdminPassword(password) }
 
 func hashAdminPassword(password string) (string, error) {
 	if err := validateAdminPassword(password); err != nil {
@@ -155,7 +172,7 @@ func (a *API) newAdminSession(w http.ResponseWriter, r *http.Request) error {
 	if err = a.Store.SaveAdminSession(adminCookieDigest(hash, token), expires); err != nil {
 		return err
 	}
-	http.SetCookie(w, &http.Cookie{Name: adminSessionCookie, Value: token, Path: "/", Expires: expires, MaxAge: 12 * 60 * 60, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: adminSessionCookieName(r), Value: token, Path: "/", Expires: expires, MaxAge: 12 * 60 * 60, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
 	return nil
 }
 
@@ -168,22 +185,44 @@ func (a *API) clearAdminSessions(w http.ResponseWriter, r *http.Request) error {
 	if err := a.Store.ClearAdminSessions(); err != nil {
 		return err
 	}
-	http.SetCookie(w, &http.Cookie{Name: adminSessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: adminSessionCookieName(r), Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
 	return nil
 }
 
 // The password verifier is the HMAC key. A changed password immediately
 // invalidates every older cookie, including after a database restore.
 func (a *API) adminAuthenticatedWithHash(r *http.Request, hash string) bool {
+	return a.activeAdminCookie(r, hash) != nil
+}
+
+// activeAdminCookie returns the cookie of a valid session. Either name counts:
+// a login over HTTP also holds at :8444, and an outdated cookie of one name
+// must not hide a valid one of the other.
+func (a *API) activeAdminCookie(r *http.Request, hash string) *http.Cookie {
 	if a.Store == nil || hash == "" {
-		return false
+		return nil
 	}
-	cookie, err := r.Cookie(adminSessionCookie)
-	if err != nil || len(cookie.Value) != 43 {
-		return false
+	for _, name := range []string{adminSessionCookie, adminSessionCookieTLS} {
+		cookie, err := r.Cookie(name)
+		if err != nil || len(cookie.Value) != 43 {
+			continue
+		}
+		if active, err := a.Store.HasAdminSession(adminCookieDigest(hash, cookie.Value), time.Now()); err == nil && active {
+			return cookie
+		}
 	}
-	active, err := a.Store.HasAdminSession(adminCookieDigest(hash, cookie.Value), time.Now())
-	return err == nil && active
+	return nil
+}
+
+func (a *API) adminCookie(r *http.Request) (*http.Cookie, error) {
+	hash, _, err := a.adminPasswordHash()
+	if err != nil {
+		return nil, err
+	}
+	if cookie := a.activeAdminCookie(r, hash); cookie != nil {
+		return cookie, nil
+	}
+	return nil, http.ErrNoCookie
 }
 func (a *API) adminAuthenticated(r *http.Request) bool {
 	hash, protected, err := a.adminPasswordHash()

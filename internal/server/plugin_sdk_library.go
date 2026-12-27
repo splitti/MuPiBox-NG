@@ -11,6 +11,9 @@ import (
 )
 
 func sdkLibraryProvider(f library.Folder) string {
+	if isUSBSource(f.Source) {
+		return usbProvider
+	}
 	if f.Source != "" || (len(f.Tracks) > 0 && f.Tracks[0].Provider == "nas") {
 		return "nas-library"
 	}
@@ -60,13 +63,14 @@ func (a *API) handlePluginSDKLibrary(w http.ResponseWriter, r *http.Request, met
 		q := strings.ToLower(strings.TrimSpace(input.Query))
 		localAllowed := a.pluginSDKParentalAllowed("local-library") == nil
 		nasAllowed := a.pluginSDKParentalAllowed("nas-library") == nil
+		usbAllowed := a.pluginSDKParentalAllowed(usbProvider) == nil
 		results := make([]map[string]any, 0, 100)
 		start := min(input.Offset, len(lib.Folders))
 		end := start + min(500, len(lib.Folders)-start)
 		i := start
 		for ; i < end && len(results) < limit; i++ {
 			f := lib.Folders[i]
-			if len(f.Tracks) == 0 || !sdkLibraryID(f.ID) || (sdkLibraryProvider(f) == "local-library" && !localAllowed || sdkLibraryProvider(f) == "nas-library" && !nasAllowed) {
+			if len(f.Tracks) == 0 || !sdkLibraryID(f.ID) || (sdkLibraryProvider(f) == "local-library" && !localAllowed || sdkLibraryProvider(f) == "nas-library" && !nasAllowed || sdkLibraryProvider(f) == usbProvider && !usbAllowed) {
 				continue
 			}
 			if q != "" && !strings.Contains(strings.ToLower(f.Name), q) {

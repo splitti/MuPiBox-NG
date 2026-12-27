@@ -459,6 +459,7 @@ func (a *API) rescanNASLibrary() (scanError error) {
 		}
 		next = combined
 	}
+	keepUSBFolders(next, a.Library)
 	a.Library = next
 	a.libraryMu.Unlock()
 	if a.Player != nil {
@@ -561,6 +562,9 @@ func (a *API) nasSourceFolders(sourceRef string) []library.Folder {
 	lib := a.librarySnapshot()
 	if lib == nil {
 		return nil
+	}
+	if isUSBSource(sourceRef) {
+		return usbFolders(lib, sourceRef)
 	}
 	id, relative, err := store.ParseNASSourceRef(sourceRef)
 	if err != nil {
@@ -701,7 +705,12 @@ func (a *API) nasBrowseChildren(sourceRef, relative string) (nasBrowseResponse, 
 func (a *API) nasBrowseChildrenSorted(sourceRef, relative, mode string) (nasBrowseResponse, error) {
 	language := a.boxLanguage()
 	resp := nasBrowseResponse{ParentType: "nas-folder", ParentID: relative, Items: []nasBrowseItem{}, Complete: true}
-	if _, _, err := store.ParseNASSourceRef(sourceRef); err != nil {
+	if _, _, err := store.ParseNASSourceRef(sourceRef); isUSBSource(sourceRef) {
+		// Every way into a stick passes here, the older NAS route included.
+		if !a.usbMediaVisible() {
+			return resp, fmt.Errorf("USB medium not available")
+		}
+	} else if err != nil {
 		return resp, err
 	}
 	clean, err := safeNASRelative(relative)

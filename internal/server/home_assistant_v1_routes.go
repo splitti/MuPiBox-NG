@@ -102,6 +102,7 @@ func (a *API) registerHomeAssistantV1Routes(mux *http.ServeMux) {
 	})
 
 	a.registerHAPoweroffTimerRoute(mux)
+	a.registerHAPlaybackSleepTimerRoute(mux)
 	a.registerHAFavoritesRoutes(mux)
 	a.registerHAAppTimeRoutes(mux)
 	a.registerHAUserProfileRoutes(mux)
@@ -248,7 +249,7 @@ func (a *API) registerHomeAssistantV1Routes(mux *http.ServeMux) {
 			capabilities = append(capabilities, "sleep_timer")
 		}
 		if a.Store != nil {
-			capabilities = append(capabilities, "parental_app_time", "parental_app_time_settings", "media_browser", "provider_status", "users", "users_select")
+			capabilities = append(capabilities, "parental_app_time", "parental_app_time_settings", "media_browser", "provider_status", "users", "users_select", "playback_sleep_timer")
 		}
 		if a.librarySnapshot() != nil {
 			capabilities = append(capabilities, "library_refresh")
@@ -487,6 +488,7 @@ func (a *API) smartHomeState(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		payload["sleep_timer"] = timer
+		payload["playback_sleep_timer"] = a.haPlaybackSleepTimerAt(time.Now())
 		payload["parental_app_time"] = haAppTimeState(a.parentalStatusAt(time.Now()))
 		payload["user"] = haActiveUser(a.haUserProfiles())
 		if settings, ok, err := a.Store.LoadBoxSettings(); err == nil && ok {

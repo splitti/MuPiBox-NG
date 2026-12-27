@@ -28,10 +28,11 @@ type pluginSDKCapability struct {
 // Keep this inventory in sync with pluginAppRunnerScript's method allowlist.
 // The repository check in scripts/check_plugin_sdk_methods.py guards parity.
 var pluginSDKCapabilities = []pluginSDKCapability{
-	{Method: "host.context"}, {Method: "host.capabilities"}, {Method: "app.exit"},
+	{Method: "host.context"}, {Method: "host.capabilities"}, {Method: "app.status"}, {Method: "app.exit"},
 	{Method: "storage.get", Permission: "storage"}, {Method: "storage.set", Permission: "storage"},
 	{Method: "config.get", Permission: "storage"},
 	{Method: "timer.set", Permission: "timers", TouchOnly: true}, {Method: "timer.list", Permission: "timers", TouchOnly: true}, {Method: "timer.cancel", Permission: "timers", TouchOnly: true},
+	{Method: "statusbar.set", TouchOnly: true}, {Method: "statusbar.clear", TouchOnly: true},
 	{Method: "audio.note", Permission: "audio"}, {Method: "audio.chord", Permission: "audio"},
 	{Method: "audio.clip", Permission: "audio"}, {Method: "audio.sample.prepare", Permission: "audio"},
 	{Method: "audio.sample.play", Permission: "audio"}, {Method: "audio.sample.stop", Permission: "audio"},
@@ -70,6 +71,11 @@ var pluginSDKCapabilities = []pluginSDKCapability{
 	{Method: "weather.forecast", Permission: "weather"},
 	{Method: "homeassistant.list", Permission: "homeassistant"},
 	{Method: "homeassistant.command", Permission: "homeassistant"},
+	{Method: "wled.list", Permission: "wled"},
+	{Method: "wled.command", Permission: "wled"},
+	{Method: "audiobookshelf.books", Permission: "audiobookshelf"},
+	{Method: "audiobookshelf.cover", Permission: "audiobookshelf"},
+	{Method: "audiobookshelf.play", Permission: "audiobookshelf"},
 	{Method: "device.info", Permission: "device-status"},
 	{Method: "device.system", Permission: "device-status"},
 	{Method: "device.display", Permission: "device-status"},
@@ -264,6 +270,8 @@ func (a *API) handlePluginSDKPlayback(w http.ResponseWriter, r *http.Request, me
 			provider = "local-library"
 		case "nas":
 			provider = "nas-library"
+		case "usb":
+			provider = usbProvider
 		case "optical":
 			provider = "local-library"
 		}
@@ -429,6 +437,9 @@ func pluginSDKMetrics() map[string]any {
 }
 
 func (a *API) pluginSDKParentalAllowed(provider string) error {
+	if provider == usbProvider && !a.usbMediaVisible() {
+		return errors.New("USB media are not available to this profile")
+	}
 	if provider == "nas-library" {
 		if err := a.parentalPlaybackAllowed("local-library"); err != nil {
 			return err

@@ -28,6 +28,7 @@ jobs:
         run: |
           go mod download
           go mod verify
+          (cd cmd/mupibox-acme && go mod download && go mod verify)
           go test -count=1 -timeout=240s ./...
           go vet ./...
       - name: Language, installer and package regressions

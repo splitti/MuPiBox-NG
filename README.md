@@ -150,7 +150,8 @@ Your imagination determines what your MuPiBox becomes.
 - Independent day/night theme selection, portrait layout and improvements to Classic and Phoniebox-style interfaces.
 - WireGuard-assisted NAS access, WLAN roaming, playback recovery and Bluetooth/audio routing improvements.
 
-Direct experimental TIDAL and YouTube Music providers are not included.
+TIDAL is available through the optional community app MuPi TIDAL. It is unofficial
+and used at your own risk. A direct YouTube Music provider is not included.
 Native and separately hosted companion app releases are independent of this
 source tree. Official signed device releases are identified by the release
 channels linked above; availability is not implied by a source version.

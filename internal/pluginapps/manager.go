@@ -118,6 +118,9 @@ type Manifest struct {
 	AdminSettings      *AdminSettingsSpec `json:"adminSettings,omitempty"`
 	Admin              *AdminSurface      `json:"admin,omitempty"`
 	PermissionReasons  map[string]string  `json:"permissionReasons,omitempty"`
+	StatusBar          *StatusBar         `json:"statusBar,omitempty"`
+	Requires           *Requires          `json:"requires,omitempty"`
+	Integrations       []Integration      `json:"integrations,omitempty"`
 }
 type App struct {
 	Manifest
@@ -148,11 +151,11 @@ func validPath(s string) bool {
 // Never accept undeclared capabilities merely because an Admin approved them.
 var allowedPermissions = map[string]bool{
 	"storage": true, "controller": true, "audio": true, "camera": true, "photo-save": true, "photo-import": true,
-	"shared-assets": true, "links": true, "homeassistant": true, "timers": true, "weather": true,
+	"shared-assets": true, "links": true, "homeassistant": true, "timers": true, "weather": true, "wled": true, "audiobookshelf": true,
 	"device-status": true, "playback": true, "playback-control": true, "media-library": true, "media-library-control": true, "optical-media": true, "cover-art": true, "coloring-pages": true,
 }
 
-const permissionNames = "storage, controller, audio, camera, photo-save, photo-import, shared-assets, links, homeassistant, timers, weather, device-status, playback, playback-control, media-library, media-library-control, optical-media, cover-art, coloring-pages"
+const permissionNames = "storage, controller, audio, camera, photo-save, photo-import, shared-assets, links, homeassistant, timers, weather, device-status, playback, playback-control, media-library, media-library-control, optical-media, cover-art, coloring-pages, wled, audiobookshelf"
 
 // ValidatePermissions runs before any package is unpacked, so an invalid
 // manifest cannot create an installed directory or replace an existing app.
@@ -249,6 +252,12 @@ func validateManifest(a Manifest, assets map[string]bool, notes bool) error {
 	}
 	if a.StoreCategory != "" && !ValidStoreCategory(a.StoreCategory) || a.Category != "" && !ValidCategory(a.Category) || a.Display.Background != "" && !ValidBackground(a.Display.Background) {
 		return errors.New("invalid plugin category/background")
+	}
+	if err := validateStatusBar(a); err != nil {
+		return err
+	}
+	if err := validateIntegrations(a); err != nil {
+		return err
 	}
 	if len(a.GalleryDirectories) > 8 {
 		return errors.New("too many gallery directories")
@@ -463,7 +472,14 @@ func scanArchiveForRuntime(blob []byte, notes bool) (scanned, error) {
 	return result, nil
 }
 func Inspect(blob []byte) (Manifest, error) { s, err := scanArchive(blob); return s.manifest, err }
-func (m *Manager) Install(blob []byte, approved []string) (App, error) {
+
+// InstallOptions carries what only the box knows about an installation.
+type InstallOptions struct {
+	// StartDisabled is asked for a new app; updates keep their state.
+	StartDisabled func(Manifest) bool
+}
+
+func (m *Manager) Install(blob []byte, approved []string, options ...InstallOptions) (App, error) {
 	s, err := scanArchive(blob)
 	if err != nil {
 		return App{}, err
@@ -471,10 +487,10 @@ func (m *Manager) Install(blob []byte, approved []string) (App, error) {
 	if s.manifest.ID == NotesID {
 		return App{}, errors.New("Lost Notes installs through the signed Qt catalog")
 	}
-	return m.install(s, approved, false)
+	return m.install(s, approved, false, options...)
 }
 
-func (m *Manager) install(s scanned, approved []string, updateOnly bool) (App, error) {
+func (m *Manager) install(s scanned, approved []string, updateOnly bool, options ...InstallOptions) (App, error) {
 	var empty App
 	if err := ValidatePermissions(approved); err != nil {
 		return empty, fmt.Errorf("invalid permission approval: %w", err)
@@ -482,8 +498,15 @@ func (m *Manager) install(s scanned, approved []string, updateOnly bool) (App, e
 	if !SamePermissions(approved, s.manifest.Permissions) {
 		return empty, errors.New("manifest permissions not explicitly approved")
 	}
+	// <id>.previous is the name of a replaced version.
+	if strings.HasSuffix(s.manifest.ID, previousSuffix) {
+		return empty, errors.New("reserved app ID")
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := m.recoverLocked(s.manifest.ID); err != nil {
+		return empty, err
+	}
 	// Check under the same lock as Remove and the package replacement.
 	if updateOnly {
 		current, err := m.Lookup(s.manifest.ID)
@@ -494,7 +517,7 @@ func (m *Manager) install(s scanned, approved []string, updateOnly bool) (App, e
 	if err := os.MkdirAll(m.appsDir(), 0700); err != nil {
 		return empty, err
 	}
-	staged, err := os.MkdirTemp(m.appsDir(), ".install-")
+	staged, err := os.MkdirTemp(m.appsDir(), stagedPrefix)
 	if err != nil {
 		return empty, err
 	}
@@ -566,8 +589,19 @@ func (m *Manager) install(s scanned, approved []string, updateOnly bool) (App, e
 			return empty, err
 		}
 	}
-	old := target + ".previous"
-	_ = os.RemoveAll(old) // leftover rollback snapshot is no longer active
+	if _, err := os.Stat(target); os.IsNotExist(err) {
+		for _, o := range options {
+			if o.StartDisabled != nil && o.StartDisabled(s.manifest) {
+				if err := os.WriteFile(filepath.Join(staged, ".disabled"), []byte("disabled"), 0600); err != nil {
+					return empty, err
+				}
+			}
+		}
+	}
+	if err := syncTree(staged); err != nil {
+		return empty, err
+	}
+	old := target + previousSuffix
 	if _, err := os.Stat(target); err == nil {
 		if err := os.Rename(target, old); err != nil {
 			return empty, err
@@ -583,7 +617,12 @@ func (m *Manager) install(s scanned, approved []string, updateOnly bool) (App, e
 		}
 		return empty, err
 	}
-	_ = os.RemoveAll(old)
+	// The old version goes only once the new one is safely in place.
+	if err := syncDir(m.appsDir()); err != nil {
+		log.Printf("CommunityApps: keeping the previous version of %s until the next start: %v", s.manifest.ID, err)
+	} else {
+		_ = os.RemoveAll(old)
+	}
 	_, disabledErr := os.Stat(filepath.Join(target, ".disabled"))
 	return App{Manifest: s.manifest, Enabled: os.IsNotExist(disabledErr), Settings: m.presentation(s.manifest)}, nil
 }
@@ -648,6 +687,25 @@ func (m *Manager) File(id, asset string) (string, error) {
 	if !app.Enabled {
 		return "", os.ErrPermission
 	}
+	return m.regularFile(id, asset)
+}
+
+// CoverFile finds the declared cover of an app, whether it is enabled or not.
+func (m *Manager) CoverFile(id string) (string, error) {
+	if !CheckID(id) {
+		return "", os.ErrNotExist
+	}
+	app, err := m.Lookup(id)
+	if err != nil {
+		return "", err
+	}
+	if app.Cover == "" || !validPath(app.Cover) {
+		return "", os.ErrNotExist
+	}
+	return m.regularFile(id, app.Cover)
+}
+
+func (m *Manager) regularFile(id, asset string) (string, error) {
 	full := filepath.Join(m.appsDir(), id, filepath.FromSlash(asset))
 	fi, err := os.Lstat(full)
 	if err != nil {
@@ -701,8 +759,24 @@ func (m *Manager) Remove(id string) error {
 	if _, err := m.Lookup(id); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(filepath.Join(m.appsDir(), id)); err != nil {
+	// A leftover old version would otherwise come back at the next start.
+	if err := os.RemoveAll(filepath.Join(m.appsDir(), id+previousSuffix)); err != nil {
 		return err
+	}
+	// Renamed first, so that a power cut cannot leave half an app behind.
+	trash, err := os.MkdirTemp(m.appsDir(), removedPrefix)
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(filepath.Join(m.appsDir(), id), filepath.Join(trash, id)); err != nil {
+		_ = os.Remove(trash)
+		return err
+	}
+	if err := os.RemoveAll(trash); err != nil {
+		log.Printf("CommunityApps: files of %s are deleted at the next start: %v", id, err)
+	}
+	if err := os.Remove(m.statusBarGrantPath(id)); err != nil && !os.IsNotExist(err) {
+		log.Printf("CommunityApps: could not withdraw the status bar approval: %v", err)
 	}
 	if err := m.clearAutostartLocked(id); err != nil {
 		log.Printf("CommunityApps: could not clear removed autostart selection: %v", err)

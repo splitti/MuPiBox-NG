@@ -37,6 +37,8 @@ esac
 STATE_DIR="/var/lib/mupibox-ng/updates"
 TARGET_VERSION=""
 FINAL_REBOOT_REQUIRED=0
+MIGRATION_STAGE="${MUPIBOX_MIGRATION_STAGE:-0}"
+[[ "$MIGRATION_STAGE" == 0 || "$MIGRATION_STAGE" == 1 ]] || exit 2
 BOOTSTRAP_DISPLAY_PID="${MUPIBOX_BOOTSTRAP_DISPLAY_PID:-}"
 BOOTSTRAP_DIR="${MUPIBOX_BOOTSTRAP_DIR:-}"
 GRAPHICAL_DISPLAY_ACTIVE=0
@@ -72,7 +74,7 @@ $target_line
 JSON
     mv "$STATE_DIR/status.json.tmp" "$STATE_DIR/status.json"
     chmod 0644 "$STATE_DIR/status.json"
-    if [[ "$GRAPHICAL_DISPLAY_ACTIVE" != "1" && -w /dev/tty1 ]]; then
+    if [[ "$MIGRATION_STAGE" == 0 && "$GRAPHICAL_DISPLAY_ACTIVE" != "1" && -w /dev/tty1 ]]; then
         local shown_progress="$progress"
         [[ "$shown_progress" =~ ^[0-9]+$ ]] || shown_progress=0
         (( shown_progress < 0 )) && shown_progress=0
@@ -283,7 +285,11 @@ echo "Release version: $VERSION"
 # shellcheck source=/dev/null
 source "$PAYLOAD_DIR/scripts/dietpi-network-preflight.sh"
 mupibox_require_dietpi_network || exit 1
-mupibox_configure_wifi_country "${MUPIBOX_WIFI_COUNTRY:-}"
+if [[ "$MIGRATION_STAGE" == 1 ]]; then
+    echo "Migration: preserving the current Wi-Fi country."
+else
+    mupibox_configure_wifi_country "${MUPIBOX_WIFI_COUNTRY:-}"
+fi
 
 # MuPiBox is an appliance UI, not a desktop session. Qt EGLFS requires the
 # Raspberry Pi KMS/DRM stack, while tty1 must stay free of kernel/getty text.
@@ -312,7 +318,10 @@ fi
 if ! getent group spi >/dev/null; then
     groupadd --system spi
 fi
-for group in audio video render input tty dialout netdev bluetooth gpio spi cdrom; do
+if ! getent group i2c >/dev/null; then
+    groupadd --system i2c
+fi
+for group in audio video render input tty dialout netdev bluetooth gpio spi i2c cdrom; do
     if getent group "$group" >/dev/null; then
         usermod -a -G "$group" mupibox
     fi
@@ -320,6 +329,23 @@ done
 if [[ -f "$PAYLOAD_DIR/deploy/91-mupibox-rc522-spi.rules" ]]; then
     install -D -m 0644 "$PAYLOAD_DIR/deploy/91-mupibox-rc522-spi.rules" /etc/udev/rules.d/91-mupibox-rc522-spi.rules
     udevadm control --reload-rules >/dev/null 2>&1 || true
+fi
+if [[ -f "$PAYLOAD_DIR/deploy/69-mupibox-bt-input.rules" ]]; then
+    install -D -m 0644 "$PAYLOAD_DIR/deploy/69-mupibox-bt-input.rules" /etc/udev/rules.d/69-mupibox-bt-input.rules
+    rm -f /etc/udev/rules.d/93-mupibox-bt-input.rules   # 1.2.0 test builds: had no effect
+    udevadm control --reload-rules >/dev/null 2>&1 || true
+    udevadm trigger --subsystem-match=input >/dev/null 2>&1 || true
+fi
+if [[ -f "$PAYLOAD_DIR/deploy/dhclient-additional" && -d /etc/dhcp ]]; then
+    install -D -m 0644 "$PAYLOAD_DIR/deploy/dhclient-additional" /etc/dhcp/dhclient-enter-hooks.d/zz-mupibox-additional
+fi
+if [[ -f "$PAYLOAD_DIR/deploy/92-mupibox-pn532-i2c.rules" ]]; then
+    install -D -m 0644 "$PAYLOAD_DIR/deploy/92-mupibox-pn532-i2c.rules" /etc/udev/rules.d/92-mupibox-pn532-i2c.rules
+    install -d -m 0755 /etc/modules-load.d
+    echo i2c-dev > /etc/modules-load.d/mupibox-pn532-i2c.conf
+    modprobe i2c-dev >/dev/null 2>&1 || true
+    udevadm control --reload-rules >/dev/null 2>&1 || true
+    udevadm trigger --subsystem-match=i2c-dev >/dev/null 2>&1 || true
 fi
 install -d -m 0755 -o mupibox -g mupibox /usr/local/lib/mupibox-ng /srv/mupibox/music
 install -d -m 0775 -o mupibox -g mupibox /srv/mupibox/CommunityApps
@@ -349,7 +375,7 @@ mv "$PAYLOAD_DIR" "$RELEASE_DIR"
 ln -sfn "$RELEASE_DIR" "$RELEASE_ROOT/current.tmp"
 mv -T "$RELEASE_ROOT/current.tmp" "$RELEASE_ROOT/current"
 # Configure the lightweight NG SSH login on fresh DietPi installations.
-if [[ -f "$RELEASE_DIR/scripts/install-shell-profile.sh" ]]; then
+if [[ "$MIGRATION_STAGE" == 0 && -f "$RELEASE_DIR/scripts/install-shell-profile.sh" ]]; then
     bash "$RELEASE_DIR/scripts/install-shell-profile.sh"
 fi
 bash "$RELEASE_DIR/scripts/sync-coloring-pages.sh" "$RELEASE_DIR"
@@ -415,7 +441,9 @@ cat >"$STATE_DIR/display-meta.json" <<JSON
 JSON
 chmod 0644 "$STATE_DIR/display-meta.json"
 
-if systemctl start mupibox-update-display.service >/dev/null 2>&1; then
+if [[ "$MIGRATION_STAGE" == 1 ]]; then
+    echo "Migration: leaving graphical services stopped until data import."
+elif systemctl start mupibox-update-display.service >/dev/null 2>&1; then
     sleep 1
     if systemctl is-active --quiet mupibox-update-display.service; then
         GRAPHICAL_DISPLAY_ACTIVE=1
@@ -450,6 +478,12 @@ bash "$RELEASE_DIR/scripts/install-sendspin-player.sh" || echo "WARNING: Sendspi
 # (for example while synchronizing TTS voices). The service itself runs as the
 # unprivileged mupibox user, so normalize ownership after all root-side setup.
 chown -R mupibox:mupibox /var/lib/mupibox-ng
+
+if [[ "$MIGRATION_STAGE" == 1 ]]; then
+    write_status "migrating" "installation staged; awaiting Classic import" "running" 90
+    echo "NG installation staged. The migration script owns service activation and reboot."
+    exit 0
+fi
 
 write_status "restarting" "starting MuPiBox services" "running" 90
 echo "== 11/13 Starting services =="

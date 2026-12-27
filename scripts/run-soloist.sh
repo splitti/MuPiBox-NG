@@ -48,9 +48,16 @@ case "$volume" in
   ''|*[!0-9]*) volume=30 ;;
 esac
 
+# Soloist keeps the key itself, so it does not appear in the process list.
+# Releases without this command still need it as an argument.
+set --
+if ! printf '%s\n' "$api_key" | /usr/local/lib/mupibox-ng/soloist setup-api-key --data-dir "$state/soloist-data" >/dev/null 2>&1; then
+  set -- --api-key "$api_key"
+fi
+
 exec /usr/local/lib/mupibox-ng/soloist \
   --device-name "$(hostname)" \
-  --api-key "$api_key" \
+  "$@" \
   --data-dir "$state/soloist-data" \
   --cache-dir "$state/soloist-cache" \
   --cache-size 100 \

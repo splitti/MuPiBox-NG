@@ -39,6 +39,31 @@ func TestAdminContentSecurityPolicyPermitsOnlySameHostTerminalWebsocket(t *testi
 	}
 }
 
+// Configured names and the name of a public certificate need the same.
+func TestContentSecurityPolicyPermitsAcceptedNames(t *testing.T) {
+	handler := RejectForeignHostsExcept((&API{}).Handler(), func(name string) bool { return name == "mupibox.example.org" }, "box.example.net")
+	for host, want := range map[string]string{
+		"mupibox.example.org:8444":        "ws://mupibox.example.org:8444 wss://mupibox.example.org:8444;",
+		"box.example.net":                 "ws://box.example.net wss://box.example.net;",
+		"mupibox.example.org:1;img-src *": "ws://localhost wss://localhost;",
+	} {
+		r := httptest.NewRequest(http.MethodGet, "https://placeholder/admin/", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if policy := w.Header().Get("Content-Security-Policy"); w.Code != 200 || !strings.Contains(policy, "connect-src 'self' "+want) || strings.Contains(policy, "*") {
+			t.Errorf("%q: %d %q", host, w.Code, policy)
+		}
+	}
+	// Without the guard in front nothing is accepted.
+	r := httptest.NewRequest(http.MethodGet, "https://mupibox.example.org/admin/", nil)
+	w := httptest.NewRecorder()
+	(&API{}).Handler().ServeHTTP(w, r)
+	if !strings.Contains(w.Header().Get("Content-Security-Policy"), "ws://localhost wss://localhost;") {
+		t.Error("unchecked name accepted")
+	}
+}
+
 func TestWTermOnlyAllowsLocalWasmCompilation(t *testing.T) {
 	api := &API{}
 	handler := RejectForeignHosts(api.Handler())

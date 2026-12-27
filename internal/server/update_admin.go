@@ -198,6 +198,9 @@ func (a *API) updateInstall(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusServiceUnavailable, errors.New("system agent unavailable"))
 		return
 	}
+	if !a.pluginUpdatesIdle(w) {
+		return
+	}
 	var request struct {
 		Version string `json:"version"`
 	}
@@ -217,6 +220,10 @@ func (a *API) updateInstall(w http.ResponseWriter, r *http.Request) {
 	}
 	if osJob, _, osErr := getOSPackageState(); osErr == nil && osJob != nil && osJob.State == "running" {
 		problem(w, http.StatusConflict, errors.New("OS package upgrade is running; wait before installing a MuPiBox release"))
+		return
+	}
+	// Again: resolving the release took a while.
+	if !a.pluginUpdatesIdle(w) {
 		return
 	}
 	if err := a.Connectivity.StartArtifactUpdate(r.Context(), request.Version, settings.ManifestSource, settings.Channel); err != nil {

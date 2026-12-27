@@ -55,7 +55,7 @@ func TestArtistReleasesAPIAndBrowseFiltering(t *testing.T) {
 	if err != nil || len(children.Items) != 1 || children.Items[0].ProviderID != "a1" {
 		t.Fatalf("browse filtering: %#v %v", children, err)
 	}
-	if hits := api.cachedSpotifyArtistAlbumHits("Titelsong"); len(hits) != 0 {
+	if hits := api.cachedSpotifyArtistAlbumHits("Titelsong", nil); len(hits) != 0 {
 		t.Fatalf("hidden album in search: %#v", hits)
 	}
 	reloaded := ttsRequest(t, handler, http.MethodGet, "/api/admin/spotify/artist/artist-1/releases", "")

@@ -101,6 +101,9 @@ func (e wifiEnv) waitForNetworkPath(ctx context.Context, name string, wifi bool)
 
 func (e wifiEnv) selectNetworkAdapter(ctx context.Context, name string, powerSave bool) error {
 	wifi := wifiInterfaceIn(e.sysClassNet, name) == nil
+	if e.isAdditional(name) {
+		return e.makeMain(ctx, name, powerSave, true)
+	}
 	targetWasEnabled := e.dietpiEnabled(name)
 	if wifi {
 		e.unblockRF(ctx)
@@ -112,7 +115,7 @@ func (e wifiEnv) selectNetworkAdapter(ctx context.Context, name string, powerSav
 	}
 	others := []string{}
 	for _, other := range e.networkInterfaces() {
-		if other != name &&
+		if other != name && !e.isAdditional(other) &&
 			(e.dietpiEnabled(other) || e.hasIPv4 != nil && e.hasIPv4(other)) {
 			others = append(others, other)
 		}

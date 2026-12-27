@@ -18,6 +18,8 @@ import (
 
 func TestBackupAndRestoreWithMedia(t *testing.T) {
 	dir := t.TempDir()
+	t.Setenv("MUPIBOX_PLUGIN_APPS_DIR", filepath.Join(dir, "plugin-apps"))
+	t.Setenv("MUPIBOX_THEMES_DIR", filepath.Join(dir, "themes"))
 	music := filepath.Join(dir, "music")
 	if err := os.MkdirAll(filepath.Join(music, "stories"), 0755); err != nil {
 		t.Fatal(err)

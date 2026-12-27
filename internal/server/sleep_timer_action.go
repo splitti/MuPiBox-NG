@@ -189,6 +189,16 @@ func (a *API) takeSleepTimerAction(now time.Time) (action string, gen uint64) {
 func (a *API) runSleepTimerAction(action string, gen uint64) {
 	// A parent who lifted the lock wants the box to stay on.
 	locked := func() bool { return a.parentalStatusAt(time.Now()).Locked }
+	if action != "" && a.alarmRinging() {
+		log.Printf("sleep timer: an alarm is ringing, no %s", action)
+		a.sleepPoweroffFiring.Store(false)
+		return
+	}
+	if action == sleepActionPoweroff && a.alarmHoldsPower(time.Now()) {
+		log.Printf("sleep timer: an alarm is due, standby instead of switching off")
+		a.sleepPoweroffFiring.Store(false)
+		action = sleepActionStandby
+	}
 	switch action {
 	case sleepActionStandby:
 		if !locked() || a.StandbyActive() {

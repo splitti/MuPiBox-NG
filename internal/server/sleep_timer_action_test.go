@@ -731,7 +731,10 @@ func TestDisplayTimerActionNeedsThePIN(t *testing.T) {
 	if err := b.Store.SaveTouchSleepConfig(store.TouchSleepConfig{Enabled: true, PINHash: hash}); err != nil {
 		t.Fatal(err)
 	}
-	if w := b.display(`{"minutes":30,"pin":"0000","action":"poweroff"}`); w.Code != 403 || b.parentalRuntimeSnapshot().SleepTimerEndsAt != "" {
+	// With a timer running, replacing it needs the PIN.
+	b.start(t, 5, sleepActionStop)
+	ends := b.parentalRuntimeSnapshot().SleepTimerEndsAt
+	if w := b.display(`{"minutes":30,"pin":"0000","action":"poweroff"}`); w.Code != 403 || b.parentalRuntimeSnapshot().SleepTimerEndsAt != ends {
 		t.Fatalf("wrong PIN: %d", w.Code)
 	}
 	if w := b.display(`{"minutes":30,"pin":"1234","action":"poweroff"}`); w.Code != 200 {
@@ -832,4 +835,37 @@ func TestMonitorRunsTheSleepTimerAction(t *testing.T) {
 	b.expect(t, 1, true)
 	time.Sleep(2500 * time.Millisecond) // one more monitor step
 	b.expect(t, 1, true)
+}
+
+func TestDisplayTimerIsFreeOnlyWhileNoneRuns(t *testing.T) {
+	b := newSleepBox(t, nil)
+	hash, err := hashAdminPassword("sleep-pin:1234")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Store.SaveTouchSleepConfig(store.TouchSleepConfig{Enabled: true, PINHash: hash}); err != nil {
+		t.Fatal(err)
+	}
+	required := func() bool { return b.parentalStatusAt(time.Now()).TouchSleepPINRequired }
+	if required() {
+		t.Fatal("PIN asked although no timer runs")
+	}
+	if w := b.display(`{"minutes":10}`); w.Code != 200 {
+		t.Fatalf("first timer: %d %s", w.Code, w.Body)
+	}
+	ends := b.parentalRuntimeSnapshot().SleepTimerEndsAt
+	if !required() {
+		t.Fatal("no PIN asked for a running timer")
+	}
+	for _, body := range []string{`{"minutes":600}`, `{"minutes":0}`, `{"minutes":600,"pin":"0000"}`} {
+		if w := b.display(body); w.Code != 403 {
+			t.Fatalf("%s: %d", body, w.Code)
+		}
+	}
+	if got := b.parentalRuntimeSnapshot().SleepTimerEndsAt; got != ends {
+		t.Fatalf("timer changed: %s", got)
+	}
+	if w := b.display(`{"minutes":30,"pin":"1234"}`); w.Code != 200 {
+		t.Fatalf("with PIN: %d %s", w.Code, w.Body)
+	}
 }

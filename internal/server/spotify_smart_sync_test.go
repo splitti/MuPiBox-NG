@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"mupibox/internal/providers/spotify"
@@ -92,5 +93,36 @@ func TestSmartSyncEpisodePromotion(t *testing.T) {
 	k, id, _, _, e := syncPlaylistSelection(track, spotify.CatalogPlaylist{Description: "[mupibox:episode-only]"})
 	if e != nil || k != "track" || id != "t1" {
 		t.Fatal(k, id, e)
+	}
+}
+
+type goneCatalog struct{ fakeSyncCatalog }
+
+func (g goneCatalog) GetAlbum(ctx context.Context, id string) (spotify.CatalogAlbum, error) {
+	switch id {
+	case "gone":
+		return spotify.CatalogAlbum{}, &spotify.WebAPIStatusError{StatusCode: 404}
+	case "broken":
+		return spotify.CatalogAlbum{}, &spotify.WebAPIStatusError{StatusCode: 502}
+	}
+	return g.fakeSyncCatalog.GetAlbum(ctx, id)
+}
+
+func TestSmartSyncMissingSourceKeepsTheOthers(t *testing.T) {
+	cfg := store.SpotifySmartSyncConfig{Prefix: "MuPiBox", ImportAlbums: true, PinnedAlbums: "gone kept", ExplicitIDs: "vanished"}
+	items, _, sources, e := collectSmartSyncSources(context.Background(), goneCatalog{}, cfg)
+	if e != nil || len(items) != 2 {
+		t.Fatal(items, e)
+	}
+	if strings.Join(sources.Missing, " ") != "album:gone playlist:vanished" {
+		t.Fatal(sources.Missing)
+	}
+	// Playlists found by the name rule belong to one subscription.
+	if got := strings.Join(sources.Origin["album:album1"], " "); got != "prefix" {
+		t.Fatal(got)
+	}
+	cfg.PinnedAlbums = "broken"
+	if _, _, _, e = collectSmartSyncSources(context.Background(), goneCatalog{}, cfg); e == nil {
+		t.Fatal("a server error counted as missing")
 	}
 }

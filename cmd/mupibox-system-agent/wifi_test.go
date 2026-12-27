@@ -67,14 +67,15 @@ func newWiFiFixture(t *testing.T, buses map[string]string) *wifiFixture {
 			}
 			return errors.New("no path")
 		},
-		ensureRoute: func(context.Context, string) error { return nil },
-		otherLink:   func(name string) bool { return false },
-		pollEvery:   5 * time.Millisecond,
-		connectWait: 60 * time.Millisecond,
+		restartNoWait: func(_ context.Context, name string) error { *f.calls = append(*f.calls, "restart "+name); return nil },
+		addressUsed:   func(string, string) bool { return false },
+		ensureRoute:   func(context.Context, string) error { return nil },
+		otherLink:     func(name string) bool { return false },
+		pollEvery:     5 * time.Millisecond,
+		connectWait:   60 * time.Millisecond,
 	}
 	f.env.runTool = func(_ context.Context, args ...string) error {
-		calls = append(calls, strings.Join(args, " "))
-		*f.calls = calls
+		*f.calls = append(*f.calls, strings.Join(args, " "))
 		if len(args) >= 3 && args[0] == "apply" {
 			name := args[1]
 			fp := filepath.Join(interfacesD, name+".conf")

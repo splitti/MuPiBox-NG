@@ -197,7 +197,11 @@ func TestSpotifySearchIsCached(t *testing.T) {
 		calls++
 		w.Write([]byte(`{"albums":{"items":[{"id":"album1","name":"Folge 1","uri":"spotify:album:album1","images":[],"artists":[{"name":"Hedda Hex"}]}]}}`))
 	})
-	api, _ := spotifyContentTestAPI(t, mux)
+	api, db := spotifyContentTestAPI(t, mux)
+	enableLibrarySearchTest(t, db)
+	if err := db.SaveMediaSearchCatalogs("", []string{"spotify"}); err != nil {
+		t.Fatal(err)
+	}
 	for _, path := range []string{"/api/admin/spotify/search?q=Hedda+Hex", "/api/library/spotify/search?q=hedda+hex"} {
 		if w := ttsRequest(t, api.Handler(), http.MethodGet, path, ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "album1") {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())

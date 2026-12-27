@@ -29,6 +29,11 @@ func secureWireGuardRequest(r *http.Request) bool {
 	return requestIsLoopback(r) && (strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback()))
 }
 func (a *API) authorizeWireGuard(w http.ResponseWriter, r *http.Request, mutating bool) bool {
+	return a.authorizeSecret(w, r, mutating, "WireGuard")
+}
+
+// authorizeSecret guards settings that carry credentials of other services.
+func (a *API) authorizeSecret(w http.ResponseWriter, r *http.Request, mutating bool, what string) bool {
 	if !a.requireAdminProtected(w, r) {
 		return false
 	}
@@ -37,7 +42,7 @@ func (a *API) authorizeWireGuard(w http.ResponseWriter, r *http.Request, mutatin
 		return false
 	}
 	if mutating && !secureWireGuardRequest(r) {
-		problem(w, 403, errors.New("use the HTTPS Admin or a local SSH tunnel for WireGuard changes"))
+		problem(w, 403, errors.New("use the HTTPS Admin or a local SSH tunnel for "+what+" changes"))
 		return false
 	}
 	return true

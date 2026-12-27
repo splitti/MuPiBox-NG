@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -24,6 +25,26 @@ var categories = map[string]bool{"games": true, "creative": true, "learning": tr
 // ValidStoreCategory is independent of the existing touchscreen presentation.
 func ValidStoreCategory(category string) bool {
 	return ValidCategory(category) || category == "music" || category == "information"
+}
+
+// ValidListingCategory is the wider set of store groups. The additional ones
+// come only from the separate metadata file: older releases reject them in a
+// manifest or in the catalog.
+func ValidListingCategory(category string) bool {
+	return ValidStoreCategory(category) || category == "streaming" || category == "audiobooks" || category == "entertainment" || category == "smart-home"
+}
+
+// listingCategories accepts one main and up to two further groups.
+func listingCategories(values []string) []string {
+	if len(values) < 1 || len(values) > 3 {
+		return nil
+	}
+	for i, value := range values {
+		if !ValidListingCategory(value) || slices.Contains(values[:i], value) {
+			return nil
+		}
+	}
+	return values
 }
 
 func ValidCategory(category string) bool     { return categories[category] }
@@ -105,43 +126,49 @@ func (m *Manager) SetSettings(id string, p Presentation) (Presentation, error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	dir := filepath.Join(m.Root, "host-settings")
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		return Presentation{}, err
-	}
-	// The settings directory is host-owned and outside app-controlled data.
-	st, err := os.Lstat(dir)
-	if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
-		return Presentation{}, errors.New("unsafe host settings directory")
-	}
 	b, err := json.Marshal(p)
 	if err != nil {
 		return Presentation{}, err
 	}
+	if err = m.writeHostSetting(m.presentationPath(id), b); err != nil {
+		return Presentation{}, err
+	}
+	return p, nil
+}
+
+// writeHostSetting replaces a host-owned settings file atomically. The caller
+// holds m.mu.
+func (m *Manager) writeHostSetting(target string, b []byte) error {
+	dir := filepath.Join(m.Root, "host-settings")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	// The settings directory is host-owned and outside app-controlled data.
+	st, err := os.Lstat(dir)
+	if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+		return errors.New("unsafe host settings directory")
+	}
 	f, err := os.CreateTemp(dir, ".settings-")
 	if err != nil {
-		return Presentation{}, err
+		return err
 	}
 	defer os.Remove(f.Name())
 	if err = f.Chmod(0600); err != nil {
 		f.Close()
-		return Presentation{}, err
+		return err
 	}
 	if _, err = f.Write(b); err != nil {
 		f.Close()
-		return Presentation{}, err
+		return err
 	}
 	if err = f.Sync(); err != nil {
 		f.Close()
-		return Presentation{}, err
+		return err
 	}
 	if err = f.Close(); err != nil {
-		return Presentation{}, err
+		return err
 	}
-	if err = os.Rename(f.Name(), m.presentationPath(id)); err != nil {
-		return Presentation{}, err
-	}
-	return p, nil
+	return os.Rename(f.Name(), target)
 }
 
 // GalleryDirectories returns only manifest-declared paths under the

@@ -47,6 +47,9 @@ type Command struct {
 	Restart bool `json:"restart,omitempty"`
 	// ResumeFolder is an internal UI launch policy; raw clients cannot set it.
 	ResumeFolder bool `json:"-"`
+	// Queue is built by the server for providers whose items are several
+	// files; never accepted over JSON.
+	Queue []library.Track `json:"-"`
 	// Trusted hardware fields are not accepted over public JSON transport.
 	OpticalDevice      string   `json:"-"`
 	OpticalFirst       int      `json:"-"`
@@ -158,12 +161,24 @@ type Controller struct {
 	lastProgressSave  time.Time
 	loadGeneration    atomic.Uint64
 	loadCancel        context.CancelFunc
-	nasValidation     chan struct{} // at most one outstanding kernel filesystem probe
+	// At most one outstanding kernel filesystem probe per kind of medium:
+	// a hanging NAS does not block a stick.
+	nasValidation, usbValidation chan struct{}
 	desiredPaused     bool
+	resumeAt          func(string) int64
 	streamTrouble     func()
 	// guard keeps unsteered playback from overwriting or burying an older
 	// checkpoint; see progress_policy.go. Protected by mu.
 	guard progressGuard
+}
+
+// SetResumePosition supplies the position for tracks whose provider keeps it
+// itself. fn is called with the Controller locked: it must return at once and
+// must not call back into it.
+func (c *Controller) SetResumePosition(fn func(trackID string) int64) {
+	c.mu.Lock()
+	c.resumeAt = fn
+	c.mu.Unlock()
 }
 
 // SetStreamTroubleHandler registers fn, called when a network stream (radio,
@@ -180,7 +195,7 @@ func (c *Controller) SetStreamTroubleHandler(fn func()) {
 // the scanned local library.
 func remoteProvider(provider string) bool {
 	switch provider {
-	case "radio", "podcast", "audible", "ard-sounds", "jellyfin", "tidal", "optical":
+	case "radio", "podcast", "audible", "ard-sounds", "jellyfin", "audiobookshelf", "tidal", "optical":
 		return true
 	}
 	return false
@@ -373,7 +388,7 @@ func finiteStreamNaturalEOF(track library.Track, s audio.Snapshot) bool {
 	switch track.Provider {
 	case "radio":
 		return false
-	case "tidal", "audible", "podcast", "ard-sounds", "jellyfin":
+	case "tidal", "audible", "podcast", "ard-sounds", "jellyfin", "audiobookshelf":
 		// A dropped stream can also present EOF. Require the actual finite
 		// stream part to reach its end; never infer a finish from a stopped flag.
 		if s.Buffering || s.Duration <= 0 || s.Position <= 0 || math.IsNaN(s.Duration) || math.IsNaN(s.Position) || math.IsInf(s.Duration, 0) || math.IsInf(s.Position, 0) {
@@ -595,7 +610,7 @@ func (c *Controller) load(index int, mode loadMode) error {
 	// is accepted, so local path validation is deliberately skipped for those
 	// providers. Nothing has touched the backend yet, so a plain state-only
 	// failure is enough here.
-	if !remoteProvider(t.Provider) && t.Provider != "nas" {
+	if !remoteProvider(t.Provider) && !detachableProvider(t.Provider) {
 		if err := c.lib.Validate(t.Path); err != nil {
 			return c.failState(err)
 		}
@@ -618,7 +633,7 @@ func (c *Controller) load(index int, mode loadMode) error {
 	}
 	var ctx context.Context
 	var cancel context.CancelFunc
-	if t.Provider == "nas" {
+	if detachableProvider(t.Provider) {
 		ctx, cancel = context.WithTimeout(context.Background(), 6*time.Second)
 		defer cancel()
 	} else {
@@ -626,19 +641,23 @@ func (c *Controller) load(index int, mode loadMode) error {
 	}
 	c.loadCancel = cancel
 
-	// CIFS path validation can block inside the kernel. Keep the controller
+	// CIFS and failing USB media can block path validation inside the kernel. Keep the controller
 	// responsive, bound the wait, and never let a late result start playback.
-	if t.Provider == "nas" {
-		if c.nasValidation == nil {
-			c.nasValidation = make(chan struct{}, 1)
+	if detachableProvider(t.Provider) {
+		probe := &c.nasValidation
+		if t.Provider == "usb" {
+			probe = &c.usbValidation
 		}
-		slots := c.nasValidation
+		if *probe == nil {
+			*probe = make(chan struct{}, 1)
+		}
+		slots := *probe
 		select {
 		case slots <- struct{}{}:
 		default:
 			cancel()
 			c.loadCancel = nil
-			return c.failState(ErrNASUnavailable)
+			return c.failState(detachedError(t.Provider))
 		}
 		lib, path := c.lib, t.Path
 		result := make(chan error, 1)
@@ -657,7 +676,7 @@ func (c *Controller) load(index int, mode loadMode) error {
 		if err != nil {
 			cancel()
 			c.loadCancel = nil
-			return c.failState(ErrNASUnavailable)
+			return c.failState(detachedError(t.Provider))
 		}
 	}
 
@@ -674,16 +693,16 @@ func (c *Controller) load(index int, mode loadMode) error {
 	c.mu.Unlock()
 	c.backendMu.Lock()
 	var loadErr error
-	if t.Provider == "nas" && ctx.Err() != nil {
-		loadErr = ErrNASUnavailable
+	if detachableProvider(t.Provider) && ctx.Err() != nil {
+		loadErr = detachedError(t.Provider)
 	} else {
 		loadErr = c.backend.Load(ctx, path, volume)
 	}
-	if t.Provider == "nas" && ctx.Err() != nil {
+	if detachableProvider(t.Provider) && ctx.Err() != nil {
 		if loadErr == nil {
 			_ = c.backend.Stop()
 		}
-		loadErr = ErrNASUnavailable
+		loadErr = detachedError(t.Provider)
 	}
 	stale := c.loadGeneration.Load() != gen
 	if stale && loadErr == nil {
@@ -741,6 +760,14 @@ func (c *Controller) load(index int, mode loadMode) error {
 				resumeMS = mode.startMS
 			}
 		}
+	} else if !mode.restart && t.Provider == "audiobookshelf" {
+		// The server keeps this position per book and passes it in.
+		resumeMS = mode.startMS
+		if resumeMS == 0 && c.resumeAt != nil {
+			resumeMS = c.resumeAt(t.ID)
+		}
+	}
+	{
 		if resumeMS > 0 && !partContains(t, float64(resumeMS)/1000) {
 			// The checkpoint lies in another part of a long stream: this
 			// part (next/previous/auto-advance) starts at its beginning.
@@ -1038,8 +1065,6 @@ func (c *Controller) Execute(cmd Command) (err error) {
 		c.st.Cover = cmd.Cover
 		c.st.Queue = []library.Track{{ID: cmd.TrackID, Title: cmd.Title, Provider: "radio", Path: cmd.StreamURL}}
 		return c.startSession(0, loadMode{restart: cmd.Restart, fresh: true, startMS: cmd.StartMS})
-	case "tidal":
-		return errors.New("direct provider unavailable")
 	case "podcast":
 		if err := validateStreamURL(cmd.StreamURL); err != nil {
 			return err
@@ -1078,6 +1103,22 @@ func (c *Controller) Execute(cmd Command) (err error) {
 			ResumePolicy: "position", Path: cmd.StreamURL,
 		}}
 		return c.startSession(0, loadMode{restart: cmd.Restart, fresh: true, startMS: cmd.StartMS})
+	case "audiobookshelf", "tidal":
+		// Only the server can build this queue: it is not part of the JSON.
+		if cmd.ItemIndex < 0 || cmd.ItemIndex >= len(cmd.Queue) {
+			return errors.New(cmd.Action + " queue is required")
+		}
+		for _, t := range cmd.Queue {
+			if err := validateStreamURL(t.Path); err != nil {
+				return err
+			}
+		}
+		_ = c.saveProgressLocked(false)
+		c.st.FolderID = strings.TrimSpace(cmd.ContextID)
+		c.st.Folder = strings.TrimSpace(cmd.ContextTitle)
+		c.st.Cover = cmd.Cover
+		c.st.Queue = append([]library.Track(nil), cmd.Queue...)
+		return c.startSession(cmd.ItemIndex, loadMode{restart: cmd.Restart, fresh: true, startMS: cmd.StartMS})
 	case "ard-sounds":
 		if err := validateStreamURL(cmd.StreamURL); err != nil {
 			return err
@@ -1163,7 +1204,7 @@ func (c *Controller) Execute(cmd Command) (err error) {
 		if cmd.Action == "folder" && cmd.ResumeFolder && !cmd.Restart && f.Kind != "playlist" && cmd.ExpectedTrackID == "" {
 			first := f.Tracks[0]
 			provider := normalizedProvider(first.Provider)
-			if repo, ok := c.progress.(FolderCheckpointRepository); ok && (provider == "local" || provider == "nas") {
+			if repo, ok := c.progress.(FolderCheckpointRepository); ok && (provider == "local" || detachableProvider(provider)) {
 				mediaID, found, err := repo.LatestFolderProgressMediaID(provider, first.AccountID, f.ID)
 				if err != nil {
 					return fmt.Errorf("lookup folder checkpoint: %w", err)
@@ -1249,6 +1290,9 @@ func (c *Controller) Execute(cmd Command) (err error) {
 		}
 		return nil
 	case "stop":
+		if cmd.ExpectedSession != nil && *cmd.ExpectedSession != c.st.PlaybackSession {
+			return errors.New("playback session changed before stop")
+		}
 		return c.stopAndSettle()
 	case "play", "pause", "toggle", "next", "previous", "seek":
 		if len(c.st.Queue) == 0 {

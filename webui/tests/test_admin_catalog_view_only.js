@@ -15,8 +15,7 @@ assert.match(html,/<section class="plugin-catalog-section" data-admin-no-dirty\b
 for(const [tag,attrs] of [
  ['section','class="plugin-installed-section" id="community-themes-panel"'],
  ['section','class="plugin-prerequisites-section"'],
- ['details','id="community-links-config"'],
- ['details','id="community-ha-config"'],
+ ['fieldset','id="community-links-config"'],
  ['details','class="plugin-developer-upload" id="plugin-apps-developer"']
 ]){
  const expected=`<${tag} ${attrs} data-admin-no-dirty`;

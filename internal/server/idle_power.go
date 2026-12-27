@@ -59,6 +59,15 @@ func (a *API) idleLocalAudioActive() bool {
 	return a.Spotify != nil && a.Spotify.Status().Playing()
 }
 
+func hasPowerButton() bool {
+	for _, device := range listInputDevices() {
+		if device.isPowerButton() {
+			return true
+		}
+	}
+	return false
+}
+
 // idleShutdownAfterStandby returns the shutdown stage that follows standby.
 func idleShutdownAfterStandby(steps []store.IdleStep) (time.Duration, bool) {
 	for i, step := range steps {
@@ -89,6 +98,11 @@ func (a *API) idlePowerIf(action string, guard func() bool) error {
 	if !idleStageConfigured(settings.Display.IdleStopped, action) {
 		return errors.New("idle stage not configured")
 	}
+	// A ringing box stays as it is: standby would freeze the display that
+	// stops the alarm.
+	if a.alarmRinging() {
+		return nil
+	}
 	// Refresh the external player graph immediately, even when the UI-state
 	// cache says active or idle; a stale cached result must never shut down
 	// a stream started in the last two seconds.
@@ -110,14 +124,7 @@ func (a *API) idlePowerIf(action string, guard func() bool) error {
 		if !settings.Power.StandbyEnabled {
 			return errors.New("power-button standby is disabled")
 		}
-		powerButtonPresent := false
-		for _, device := range listInputDevices() {
-			if device.isPowerButton() {
-				powerButtonPresent = true
-				break
-			}
-		}
-		if !powerButtonPresent {
+		if !hasPowerButton() {
 			return errors.New("standby requires a physical power button")
 		}
 		if guard != nil && !guard() {
@@ -136,6 +143,16 @@ func (a *API) idlePowerIf(action string, guard func() bool) error {
 		}
 		return nil
 	case "shutdown":
+		if a.alarmHoldsPower(time.Now()) {
+			// Standby instead, and only if the box can be woken by hand.
+			log.Printf("idle shutdown: not switching off, an alarm is due")
+			if settings.Power.StandbyEnabled && hasPowerButton() {
+				return a.enterStandbyIf("idle", func() bool {
+					return (guard == nil || guard()) && !a.idleAudioSessionActive()
+				})
+			}
+			return nil
+		}
 		notePowerEvent("idle-shutdown")
 		return a.idleShutdownIf(true, func() bool {
 			// A shutdown sound may play for several seconds. Recheck
@@ -165,6 +182,10 @@ func (a *API) scheduleIdleShutdown(after time.Duration) {
 		same = a.standby.active && a.standby.since.Equal(since)
 		a.standby.mu.Unlock()
 		if !same {
+			return
+		}
+		if a.alarmHoldsPower(time.Now()) {
+			log.Printf("standby: staying in standby, an alarm is due")
 			return
 		}
 		log.Printf("standby: idle for %s in standby, shutting down", after)

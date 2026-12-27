@@ -49,6 +49,7 @@
     const response = await fetch(url, {credentials:'same-origin', cache:'no-store',...options});
     if (response.status === 204) return {};
     const data = await response.json().catch(() => ({}));
+    if (data.code === 'incompatible' && data.min_ng) throw new Error(ct('needsNG').replace('{version}', () => data.min_ng));
     if (!response.ok) throw new Error(data.error || 'HTTP ' + response.status);
     return data;
   };
@@ -142,13 +143,13 @@
   let refreshInFlight = null;
   let catalogPageActive = false;
   const catalogText = {
-    de:{loading:'Offiziellen App-Katalog laden …',empty:'Der Katalog enthält derzeit keine Apps.',unavailable:'Katalog nicht erreichbar. Installierte Apps bleiben nutzbar; für Entwickler steht der Datei-Upload bereit.',installed:'Installiert',install:'Installieren',update:'Aktualisieren',newer:'Neuere lokale Version',approve:'aus dem offiziellen Katalog installieren?',updateConfirm:'auf diese Version aktualisieren?',permissions:'Angeforderte Berechtigungen',trusted:'Offizieller GitHub-Release · SHA-256 geprüft',success:'App aus dem Katalog installiert.',category:'Kategorie',like:'Gefällt mir',unlike:'Like zurücknehmen',likeHint:'Öffentliche Community-Bewertung (ein Like pro Installation)',likeError:'Onlinebewertungen derzeit nicht verfügbar.',ratingConsent:'Freiwillige Onlinebewertung: Für den Schutz gegen Doppelstimmen erzeugt diese MuPiBox eine zufällige Installationskennung und überträgt sie per HTTPS an stat.mupibox.de. Gespeichert wird nur ein verschlüsselungsähnlich geschütztes, pseudonymes Prüfkennzeichen pro App. Keine MAC-Adresse oder Hardware-Seriennummer. Die Teilnahme ist freiwillig und jederzeit löschbar. Details: https://stat.mupibox.de/datenschutz/\n\nBewertung jetzt bestätigen?',ratingErase:'Alle deine Onlinebewertungen dieser MuPiBox vom Server löschen und die lokale Bewertungskennung entfernen? Diese Aktion kann nicht rückgängig gemacht werden.',ratingEraseSuccess:'Alle Onlinebewertungen wurden gelöscht.',noCategoryApps:'Keine Apps in dieser Kategorie.'},
-    en:{loading:'Loading official app catalog …',empty:'There are no apps in this catalog.',unavailable:'Catalog unavailable. Installed apps still work; manual file upload is available for developers.',installed:'Installed',install:'Install',update:'Update',newer:'Newer local version',approve:'Install from the official catalog?',updateConfirm:'Update to this version?',permissions:'Requested permissions',trusted:'Official GitHub release · SHA-256 verified',success:'App installed from catalog.',category:'Category',like:'Like',unlike:'Unlike',likeHint:'Public community rating (one vote per installation)',likeError:'Online ratings currently unavailable.',ratingConsent:'Voluntary online rating: this MuPiBox generates a random installation token and sends it securely to stat.mupibox.de to prevent duplicate votes. Only a pseudonymous keyed fingerprint per app is stored on the server, never a MAC address or hardware serial. You can delete your votes at any time. Details: https://stat.mupibox.de/datenschutz/\n\nConfirm this rating?',ratingErase:'Delete all online ratings from this MuPiBox and erase the local rating identity?',ratingEraseSuccess:'All online ratings were deleted.',noCategoryApps:'No apps in this category.'},
-    es:{loading:'Cargando catálogo oficial …',empty:'El catálogo está vacío.',unavailable:'Catálogo no disponible. Las aplicaciones instaladas siguen funcionando.',installed:'Instalada',install:'Instalar',update:'Actualizar',newer:'Versión local más reciente',approve:'¿Instalar desde el catálogo oficial?',updateConfirm:'¿Actualizar a esta versión?',permissions:'Permisos solicitados',trusted:'GitHub oficial · SHA-256 verificado',success:'Aplicación instalada.',category:'Categoría'},
-    fr:{loading:'Chargement du catalogue officiel …',empty:'Le catalogue est vide.',unavailable:'Catalogue indisponible. Les applications installées restent utilisables.',installed:'Installée',install:'Installer',update:'Mettre à jour',newer:'Version locale plus récente',approve:'Installer depuis le catalogue officiel ?',updateConfirm:'Mettre à jour vers cette version ?',permissions:'Autorisations demandées',trusted:'GitHub officiel · SHA-256 vérifié',success:'Application installée.',category:'Catégorie'},
-    it:{loading:'Caricamento catalogo ufficiale …',empty:'Il catalogo è vuoto.',unavailable:'Catalogo non disponibile. Le app installate continuano a funzionare.',installed:'Installata',install:'Installa',update:'Aggiorna',newer:'Versione locale più recente',approve:'Installare dal catalogo ufficiale?',updateConfirm:'Aggiornare a questa versione?',permissions:'Permessi richiesti',trusted:'GitHub ufficiale · SHA-256 verificato',success:'App installata.',category:'Categoria'},
-    nl:{loading:'Officiële catalogus laden …',empty:'De catalogus is leeg.',unavailable:'Catalogus niet beschikbaar. Geïnstalleerde apps blijven werken.',installed:'Geïnstalleerd',install:'Installeren',update:'Bijwerken',newer:'Nieuwere lokale versie',approve:'Installeren uit de officiële catalogus?',updateConfirm:'Naar deze versie bijwerken?',permissions:'Aangevraagde rechten',trusted:'Officiële GitHub-release · SHA-256 gecontroleerd',success:'App geïnstalleerd.',category:'Categorie'},
-    sv:{loading:'Läser in officiell katalog …',empty:'Katalogen är tom.',unavailable:'Katalogen är inte tillgänglig. Installerade appar fungerar fortfarande.',installed:'Installerad',install:'Installera',update:'Uppdatera',newer:'Nyare lokal version',approve:'Installera från officiella katalogen?',updateConfirm:'Uppdatera till den här versionen?',permissions:'Begärda behörigheter',trusted:'Officiell GitHub-version · SHA-256 verifierad',success:'App installerad.',category:'Kategori'}
+    de:{setupFirst:'Installiert, aber noch aus. Bitte zuerst einrichten und dann aktivieren.',needsSetup:'Noch nicht eingerichtet',needsNG:'Benötigt MuPiBox NG {version} oder neuer.',loading:'Offiziellen App-Katalog laden …',empty:'Der Katalog enthält derzeit keine Apps.',unavailable:'Katalog nicht erreichbar. Installierte Apps bleiben nutzbar; für Entwickler steht der Datei-Upload bereit.',installed:'Installiert',install:'Installieren',update:'Aktualisieren',newer:'Neuere lokale Version',approve:'aus dem offiziellen Katalog installieren?',updateConfirm:'auf diese Version aktualisieren?',permissions:'Angeforderte Berechtigungen',trusted:'Offizieller GitHub-Release · SHA-256 geprüft',success:'App aus dem Katalog installiert.',category:'Kategorie',like:'Gefällt mir',unlike:'Like zurücknehmen',likeHint:'Öffentliche Community-Bewertung (ein Like pro Installation)',likeError:'Onlinebewertungen derzeit nicht verfügbar.',ratingConsent:'Freiwillige Onlinebewertung: Für den Schutz gegen Doppelstimmen erzeugt diese MuPiBox eine zufällige Installationskennung und überträgt sie per HTTPS an stat.mupibox.de. Gespeichert wird nur ein verschlüsselungsähnlich geschütztes, pseudonymes Prüfkennzeichen pro App. Keine MAC-Adresse oder Hardware-Seriennummer. Die Teilnahme ist freiwillig und jederzeit löschbar. Details: https://stat.mupibox.de/datenschutz/\n\nBewertung jetzt bestätigen?',ratingErase:'Alle deine Onlinebewertungen dieser MuPiBox vom Server löschen und die lokale Bewertungskennung entfernen? Diese Aktion kann nicht rückgängig gemacht werden.',ratingEraseSuccess:'Alle Onlinebewertungen wurden gelöscht.',noCategoryApps:'Keine Apps in dieser Kategorie.'},
+    en:{setupFirst:'Installed, but still off. Please set it up first, then enable it.',needsSetup:'Not set up yet',needsNG:'Needs MuPiBox NG {version} or newer.',loading:'Loading official app catalog …',empty:'There are no apps in this catalog.',unavailable:'Catalog unavailable. Installed apps still work; manual file upload is available for developers.',installed:'Installed',install:'Install',update:'Update',newer:'Newer local version',approve:'Install from the official catalog?',updateConfirm:'Update to this version?',permissions:'Requested permissions',trusted:'Official GitHub release · SHA-256 verified',success:'App installed from catalog.',category:'Category',like:'Like',unlike:'Unlike',likeHint:'Public community rating (one vote per installation)',likeError:'Online ratings currently unavailable.',ratingConsent:'Voluntary online rating: this MuPiBox generates a random installation token and sends it securely to stat.mupibox.de to prevent duplicate votes. Only a pseudonymous keyed fingerprint per app is stored on the server, never a MAC address or hardware serial. You can delete your votes at any time. Details: https://stat.mupibox.de/datenschutz/\n\nConfirm this rating?',ratingErase:'Delete all online ratings from this MuPiBox and erase the local rating identity?',ratingEraseSuccess:'All online ratings were deleted.',noCategoryApps:'No apps in this category.'},
+    es:{setupFirst:'Instalada, pero todavía desactivada. Configúrala primero y actívala después.',needsSetup:'Aún sin configurar',needsNG:'Requiere MuPiBox NG {version} o posterior.',loading:'Cargando catálogo oficial …',empty:'El catálogo está vacío.',unavailable:'Catálogo no disponible. Las aplicaciones instaladas siguen funcionando.',installed:'Instalada',install:'Instalar',update:'Actualizar',newer:'Versión local más reciente',approve:'¿Instalar desde el catálogo oficial?',updateConfirm:'¿Actualizar a esta versión?',permissions:'Permisos solicitados',trusted:'GitHub oficial · SHA-256 verificado',success:'Aplicación instalada.',category:'Categoría'},
+    fr:{setupFirst:'Installée, mais encore désactivée. Configurez-la d’abord, puis activez-la.',needsSetup:'Pas encore configurée',needsNG:'Nécessite MuPiBox NG {version} ou plus récent.',loading:'Chargement du catalogue officiel …',empty:'Le catalogue est vide.',unavailable:'Catalogue indisponible. Les applications installées restent utilisables.',installed:'Installée',install:'Installer',update:'Mettre à jour',newer:'Version locale plus récente',approve:'Installer depuis le catalogue officiel ?',updateConfirm:'Mettre à jour vers cette version ?',permissions:'Autorisations demandées',trusted:'GitHub officiel · SHA-256 vérifié',success:'Application installée.',category:'Catégorie'},
+    it:{setupFirst:'Installata, ma ancora disattivata. Configurala prima, poi attivala.',needsSetup:'Non ancora configurata',needsNG:'Richiede MuPiBox NG {version} o successivo.',loading:'Caricamento catalogo ufficiale …',empty:'Il catalogo è vuoto.',unavailable:'Catalogo non disponibile. Le app installate continuano a funzionare.',installed:'Installata',install:'Installa',update:'Aggiorna',newer:'Versione locale più recente',approve:'Installare dal catalogo ufficiale?',updateConfirm:'Aggiornare a questa versione?',permissions:'Permessi richiesti',trusted:'GitHub ufficiale · SHA-256 verificato',success:'App installata.',category:'Categoria'},
+    nl:{setupFirst:'Geïnstalleerd, maar nog uitgeschakeld. Stel de app eerst in en schakel die daarna in.',needsSetup:'Nog niet ingesteld',needsNG:'Vereist MuPiBox NG {version} of nieuwer.',loading:'Officiële catalogus laden …',empty:'De catalogus is leeg.',unavailable:'Catalogus niet beschikbaar. Geïnstalleerde apps blijven werken.',installed:'Geïnstalleerd',install:'Installeren',update:'Bijwerken',newer:'Nieuwere lokale versie',approve:'Installeren uit de officiële catalogus?',updateConfirm:'Naar deze versie bijwerken?',permissions:'Aangevraagde rechten',trusted:'Officiële GitHub-release · SHA-256 gecontroleerd',success:'App geïnstalleerd.',category:'Categorie'},
+    sv:{setupFirst:'Installerad men fortfarande av. Ställ in appen först och aktivera den sedan.',needsSetup:'Inte inställd ännu',needsNG:'Kräver MuPiBox NG {version} eller nyare.',loading:'Läser in officiell katalog …',empty:'Katalogen är tom.',unavailable:'Katalogen är inte tillgänglig. Installerade appar fungerar fortfarande.',installed:'Installerad',install:'Installera',update:'Uppdatera',newer:'Nyare lokal version',approve:'Installera från officiella katalogen?',updateConfirm:'Uppdatera till den här versionen?',permissions:'Begärda behörigheter',trusted:'Officiell GitHub-version · SHA-256 verifierad',success:'App installerad.',category:'Kategori'}
   };
   const ct = key => (catalogText[lang()] || catalogText.en)[key] || catalogText.en[key] || key;
   const catalogStatus = (message, isError) => {
@@ -180,144 +181,87 @@
   }
   let catalogEntries=[], catalogInstalled=[], catalogLikes={}, catalogCounts={}, catalogLikesReady=true;
   let catalogSort='category', catalogCategory='all', catalogView='all', catalogQuery='', catalogSession=0;
+  let catalogThemes={catalog:[],installed:[]}, catalogJob=null, jobTimer=null;
+  const openCards=new Set();
   const catalogCollator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
-  const catalogCategoryOrder=['games','learning','music','creative','information','tools','other'];
-  const catalogCategoryLabels={
-    de:{games:'Spiele',learning:'Lernen',creative:'Kreativ',tools:'Werkzeuge',other:'Sonstige'},
-    en:{games:'Games',learning:'Learning',creative:'Creative',tools:'Tools',other:'Other'},
-    es:{games:'Juegos',learning:'Aprender',creative:'Creatividad',tools:'Herramientas',other:'Otros'},
-    fr:{games:'Jeux',learning:'Apprentissage',creative:'Créatif',tools:'Outils',other:'Autres'},
-    it:{games:'Giochi',learning:'Imparare',creative:'Creatività',tools:'Strumenti',other:'Altro'},
-    nl:{games:'Spellen',learning:'Leren',creative:'Creatief',tools:'Hulpmiddelen',other:'Overig'},
-    sv:{games:'Spel',learning:'Lärande',creative:'Kreativt',tools:'Verktyg',other:'Övrigt'}
-  };
   // Store grouping is independent of the child's existing main-menu categories.
-  const storeLabels={
-    de:['Musik & Audio','Alltag & Information','Alle Apps','Installiert','Neu (30 Tage)','Updates verfügbar','Apps suchen','Alle Apps aktualisieren','Aktualisiert','Übersprungen','Fehlgeschlagen'],
-    en:['Music & audio','Daily life & information','All apps','Installed','New (30 days)','Updates available','Search apps','Update all apps','Updated','Skipped','Failed'],
-    es:['Música y audio','Vida diaria e información','Todas las apps','Instaladas','Nuevas (30 días)','Actualizaciones disponibles','Buscar apps','Actualizar todas las apps','Actualizadas','Omitidas','Fallidas'],
-    fr:['Musique et audio','Quotidien et information','Toutes les apps','Installées','Nouvelles (30 jours)','Mises à jour disponibles','Rechercher des apps','Tout mettre à jour','Mises à jour','Ignorées','Échecs'],
-    it:['Musica e audio','Vita quotidiana e informazioni','Tutte le app','Installate','Nuove (30 giorni)','Aggiornamenti disponibili','Cerca app','Aggiorna tutte le app','Aggiornate','Ignorate','Non riuscite'],
-    nl:['Muziek en audio','Dagelijks leven en informatie','Alle apps','Geïnstalleerd','Nieuw (30 dagen)','Updates beschikbaar','Apps zoeken','Alle apps bijwerken','Bijgewerkt','Overgeslagen','Mislukt'],
-    sv:['Musik och ljud','Vardag och information','Alla appar','Installerade','Nya (30 dagar)','Uppdateringar tillgängliga','Sök appar','Uppdatera alla appar','Uppdaterade','Överhoppade','Misslyckade']
-  };
-  const sl=i=>(storeLabels[lang()]||storeLabels.en)[i];
-  const storeDefaults={
-    'community.mupi-klavier':'music','community.mupi-beatbox':'music',
-    'community.mupi-rhythm':'music','community.mupi-weather':'information',
-    'community.countdown':'information'
-  };
-  const storeCategory=app=>{
-    // A catalog entry without a group uses the one declared by the installed app.
-    const local=catalogInstalled.find(item=>item.id===app.id);
-    const value=app.storeCategory||local?.storeCategory||storeDefaults[app.id]||app.category;
-    return catalogCategoryOrder.includes(value)?value:'other';
-  };
-  const categoryName=value=>value==='music'?sl(0):value==='information'?sl(1):
-    (catalogCategoryLabels[lang()]||catalogCategoryLabels.en)[value]||String(value||'');
+  const store=window.mupiStore;
+  const tx=(key,fallback)=>typeof t==='function'?t(key,fallback):fallback;
+  const groupNames={streaming:'Streaming & media',games:'Games',learning:'Learning',audiobooks:'Audio dramas','smart-home':'Smart home',tools:'Tools',themes:'Themes',creative:'Creative',other:'Other'};
+  const categoryName=value=>tx('store_group_'+value.replace('-','_'),groupNames[value]||value);
+  // An app has a main group and may have two more; the main one sorts it.
+  const storeCategoriesOf=app=>app.theme?['themes']:store.groupsOf(app,catalogInstalled.find(item=>item.id===app.id));
   function updateCandidates(entries, installed){
     const local=new Map(installed.map(app=>[app.id,app]));
-    return entries.filter(app=>local.has(app.id)&&versionCompare(local.get(app.id).version,app.version)<0);
+    return entries.filter(app=>!app.incompatible&&local.has(app.id)&&versionCompare(local.get(app.id).version,app.version)<0);
   }
   function matchesCatalog(app,local,official){
-    if(catalogCategory!=='all'&&storeCategory(app)!==catalogCategory)return false;
+    if(catalogCategory!=='all'&&!storeCategoriesOf(app).includes(catalogCategory))return false;
     if(catalogView==='installed'&&!local)return false;
-    if(catalogView==='updates'&&(!official||!local||versionCompare(local.version,app.version)>=0))return false;
-    if(catalogView==='new'){
-      const published=Date.parse(app.publishedAt);
-      const age=Date.now()-published;
-      if(!official||!Number.isFinite(age)||age<0||age>30*86400000)return false;
-    }
+    if(catalogView==='updates'&&(app.theme||!official||!local||app.incompatible||versionCompare(local.version,app.version)>=0))return false;
     const query=catalogQuery.trim().toLocaleLowerCase();
     return !query||[app.name,app.description,app.author,app.id].some(value=>String(value||'').toLocaleLowerCase().includes(query));
   }
+  // Themes are offered here; which one the box shows is chosen under Appearance.
+  const themeEntries=()=>catalogThemes.catalog.map(pack=>({...pack,theme:true}));
+  const localOf=app=>app.theme?catalogThemes.installed.find(item=>item.id===app.id):catalogInstalled.find(item=>item.id===app.id);
   function renderStoreControls(entries,installed){
     const ids=new Set(entries.map(app=>app.id));
-    const all=[...entries,...installed.filter(app=>!ids.has(app.id))];
-    const tiles=byId('plugin-apps-category-tiles');
-    if(tiles){
-      tiles.replaceChildren();
-      const icons=['▦','🎮','📚','♫','✎','☀','⚙','…'];
-      ['all',...catalogCategoryOrder].forEach((value,i)=>{
-        const count=value==='all'?all.length:all.filter(app=>storeCategory(app)===value).length;
-        const button=element('button',icons[i]+' '+(value==='all'?sl(2):categoryName(value))+' ('+count+')');
+    const all=[...entries,...installed.filter(app=>!ids.has(app.id)),...themeEntries()];
+    const chips=byId('plugin-apps-category-tiles');
+    if(chips){
+      chips.replaceChildren();
+      ['all',...store.GROUPS].forEach(value=>{
+        // Empty groups are not offered; the chosen one stays visible.
+        if(value!=='all'&&value!==catalogCategory&&!all.some(app=>storeCategoriesOf(app).includes(value)))return;
+        const button=element('button',value==='all'?tx('store_all','All'):categoryName(value));
         button.type='button';button.setAttribute('aria-pressed',String(catalogCategory===value));
-        button.addEventListener('click',()=>{
-          catalogCategory=value;
-          const select=byId('plugin-apps-category');if(select)select.value=value;
-          renderCatalog(catalogEntries,catalogInstalled);
-        });
-        tiles.append(button);
+        button.addEventListener('click',()=>{catalogCategory=value;renderCatalog(catalogEntries,catalogInstalled)});
+        chips.append(button);
       });
     }
+    const count=updateCandidates(entries,installed).length;
     const view=byId('plugin-apps-view');
     if(view){
-      const labels=[sl(2),sl(3),sl(4),sl(5)];
-      view.replaceChildren(...['all','installed','new','updates'].map((value,i)=>{
-        const option=element('option',labels[i]);option.value=value;return option;
-      }));
-      view.value=catalogView;view.setAttribute('aria-label',sl(2));
+      const labels=[['all',tx('store_view_all','All apps')],['installed',tx('store_view_installed','Installed')],
+        ['updates',tx('store_view_updates','Updates')+(count?' ('+count+')':'')]];
+      view.replaceChildren(...labels.map(([value,label])=>{const option=element('option',label);option.value=value;return option}));
+      view.value=catalogView;view.setAttribute('aria-label',tx('store_view_label','Show'));
     }
     const search=byId('plugin-apps-search');
-    if(search){search.placeholder=sl(6);search.setAttribute('aria-label',sl(6))}
+    if(search){const label=tx('store_search','Search apps');search.placeholder=label;search.setAttribute('aria-label',label)}
     const button=byId('plugin-apps-update-all');
     if(button){
-      const count=updateCandidates(entries,installed).length;
-      button.textContent=sl(7)+' ('+count+')';button.disabled=busy||!count;
+      button.textContent=tx('store_update_all','Update all')+' ('+count+')';
+      button.hidden=!count;button.disabled=busy||!count;
     }
   }
-  async function updateAll(){
-    if(busy||refreshInFlight)return;
-    const queue=updateCandidates(catalogEntries,catalogInstalled);
-    if(!queue.length)return;
-    busy=true;renderStoreControls(catalogEntries,catalogInstalled);
-    let updated=0,skipped=0;const failures=[];
-    const session=catalogSession;
-    try{
-      for(let i=0;i<queue.length;i++){
-        if(session!==catalogSession){skipped+=queue.length-i;break}
-        const app=queue[i];
-        catalogStatus(sl(7)+' '+(i+1)+'/'+queue.length+' · '+app.name);
-        try{
-          const current=await req('/api/admin/plugin-apps');
-          const local=(current.apps||[]).find(item=>item.id===app.id);
-          if(session!==catalogSession||!local||versionCompare(local.version,app.version)>=0){skipped++;continue}
-          // Keep the existing archive inspection and explicit permission review.
-          if(await installFromCatalog(app,local,true,session))updated++;else skipped++;
-        }catch(error){failures.push(app.name+': '+error.message)}
-      }
-    }finally{
-      busy=false;
-      if(session!==catalogSession)return;
-      await refresh();
-      if(session!==catalogSession)return;
-      catalogStatus(sl(8)+': '+updated+' · '+sl(9)+': '+skipped+' · '+sl(10)+': '+failures.length+
-        (failures.length?' — '+failures.join('; '):''),failures.length>0);
-      renderStoreControls(catalogEntries,catalogInstalled);
-    }
+  // Progress, approvals and results are in one place: System > Updates.
+  function showUpdates(){
+    navigateAdmin('maintenance','updates');
+    byId('app-updates-panel')?.scrollIntoView({block:'start'});
   }
   const categoryRank=value=>{
-    const idx=catalogCategoryOrder.indexOf(String(value||''));
-    return idx<0?catalogCategoryOrder.length:idx;
+    const idx=store.GROUPS.indexOf(String(value||''));
+    return idx<0?store.GROUPS.length:idx;
   };
   function catalogSorted(entries,publishedIds){
-    const installed=new Map(catalogInstalled.map(app=>[app.id,app]));
     // Updates first, then installed/current (including newer local
     // versions), then not installed. Date sorts are newest first, with
     // missing metadata last; no date values are displayed in the cards.
     const statusRank=app=>{
-      const local=installed.get(app.id);
+      const local=localOf(app);
       if(!local)return 2;
       return versionCompare(local.version,app.version)<0?0:1;
     };
-    return entries.filter(app=>matchesCatalog(app,installed.get(app.id),publishedIds.has(app.id))).sort((a,b)=>{
+    return entries.filter(app=>matchesCatalog(app,localOf(app),app.theme||publishedIds.has(app.id))).sort((a,b)=>{
       const names=catalogCollator.compare(String(a.name||a.id),String(b.name||b.id));
       if(catalogSort==='likes'){
         const votes=Number(catalogCounts[b.id]||0)-Number(catalogCounts[a.id]||0);
         if(votes!==0)return votes;
       }
       if(catalogSort==='category'){
-        const diff=categoryRank(storeCategory(a))-categoryRank(storeCategory(b));
+        const diff=categoryRank(storeCategoriesOf(a)[0])-categoryRank(storeCategoriesOf(b)[0]);
         if(diff!==0)return diff;
       }
       if(catalogSort==='status'){
@@ -355,8 +299,8 @@
     // that the games coverflow uses, rather than independently made icons.
     // Only local package paths are allowed; never use arbitrary URLs here.
     if(/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+){0,5}\.(?:png|jpg|jpeg|webp)$/i.test(cover)){
-      urls.push('/api/plugin-apps/assets/'+encodeURIComponent(id)+'/'+
-        cover.split('/').map(encodeURIComponent).join('/'));
+      // This path also answers for apps that are switched off or locked.
+      urls.push('/api/admin/plugin-apps/'+encodeURIComponent(id)+'/cover');
     }
     // Before installation, use an optionally curated cover from our fixed
     // official repository, then the built-in offline thumbnail as fallback.
@@ -388,7 +332,7 @@
   const permissionFriendlyNames={
     de:{storage:'App-Datenspeicher',controller:'Gamepad / Controller',audio:'Audio und Sprachausgabe',
       camera:'Kamera', 'photo-save':'Fotos speichern', 'photo-import':'Fotoalbum lesen und Fotos importieren', 'shared-assets':'Freigegebene Medienordner',
-      timers:'Zeitgesteuerter App-Start (kann Wiedergabe unterbrechen)',weather:'Lokale Wettervorhersage (Open-Meteo)',links:'Externe Links',homeassistant:'Home Assistant','device-status':'Gerätestatus',
+      timers:'Zeitgesteuerter App-Start (kann Wiedergabe unterbrechen)',weather:'Lokale Wettervorhersage (Open-Meteo)',links:'Externe Links',homeassistant:'Home Assistant',wled:'WLED-Licht steuern',audiobookshelf:'Audiobookshelf-Hörbücher abspielen',tidal:'TIDAL abspielen (inoffiziell, eigenes Konto)','device-status':'Gerätestatus',
       playback:'Player-Informationen','playback-control':'Wiedergabe steuern', 'media-library':'Lokale und NAS-Medienbibliothek lesen', 'media-library-control':'Lokale und NAS-Medien starten',
       'optical-media':'USB-CD-Laufwerk', 'cover-art':'Lokale Mediencover (Vorschaubilder)', 'coloring-pages':'Lokale Ausmalbilder',
       'admin.settings.read':'Admin · Einstellungen lesen',
@@ -401,7 +345,7 @@
       'admin.files.trash':'Admin · Dateien in den Papierkorb verschieben'},
     en:{storage:'Application storage',controller:'Game controller',audio:'Audio & speech',
       camera:'Camera','photo-save':'Save photos','photo-import':'Read and import gallery photos','shared-assets':'Shared media folders',
-      timers:'Scheduled app launch (may interrupt playback)',weather:'Local weather forecast (Open-Meteo)',links:'External links',homeassistant:'Home Assistant','device-status':'Device status',
+      timers:'Scheduled app launch (may interrupt playback)',weather:'Local weather forecast (Open-Meteo)',links:'External links',homeassistant:'Home Assistant',wled:'Control WLED lights',audiobookshelf:'Play Audiobookshelf books',tidal:'Play TIDAL (unofficial, own account)','device-status':'Device status',
       playback:'Now playing data','playback-control':'Playback control', 'media-library':'Read local and NAS media library', 'media-library-control':'Start local and NAS media',
       'optical-media':'USB CD drive', 'cover-art':'Local media cover thumbnails', 'coloring-pages':'Local coloring pages',
       'admin.settings.read':'Admin · Read settings',
@@ -414,13 +358,14 @@
       'admin.files.trash':'Admin · Move files to trash'}
   };
   const libraryPermissionNames={
-    es:{'admin.library.read':'Admin · Leer biblioteca multimedia local y NAS','media-library':'Leer biblioteca multimedia local y NAS','media-library-control':'Iniciar medios locales y NAS'},
-    fr:{'admin.library.read':'Admin · Lire la médiathèque locale et NAS','media-library':'Lire la médiathèque locale et NAS','media-library-control':'Lire les médias locaux et NAS'},
-    it:{'admin.library.read':'Admin · Leggere la libreria multimediale locale e NAS','media-library':'Leggere la libreria multimediale locale e NAS','media-library-control':'Avviare contenuti locali e NAS'},
-    nl:{'admin.library.read':'Admin · Lokale en NAS-mediabibliotheek lezen','media-library':'Lokale en NAS-mediabibliotheek lezen','media-library-control':'Lokale en NAS-media starten'},
-    sv:{'admin.library.read':'Admin · Läsa lokalt mediebibliotek och NAS','media-library':'Läsa lokalt mediebibliotek och NAS','media-library-control':'Starta lokala medier och NAS'}
+    es:{tidal:'Reproducir TIDAL (no oficial, cuenta propia)','admin.library.read':'Admin · Leer biblioteca multimedia local y NAS','media-library':'Leer biblioteca multimedia local y NAS','media-library-control':'Iniciar medios locales y NAS'},
+    fr:{tidal:'Lire TIDAL (non officiel, votre compte)','admin.library.read':'Admin · Lire la médiathèque locale et NAS','media-library':'Lire la médiathèque locale et NAS','media-library-control':'Lire les médias locaux et NAS'},
+    it:{tidal:'Riprodurre TIDAL (non ufficiale, account proprio)','admin.library.read':'Admin · Leggere la libreria multimediale locale e NAS','media-library':'Leggere la libreria multimediale locale e NAS','media-library-control':'Avviare contenuti locali e NAS'},
+    nl:{tidal:'TIDAL afspelen (onofficieel, eigen account)','admin.library.read':'Admin · Lokale en NAS-mediabibliotheek lezen','media-library':'Lokale en NAS-mediabibliotheek lezen','media-library-control':'Lokale en NAS-media starten'},
+    sv:{tidal:'Spela TIDAL (inofficiellt, eget konto)','admin.library.read':'Admin · Läsa lokalt mediebibliotek och NAS','media-library':'Läsa lokalt mediebibliotek och NAS','media-library-control':'Starta lokala medier och NAS'}
   };
   const prettyPermission=name=>((libraryPermissionNames[lang()]||{})[name]||(permissionFriendlyNames[lang()]||permissionFriendlyNames.en)[name]||name);
+  window.mupiPermissionName=prettyPermission;
   const permissionConsentDetails=app=>{
     const perms=Array.isArray(app.permissions)?app.permissions:[];
     const why=app.permissionReasons||{};
@@ -584,7 +529,8 @@
     return area;
   }
 
-  async function installFromCatalog(app,local,updateOnly=false,session=catalogSession){
+  async function installFromCatalog(app,local){
+    const session=catalogSession;
     // A catalog description alone is not an authorization source. Inspect
     // the checksum-validated archive before showing permission details.
     const reviewed=await req('/api/admin/community-plugin-catalog/'+encodeURIComponent(app.id)+'/details');
@@ -596,11 +542,11 @@
     if(session!==catalogSession||!window.confirm(prompt)||session!==catalogSession)return false;
     const result=await req('/api/admin/plugin-apps/catalog/'+encodeURIComponent(app.id)+'/install',{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({version:app.version,sha256:app.sha256,approved_permissions:perms,...(updateOnly?{update_only:true}:{})})
+      body:JSON.stringify({version:app.version,sha256:app.sha256,approved_permissions:perms,...(local?{update_only:true}:{})})
     });
-    if(updateOnly&&(result.id!==app.id||result.version!==app.version))throw Error(tr('mismatch'));
+    if(local&&(result.id!==app.id||result.version!==app.version))throw Error(tr('mismatch'));
     // Package manager preserves a disabled flag across updates.
-    return true;
+    return result;
   }
 
   const shareLabels = {
@@ -745,11 +691,20 @@
     return devices.area;
   }
 
-  function installedControls(app){
+  function installedControls(app,offerOpen){
     const panel=element('div',null,'plugin-app-installed-settings');
     const details=element('small',
       app.id+' · '+tr('runtime')+': '+String(app.runtime||'web'),'hint');
     panel.append(details);
+    // Some apps are set up in the box's own pages, not inside the app.
+    const pages={links:'admin_subnav_links',audiobookshelf:'admin_subnav_audiobookshelf',tidal:'tidal_title'};
+    for(const use of new Set((app.integrations||[]).map(item=>item.use).filter(use=>pages[use]))){
+      const hint=element('div',null,'plugin-app-setup-hint');
+      const open=element('button',tx('integration_setup_open','Open settings'));open.type='button';
+      open.addEventListener('click',()=>navigateAdmin('providers',use));
+      hint.append(element('span',fill(tx('integration_setup_where','Set it up under Providers & Services > {page}.'),{page:tx(pages[use],{links:'Links',audiobookshelf:'Audiobookshelf',tidal:'TIDAL'}[use])})),open);
+      panel.append(hint);
+    }
     if(Array.isArray(app.permissions)&&app.permissions.includes('shared-assets')){
       const paths=Array.isArray(app.sharedDirectories)&&app.sharedDirectories.length
         ?app.sharedDirectories:app.id==='community.buecherkiste'?['books']
@@ -761,26 +716,36 @@
     }
     const actions=element('div',null,'plugin-app-installed-actions');
     const nativeScene=app.runtime==='qtquick-scene'||app.runtime==='qtquick';
-    const open=element('button',nativeScene
-      ?(lang()==='de'?'Nur am Touchdisplay':'Touchscreen only'):tr('start'));
-    open.type='button';open.disabled=!app.enabled||nativeScene;
-    if(!nativeScene)open.addEventListener('click',()=>
-      window.open('/plugin-apps/play?id='+encodeURIComponent(app.id),'_blank','noopener,noreferrer'));
     const remove=element('button',tr('remove'),'danger');
     remove.type='button';
     remove.addEventListener('click',async()=>{
-      if(!window.confirm(tr('removeConfirm')))return;
+      // Asked once: with the settings question where only this app uses them.
+      const kept=await keptSettings(app.id);
+      let choice='keep';
+      if(kept?.length)choice=await askUninstall(app,kept);
+      else if(!window.confirm(tr('removeConfirm')+(kept?'':'\n'+tx('store_uninstall_unchecked','Stored settings could not be checked. They are kept.'))))choice='';
+      if(!choice)return;
       if(busy)return;
       busy=true;remove.disabled=true;
+      let message='',failed=false;
       try{
         await req('/api/admin/plugin-apps/'+encodeURIComponent(app.id),{method:'DELETE'});
-        busy=false;
-        await refresh();
-        status(tr('deleted'));
-      }catch(error){status(tr('error')+': '+error.message,true)}
-      finally{busy=false;remove.disabled=false}
+        message=tr('deleted');
+        if(choice==='delete')try{
+          for(const name of kept)await req('/api/admin/integrations/'+name,{method:'DELETE'});
+        }catch(error){
+          message=fill(tx('store_uninstall_left','{name} was uninstalled, but its settings could not be deleted: {error}'),{name:app.name||app.id,error:error.message});
+          failed=true;
+        }
+      }catch(error){message=tr('error')+': '+error.message;failed=true}
+      // The page shows what is installed now, whatever happened.
+      finally{busy=false;remove.disabled=false;await refresh();status(message,failed)}
     });
-    actions.append(open);
+    if(offerOpen&&app.enabled&&!nativeScene){
+      const open=element('button',tr('start'));open.type='button';
+      open.addEventListener('click',()=>openApp(app));
+      actions.append(open);
+    }
     if(app.admin&&typeof app.admin.entry==='string'&&app.enabled){
       const manage=element('button',lang()==='de'?'App-Verwaltung öffnen':'Open app management','primary plugin-app-admin-launch');
       manage.type='button';
@@ -807,43 +772,215 @@
     return panel;
   }
 
-  function enabledSwitch(app,local){
+  const integrationLabels={wled:'WLED',audiobookshelf:'Audiobookshelf',tidal:'TIDAL',homeassistant:'Home Assistant',links:'Links'};
+  // Settings the box keeps that no other installed app uses; null if unknown.
+  async function keptSettings(id){
+    try{
+      const data=await req('/api/admin/integrations');
+      return Object.entries(data.integrations||{})
+        .filter(([,state])=>state.stored&&state.apps?.length===1&&state.apps[0]===id)
+        .map(([name])=>name);
+    }catch{return null}
+  }
+  // Resolves to 'keep', 'delete' or '' when cancelled. Keeping is preselected.
+  function askUninstall(app,names){
+    return new Promise(done=>{
+      const dialog=element('dialog',null,'store-dialog');
+      const what=names.map(name=>integrationLabels[name]||name).join(', ');
+      dialog.append(element('h3',fill(tx('store_uninstall_title','Uninstall {name}?'),{name:app.name||app.id})),
+        element('p',fill(tx('store_uninstall_data','The box keeps settings for {what}.'),{what})));
+      const choices=[['keep',tx('store_uninstall_keep','Keep address, access and approvals')],
+        ['delete',tx('store_uninstall_delete','Delete address, access and approvals')]].map(([value,label])=>{
+        const row=element('label',null,'toggle'),input=element('input');
+        input.type='radio';input.name='store-uninstall';input.value=value;input.checked=value==='keep';
+        row.append(input,element('span',label));dialog.append(row);
+        return input;
+      });
+      if(names.includes('audiobookshelf'))dialog.append(element('p',tx('store_uninstall_positions','Listening positions are kept.'),'hint'));
+      const actions=element('div',null,'toolbar');
+      const close=value=>{dialog.close();dialog.remove();done(value)};
+      const cancel=element('button',tx('cancel','Cancel'));cancel.type='button';
+      cancel.addEventListener('click',()=>close(''));
+      const confirm=element('button',tr('remove'),'danger');confirm.type='button';
+      confirm.addEventListener('click',()=>close(choices.find(input=>input.checked)?.value||'keep'));
+      dialog.addEventListener('cancel',()=>close(''));
+      actions.append(cancel,confirm);dialog.append(actions);
+      document.body.append(dialog);dialog.showModal();
+    });
+  }
+  const openApp=app=>window.open('/plugin-apps/play?id='+encodeURIComponent(app.id),'_blank','noopener,noreferrer');
+  const setEnabled=(id,enabled)=>req('/api/admin/plugin-apps/'+encodeURIComponent(id)+'/enabled',{
+    method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled})
+  });
+  // One action at a time; the page is loaded again, then its result is shown.
+  async function runAction(control,action){
+    if(busy)return;
+    busy=true;control.disabled=true;
+    let message='',failed=false;
+    try{message=await action()||''}
+    catch(error){message=tr('error')+': '+error.message;failed=true}
+    finally{busy=false;await refresh();if(message)catalogStatus(message,failed)}
+  }
+  async function installAndSay(app,local){
+    const result=await installFromCatalog(app,local);
+    return result?ct(!local&&result.enabled===false?'setupFirst':'success'):'';
+  }
+  function enabledSwitch(local){
     const wrapper=element('label',null,'plugin-app-switch');
     const input=element('input');
-    input.type='checkbox';input.checked=!!(local&&local.enabled);
+    input.type='checkbox';input.checked=!!local.enabled;
     input.setAttribute('role','switch');
-    input.setAttribute('aria-label',(local?(local.enabled?st('on'):st('off')):st('install'))+': '+String(app.name||app.id));
+    input.setAttribute('aria-label',(local.enabled?st('on'):st('off'))+': '+String(local.name||local.id));
     const track=element('span',null,'plugin-app-switch-track');
     track.setAttribute('aria-hidden','true');
-    wrapper.append(input,track,element('span',local?(local.enabled?st('on'):st('off')):st('install'),'plugin-app-switch-label'));
-    input.addEventListener('change',async()=>{
-      if(busy){input.checked=!!(local&&local.enabled);return}
+    wrapper.append(input,track,element('span',local.enabled?st('on'):st('off'),'plugin-app-switch-label'));
+    input.addEventListener('change',()=>{
+      if(busy){input.checked=!!local.enabled;return}
       const enabled=input.checked;
-      if(!local&&!enabled)return;
-      busy=true;input.disabled=true;
-      let message='',failed=false;
-      try{
-        if(local){
-          await req('/api/admin/plugin-apps/'+encodeURIComponent(local.id)+'/enabled',{
-            method:'PUT',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({enabled})
-          });
-        }else{
-          if(!await installFromCatalog(app,null)){input.checked=false;return}
-          message=ct('success');
-        }
-      }catch(error){
-        input.checked=!!(local&&local.enabled);
-        message=tr('error')+': '+error.message;failed=true;
-      }finally{
-        busy=false;
-        await refresh();
-        if(message)catalogStatus(message,failed);
-      }
+      void runAction(input,async()=>{await setEnabled(local.id,enabled)});
     });
     return wrapper;
   }
+  function likeButton(app){
+    const liked=!!catalogLikes[app.id];
+    const like=element('button','👍 '+(catalogLikesReady?Number(catalogCounts[app.id]||0):'–'),'plugin-catalog-like');
+    like.type='button';like.disabled=!catalogLikesReady;
+    like.title=ct('likeHint');
+    like.setAttribute('aria-pressed',String(liked));
+    like.setAttribute('aria-label',(liked?ct('unlike'):ct('like'))+': '+app.name);
+    if(liked)like.classList.add('is-liked');
+    like.addEventListener('click',async()=>{
+      if(!catalogLikesReady)return;
+      if(!window.confirm(ct('ratingConsent')))return;
+      like.disabled=true;
+      try{
+        const result=await req('/api/admin/plugin-apps/catalog/'+encodeURIComponent(app.id)+'/rating',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({liked:!liked,accept_processing:true})
+        });
+        catalogLikes=result.likes||{};
+        catalogCounts[app.id]=Number(result.count||0);
+        renderCatalog(catalogEntries,catalogInstalled);
+        catalogStatus('');
+      }catch(error){catalogStatus(ct('likeError')+' '+error.message,true);like.disabled=false}
+    });
+    return like;
+  }
+  const fill=(text,values)=>String(text).replace(/\{(\w+)\}/g,(all,key)=>key in values?String(values[key]):all);
+  function stateText(state,app,local){
+    switch(state){
+      case 'incompatible': return ct('needsNG').replace('{version}',()=>String(app.minNg||''));
+      case 'updating': return tx('store_state_updating','Updating …');
+      case 'error': return tx('store_state_error','Update failed. See System > Updates.');
+      case 'update': return fill(tx('store_state_update','Update available: {from} → {to}'),{from:local.version,to:app.version});
+      case 'setup': return ct('needsSetup');
+      case 'disabled': return tx('store_state_disabled','Disabled');
+      case 'enabled': return local.runtime==='qtquick-scene'||local.runtime==='qtquick'
+        ?tx('store_state_touch','Active · on the touchscreen only'):tx('store_state_enabled','Active');
+    }
+    return '';
+  }
+  // The job of System > Updates, as far as it concerns this app.
+  function jobItem(app){
+    const item=catalogJob?.apps?.find(entry=>entry.id===app.id);
+    if(!item)return null;
+    if(catalogJob.state==='running')return item;
+    return item.state==='failed'&&item.to===app.version?item:null;
+  }
+  function primaryButton(action,app,local){
+    const labels={install:ct('install'),update:ct('update'),setup:tx('store_action_setup','Set up'),
+      enable:tx('store_action_enable','Enable'),open:tx('store_action_open','Open')};
+    const button=element('button',labels[action],'primary store-primary');button.type='button';
+    button.setAttribute('aria-label',labels[action]+': '+String(app.name||app.id));
+    button.addEventListener('click',()=>{
+      if(action==='open'){openApp(local);return}
+      if(action==='setup'){
+        const route=store.setupRoute(local);
+        if(route)navigateAdmin(...route);
+        return;
+      }
+      void runAction(button,async()=>{
+        if(action==='enable'){await setEnabled(local.id,true);return}
+        return installAndSay(app,action==='update'?local:null);
+      });
+    });
+    return button;
+  }
+  function detailsOf(key){
+    const details=element('details',null,'store-card-details');
+    details.open=openCards.has(key);
+    details.addEventListener('toggle',()=>details.open?openCards.add(key):openCards.delete(key));
+    details.append(element('summary',tx('store_details','Details')));
+    return details;
+  }
+  function cardShell(app,cover){
+    const card=element('article',null,'plugin-app-card plugin-catalog-card store-card');
+    const info=element('div',null,'plugin-app-details');
+    info.append(element('strong',String(app.name||app.id)));
+    if(app.description)info.append(element('p',String(app.description),'store-summary'));
+    card.append(catalogArtwork(cover?{...app,cover}:app),info);
+    return {card,info};
+  }
+  function themeCard(pack){
+    const local=localOf(pack);
+    const {card,info}=cardShell(pack);
+    const outdated=local&&versionCompare(local.version,pack.version)<0;
+    info.append(element('small',local&&!outdated?tx('store_theme_installed','Installed'):'','store-state'));
+    const actions=element('div',null,'plugin-app-actions');
+    const action=element('button',!local?ct('install'):outdated?ct('update'):tx('store_theme_choose','Choose under Appearance'),'primary store-primary');
+    action.type='button';
+    action.addEventListener('click',()=>{
+      if(local&&!outdated){navigateAdmin('box','theme');return}
+      void runAction(action,async()=>{
+        await window.mupiThemes.install(pack);
+      });
+    });
+    actions.append(action);card.append(actions);
+    const details=detailsOf('theme:'+pack.id);
+    details.append(element('small',[tr('status')+': '+pack.version,String(pack.author||'Community')].join(' · ')));
+    card.append(details);
+    return card;
+  }
+  function appCard(app,local,official){
+    const {card,info}=cardShell(app,official?local?.cover:'');
+    const {state,action}=store.cardState({entry:app,local,official,job:jobItem(app),newer:versionCompare});
+    const line=element('small',stateText(state,app,local),'store-state');
+    line.setAttribute('data-state',state);
+    info.append(line);
+    if(app.incompatible&&local&&versionCompare(local.version,app.version)<0)
+      info.append(element('small',tx('store_update_needs_ng','The update needs MuPiBox NG {version} or newer.').replace('{version}',()=>String(app.minNg||'')),'hint'));
+    const warning=readiness(local||app);if(warning)info.append(element('small',warning,'warning-inline'));
+    const actions=element('div',null,'plugin-app-actions');
+    if(action)actions.append(primaryButton(action,app,local));
+    card.append(actions);
 
+    const details=detailsOf(app.id);
+    const metadata=element('div',null,'plugin-catalog-meta');
+    metadata.append(element('span',storeCategoriesOf(app).map(categoryName).join(' · '),'plugin-catalog-category'));
+    // Only the validated installed manifest is authoritative. Do not infer
+    // portrait support from a title or a catalog entry without metadata.
+    if(local||!official){
+      const manifest=local||app,mode=manifest.display?.orientation;
+      const responsive=manifest.runtime!=='qtquick-scene'&&
+        Number(manifest.display?.minWidth||0)<=600&&Number(manifest.display?.minHeight||0)<=1000;
+      const label=responsive&&mode==='any'?(lang()==='de'?'Hoch- & Querformat':'Portrait & landscape'):
+        responsive&&mode==='portrait'?(lang()==='de'?'Hochformat':'Portrait'):
+        (lang()==='de'?'Querformat (kompatibel)':'Landscape (compatibility)');
+      metadata.append(element('span',label,'plugin-catalog-category'));
+    }
+    const available=official?String(app.version||''):String(local?.version||'');
+    metadata.append(element('small',[tr('status')+': '+available,String(app.author||'')].filter(Boolean).join(' · ')));
+    details.append(metadata,element('small',official?ct('trusted'):st('local'),'plugin-catalog-trust'));
+    if(official&&local&&versionCompare(local.version,app.version)>0)details.append(element('small',ct('newer'),'hint'));
+    const extra=element('div',null,'plugin-app-actions');
+    if(local)extra.append(enabledSwitch(local));
+    if(official)extra.append(likeButton(app));
+    details.append(extra);
+    if(local)details.append(installedControls(local,action!=='open'));
+    card.append(details);
+    appendManual(card,app);
+    return card;
+  }
   function renderCatalog(entries,installed){
     catalogEntries=entries;catalogInstalled=installed;
     const host=byId('plugin-apps-catalog');if(!host)return;
@@ -853,83 +990,36 @@
     const publishedIds=new Set(entries.map(app=>app.id));
     // Apps installed from a file must remain manageable even without network.
     const localOnly=installed.filter(app=>!publishedIds.has(app.id));
-    const visible=catalogSorted([...entries,...localOnly],publishedIds);
+    const visible=catalogSorted([...entries,...localOnly,...themeEntries()],publishedIds);
     if(!visible.length){
       host.append(element('p',entries.length||installed.length?ct('noCategoryApps'):ct('empty'),'hint'));
       return;
     }
-    visible.forEach(app=>{
-      const local=existing.get(app.id);
-      const official=publishedIds.has(app.id);
-      const card=element('article',null,'plugin-app-card plugin-catalog-card');
-      const info=element('div',null,'plugin-app-details');
-      info.append(element('strong',String(app.name||app.id)));
-      const metadata=element('div',null,'plugin-catalog-meta');
-      metadata.append(element('span',categoryName(storeCategory(app)),'plugin-catalog-category'));
-      // Only the validated installed manifest is authoritative. Do not infer
-      // portrait support from a title or a catalog entry without metadata.
-      if(local||!official){
-        const manifest=local||app,mode=manifest.display?.orientation;
-        const responsive=manifest.runtime!=='qtquick-scene'&&
-          Number(manifest.display?.minWidth||0)<=600&&Number(manifest.display?.minHeight||0)<=1000;
-        const label=responsive&&mode==='any'?(lang()==='de'?'Hoch- & Querformat':'Portrait & landscape'):
-          responsive&&mode==='portrait'?(lang()==='de'?'Hochformat':'Portrait'):
-          (lang()==='de'?'Querformat (kompatibel)':'Landscape (compatibility)');
-        metadata.append(element('span',label,'plugin-catalog-category'));
-      }
-      const available=official?String(app.version||''):String(local?.version||'');
-      metadata.append(element('small',[tr('status')+': '+available,String(app.author||'')].filter(Boolean).join(' · ')));
-      info.append(metadata);
-      if(app.description)info.append(element('p',String(app.description)));
-      const warning=readiness(local||app);if(warning)info.append(element('small',warning,'warning-inline'));
-      info.append(element('small',official?ct('trusted'):st('local'),'plugin-catalog-trust'));
-      const actions=element('div',null,'plugin-app-actions');
-      actions.append(enabledSwitch(app,local));
-      if(official && local && versionCompare(local.version,app.version)<0){
-        const update=element('button',ct('update'),'primary');update.type='button';
-        update.addEventListener('click',async()=>{
-          if(busy)return;
-          busy=true;update.disabled=true;
-          let message='',failed=false;
-          try{
-            if(await installFromCatalog(app,local))message=ct('success');
-          }catch(error){message=tr('error')+': '+error.message;failed=true}
-          finally{busy=false;await refresh();if(message)catalogStatus(message,failed)}
-        });
-        actions.append(update);
-      }else if(official && local && versionCompare(local.version,app.version)>0){
-        actions.append(element('small',ct('newer'),'hint'));
-      }
-      if(official){
-        const liked=!!catalogLikes[app.id];
-        const like=element('button','👍 '+(catalogLikesReady?Number(catalogCounts[app.id]||0):'–'),'plugin-catalog-like');
-        like.type='button';like.disabled=!catalogLikesReady;
-        like.title=ct('likeHint');
-        like.setAttribute('aria-pressed',String(liked));
-        like.setAttribute('aria-label',(liked?ct('unlike'):ct('like'))+': '+app.name);
-        if(liked)like.classList.add('is-liked');
-        like.addEventListener('click',async()=>{
-          if(!catalogLikesReady)return;
-          if(!window.confirm(ct('ratingConsent')))return;
-          like.disabled=true;
-          try{
-            const result=await req('/api/admin/plugin-apps/catalog/'+encodeURIComponent(app.id)+'/rating',{
-              method:'POST',headers:{'Content-Type':'application/json'},
-              body:JSON.stringify({liked:!liked,accept_processing:true})
-            });
-            catalogLikes=result.likes||{};
-            catalogCounts[app.id]=Number(result.count||0);
-            renderCatalog(catalogEntries,catalogInstalled);
-            catalogStatus('');
-          }catch(error){catalogStatus(ct('likeError')+' '+error.message,true);like.disabled=false}
-        });
-        actions.append(like);
-      }
-      card.append(catalogArtwork(official?{...app,cover:local?.cover||app.cover}:app),info,actions);
-      if(local)card.append(installedControls(local));
-      appendManual(card,app);
-      host.append(card);
-    });
+    visible.forEach(app=>host.append(app.theme?themeCard(app):appCard(app,existing.get(app.id),publishedIds.has(app.id))));
+  }
+  async function refreshJob(){
+    try{catalogJob=(await req('/api/admin/plugin-apps/updates/job')).job||null}
+    catch{catalogJob=null}
+  }
+  // Only while the box is updating apps.
+  function watchJob(){
+    if(jobTimer||catalogJob?.state!=='running'||!catalogPageActive)return;
+    jobTimer=window.setTimeout(async()=>{
+      jobTimer=null;
+      if(!catalogPageActive)return;
+      const before=JSON.stringify(catalogJob);
+      await refreshJob();
+      if(catalogJob?.state!=='running'){await refresh();return}
+      // Redrawing closes open editors: only when something happened.
+      if(JSON.stringify(catalogJob)!==before)renderCatalog(catalogEntries,catalogInstalled);
+      watchJob();
+    },2000);
+  }
+  async function refreshThemes(){
+    catalogThemes={catalog:[],installed:[]};
+    if(!window.mupiThemes)return;
+    try{catalogThemes=await window.mupiThemes.load()}
+    catch{catalogThemes={catalog:[],installed:[]}}
   }
   function element(tag, text, className) {
     const e = document.createElement(tag);
@@ -966,6 +1056,14 @@
       wrapper.append(input,element('span',' '+label));form.append(wrapper);return input;
     };
     const cat=choice('category',it('category'),['games','creative','learning','tools','other'].map(k=>[k,it(k)]),current.category);
+    // The catalog groups apps differently from the box menu; show both.
+    // Without a catalog entry or a declared group nothing is known.
+    const listing=catalogEntries.find(item=>item.id===app.id)||(app.storeCategory?app:null);
+    if(listing){
+      const group=element('p',tx('store_listing_group','Group in the app catalog')+': '+storeCategoriesOf(listing).map(categoryName).join(' · '),'hint');
+      group.setAttribute('data-setting','storeGroup');
+      form.append(group);
+    }
     const back=flag('showBackButton',it('back'),current.showBackButton);
     const sys=flag('showSystemInfo',it('system'),current.showSystemInfo);
     const full=flag('fullScreen',it('fullscreen'),current.fullScreen);
@@ -1201,13 +1299,14 @@
     }catch(error){autostartMessage(tr('error')+': '+error.message,true)}
     finally{autostartBusy=false;autostartControls()}
   }
-  function refresh() {
+  // fresh: ask GitHub again instead of the copy the box keeps for minutes.
+  function refresh(fresh=false) {
     if(busy || !byId('plugin-apps-catalog'))return Promise.resolve(null);
     if(refreshInFlight)return refreshInFlight;
-    refreshInFlight=refreshCatalog().finally(()=>{refreshInFlight=null});
+    refreshInFlight=refreshCatalog(fresh).finally(()=>{refreshInFlight=null});
     return refreshInFlight;
   }
-  async function refreshCatalog() {
+  async function refreshCatalog(fresh) {
     try{
       status(tr('loading'));
       await refreshPrerequisites();
@@ -1217,8 +1316,9 @@
       if(typeof CustomEvent==='function')document.dispatchEvent(new CustomEvent('community-apps-list-updated',{detail:apps}));
       status(apps.length+' '+(lang()==='de'?'Apps installiert.':'apps installed.'));
       catalogStatus(ct('loading'));
+      await Promise.all([refreshThemes(),refreshJob()]);
       try{
-        const catalog=await req('/api/admin/plugin-apps/catalog');
+        const catalog=await req('/api/admin/plugin-apps/catalog'+(fresh?'?fresh=1':''));
         const entries=Array.isArray(catalog.apps)?catalog.apps:[];
         try{
           const ratings=await req('/api/admin/plugin-apps/catalog/ratings');
@@ -1231,6 +1331,7 @@
           catalogStatus(ct('likeError')+' '+error.message,true);
         }
         renderCatalog(entries,apps);
+        watchJob();
       }catch(error){
         renderCatalog([],apps);
         catalogStatus(ct('unavailable')+' ('+error.message+')',true);
@@ -1271,16 +1372,17 @@
     if(!installed)return;
     const apps=await refresh();
     if(!apps)return; // refresh() already displays its own error
-    if(!apps.some(app=>app.id===installed.id && app.version===installed.version)){
+    const current=apps.find(app=>app.id===installed.id && app.version===installed.version);
+    if(!current){
       status(tr('notVisible'),true);
       return;
     }
     input.value='';
-    status(tr('installed'));
+    status(current.needs_setup&&!current.enabled?ct('setupFirst'):tr('installed'));
   }
   document.addEventListener('DOMContentLoaded',()=>{
     if(!byId('plugin-apps-catalog'))return;
-    byId('plugin-apps-refresh')?.addEventListener('click',refresh);
+    byId('plugin-apps-refresh')?.addEventListener('click',()=>refresh(true));
     byId('plugin-autostart-select')?.addEventListener('change',autostartControls);
     byId('plugin-autostart-save')?.addEventListener('click',saveAutostart);
     byId('plugin-apps-rating-erase')?.addEventListener('click',async()=>{
@@ -1299,18 +1401,14 @@
       catalogSort=['name','likes','category','status','published','updated'].includes(event.target.value)?event.target.value:'category';
       renderCatalog(catalogEntries,catalogInstalled);
     });
-    byId('plugin-apps-category')?.addEventListener('change',event=>{
-      catalogCategory=['all',...catalogCategoryOrder].includes(event.target.value)?event.target.value:'all';
-      renderCatalog(catalogEntries,catalogInstalled);
-    });
     byId('plugin-apps-search')?.addEventListener('input',event=>{
       catalogQuery=event.target.value;renderCatalog(catalogEntries,catalogInstalled);
     });
     byId('plugin-apps-view')?.addEventListener('change',event=>{
-      catalogView=['all','installed','new','updates'].includes(event.target.value)?event.target.value:'all';
+      catalogView=['all','installed','updates'].includes(event.target.value)?event.target.value:'all';
       renderCatalog(catalogEntries,catalogInstalled);
     });
-    byId('plugin-apps-update-all')?.addEventListener('click',updateAll);
+    byId('plugin-apps-update-all')?.addEventListener('click',showUpdates);
     byId('plugin-apps-install-webengine')?.addEventListener('click',()=>void repairPrerequisite('webengine'));
     byId('plugin-apps-repair-camera')?.addEventListener('click',()=>void repairPrerequisite('camera'));
     byId('plugin-apps-install')?.addEventListener('click',install);
@@ -1321,7 +1419,7 @@
       if(active&&!catalogPageActive)void refresh();
       catalogPageActive=active;
     });
-    document.addEventListener('mupibox-admin-logout',()=>{catalogPageActive=false;catalogSession++;catalogEntries=[];catalogInstalled=[];renderStoreControls([],[])});
+    document.addEventListener('mupibox-admin-logout',()=>{catalogPageActive=false;catalogSession++;catalogEntries=[];catalogInstalled=[];catalogThemes={catalog:[],installed:[]};catalogJob=null;openCards.clear();renderStoreControls([],[])});
     // A direct link is handled by the authenticated route event, not here.
 
   });

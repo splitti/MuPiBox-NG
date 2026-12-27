@@ -35,6 +35,12 @@ type ProviderContentItem struct {
 	Artwork     string `json:"artwork,omitempty"`
 	ReleaseDate string `json:"release_date,omitempty"`
 	DurationMS  int64  `json:"duration_ms,omitempty"`
+	// Creator is the artist, author or publisher alone; Subtitle may mix it
+	// with translated words. The keys below are set for search results only,
+	// see finishSearchItem.
+	Creator     string `json:"creator,omitempty"`
+	SearchKey   string `json:"search_key,omitempty"`
+	GroupKey    string `json:"group_key,omitempty"`
 	IsPlayable  *bool  `json:"is_playable,omitempty"`
 	Description string `json:"description,omitempty"`
 
@@ -319,7 +325,7 @@ func sortSpotifyArtistAlbums(items []ProviderContentItem, mode string) {
 
 func (a *API) browseProviderContent(ctx context.Context, target ContentBrowseTarget) (ProviderContentResponse, error) {
 	resp := ProviderContentResponse{ParentProvider: target.Provider, ParentType: target.Type, ParentID: target.ID, Items: []ProviderContentItem{}, Complete: true}
-	if target.Type == "album-tracks" && (target.Provider == "local-library" || target.Provider == "nas-library") {
+	if target.Type == "album-tracks" && (target.Provider == "local-library" || target.Provider == "nas-library" || target.Provider == usbProvider && a.usbMediaVisible()) {
 		return a.localAlbumTracks(target)
 	}
 	switch target.Provider {
@@ -373,19 +379,24 @@ func (a *API) browseProviderContent(ctx context.Context, target ContentBrowseTar
 			item.PlaybackTarget = &PlaybackTarget{Provider: "ard-sounds", Type: "ard-sounds-episode", ID: child.ProviderID, ContextURI: child.ShowRef, Name: child.Name, Cover: child.Cover}
 			resp.Items = append(resp.Items, item)
 		}
-	case "nas-library":
+	case "nas-library", usbProvider:
+		if target.Provider == usbProvider && (!isUSBSource(target.ID) || !a.usbMediaVisible()) {
+			return resp, errors.New("USB medium not available")
+		} else if target.Provider != usbProvider && isUSBSource(target.ID) {
+			return resp, errors.New("not a NAS source")
+		}
 		legacy, err := a.nasBrowseChildrenSorted(target.ID, target.Path, target.SortMode)
 		if err != nil {
 			return resp, err
 		}
 		resp.ParentType, resp.ParentID, resp.Complete, resp.Total = legacy.ParentType, legacy.ParentID, legacy.Complete, legacy.Total
 		for _, child := range legacy.Items {
-			item := providerContentBase("nas-library", child.ProviderType, child.ProviderID, legacy.ParentID, child.Name, child.Subtitle, child.Cover, "", 0, child.Capabilities, child.SpeechSourceType, child.SpeechSourceRef)
+			item := providerContentBase(target.Provider, child.ProviderType, child.ProviderID, legacy.ParentID, child.Name, child.Subtitle, child.Cover, "", 0, child.Capabilities, child.SpeechSourceType, child.SpeechSourceRef)
 			item.ProviderURI = child.ProviderURI
 			if child.ProviderType == "nas-folder" {
-				item.BrowseTarget = &ContentBrowseTarget{Provider: "nas-library", Type: "folder", ID: child.ProviderURI, Path: child.ProviderID, SortMode: target.SortMode}
+				item.BrowseTarget = &ContentBrowseTarget{Provider: target.Provider, Type: "folder", ID: child.ProviderURI, Path: child.ProviderID, SortMode: target.SortMode}
 			} else if child.ProviderType == "local-folder" {
-				item.PlaybackTarget = &PlaybackTarget{Provider: "nas-library", Type: "local-folder", ID: child.ProviderID, Name: child.Name, Cover: child.Cover}
+				item.PlaybackTarget = &PlaybackTarget{Provider: target.Provider, Type: "local-folder", ID: child.ProviderID, Name: child.Name, Cover: child.Cover}
 			}
 			resp.Items = append(resp.Items, item)
 		}
@@ -473,7 +484,9 @@ func playbackProvider(target PlaybackTarget) string {
 		return "podcast"
 	case strings.HasPrefix(target.Type, "audible-"):
 		return "audible"
-	case target.Type == "radio-station":
+	case target.Type == audiobookshelfTargetType:
+		return absProvider
+	case target.Type == "radio-station" || target.Type == radioCatalogType:
 		return "radio"
 	case target.Type == "local-folder" || target.Type == "local-playlist":
 		return "local-library"

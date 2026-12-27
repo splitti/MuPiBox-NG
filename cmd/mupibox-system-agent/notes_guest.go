@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"mupibox/internal/memguard"
 	"mupibox/internal/pluginapps"
 	"mupibox/internal/qtguest"
 )
@@ -42,36 +43,11 @@ func serveNotesGuest(connection net.Conn, id string, volume int) error {
 	}
 	defer notesGuestMu.Unlock()
 
-	socketFD, err := unix.Open(socket, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	socketFile, err := openGuestSocket(c, socket)
 	if err != nil {
-		return errors.New("Lost Notes display socket not available")
+		return err
 	}
-	socketFile := os.NewFile(uintptr(socketFD), socket)
 	defer socketFile.Close()
-	info, err := socketFile.Stat()
-	if err != nil || info.Mode()&os.ModeSocket == 0 {
-		return errors.New("Lost Notes display socket not available")
-	}
-	raw, err := c.SyscallConn()
-	if err != nil {
-		return err
-	}
-	var peer *unix.Ucred
-	var peerErr error
-	if err := raw.Control(func(fd uintptr) {
-		peer, peerErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
-	}); err != nil {
-		return err
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if peerErr != nil || !ok || stat.Uid != peer.Uid || peer.Uid == 0 {
-		return errors.New("Lost Notes display socket owner mismatch")
-	}
-	// The parent directory remains private to the trusted UI, while the
-	// particular socket is mounted into just this DynamicUser's namespace.
-	if err := os.Chmod(notesFDPath(socketFile), 0666); err != nil {
-		return err
-	}
 	runner, err := filepath.EvalSymlinks(qtguest.Runner)
 	if err != nil {
 		return err
@@ -107,13 +83,15 @@ func serveNotesGuest(connection net.Conn, id string, volume int) error {
 	go watchNotesConnection(ctx, cancel, int(f.Fd()))
 
 	unit := "mupi-notes-guest-" + id + ".service"
+	go watchGuestMemory(ctx, "Lost Notes", unit, cancel)
 	cmd := exec.CommandContext(ctx, "/usr/bin/systemd-run",
 		"--quiet", "--wait", "--collect", "--pipe", "--unit="+unit,
 		"--property=DynamicUser=yes", "--property=PrivateNetwork=yes", "--property=PrivateDevices=yes",
 		"--property=ProtectSystem=strict", "--property=ProtectHome=yes", "--property=PrivateTmp=yes",
 		"--property=NoNewPrivileges=yes", "--property=CapabilityBoundingSet=",
 		"--property=RestrictAddressFamilies=AF_UNIX AF_NETLINK",
-		"--property=MemoryMax=300M", "--property=TasksMax=70", "--property=CPUQuota=150%",
+		"--property=MemoryMax=300M", "--property=OOMScoreAdjust=1000", "--property=TasksMax=70",
+		"--property=ProtectProc=invisible", "--property=CPUQuota=150%",
 		"--property=RuntimeMaxSec=90min", "--property=TimeoutStopSec=3s",
 		"--property=BindsTo=mupibox-ui.service mupibox-system-agent.service",
 		"--property=After=mupibox-ui.service mupibox-system-agent.service",
@@ -144,6 +122,96 @@ func serveNotesGuest(connection net.Conn, id string, volume int) error {
 		log.Printf("Lost Notes sandbox exited: %v", err)
 	}
 	return nil
+}
+
+// openGuestSocket pins a socket that the caller itself created and opens it for
+// the guest's own user.
+func openGuestSocket(c *net.UnixConn, socket string) (*os.File, error) {
+	socketFD, err := unix.Open(socket, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, errors.New("app display socket not available")
+	}
+	socketFile := os.NewFile(uintptr(socketFD), socket)
+	keep := false
+	defer func() {
+		if !keep {
+			_ = socketFile.Close()
+		}
+	}()
+	info, err := socketFile.Stat()
+	if err != nil || info.Mode()&os.ModeSocket == 0 {
+		return nil, errors.New("app display socket not available")
+	}
+	raw, err := c.SyscallConn()
+	if err != nil {
+		return nil, err
+	}
+	var peer *unix.Ucred
+	var peerErr error
+	if err := raw.Control(func(fd uintptr) {
+		peer, peerErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
+	}); err != nil {
+		return nil, err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if peerErr != nil || !ok || stat.Uid != peer.Uid || peer.Uid == 0 {
+		return nil, errors.New("app display socket owner mismatch")
+	}
+	// The parent directory remains private to the trusted UI, while the
+	// particular socket is mounted into just this DynamicUser's namespace.
+	// The backend prepares its own one, on which the agent cannot write.
+	if info.Mode().Perm() != 0666 {
+		if err := os.Chmod(notesFDPath(socketFile), 0666); err != nil {
+			return nil, err
+		}
+	}
+	keep = true
+	return socketFile, nil
+}
+
+// watchGuestMemory ends a guest before the box runs out of memory. Everything
+// it needs is open and in memory beforehand: once memory is short, a page of
+// the agent itself may take minutes to come back from the card.
+func watchGuestMemory(ctx context.Context, name, unit string, low func()) {
+	keepAgentInMemory()
+	kill := openGuestKill(ctx, unit)
+	if kill == nil {
+		return
+	}
+	defer kill.Close()
+	err := memguard.Watch(ctx, func() {
+		low()
+		_, err := kill.Write([]byte("1"))
+		log.Printf("%s ended: the box is running out of memory (%v)", name, err)
+	})
+	if err != nil {
+		log.Printf("%s runs without memory guard: %v", name, err)
+	}
+}
+
+// openGuestKill waits for the service to start. cgroup.kill takes effect at
+// once; systemctl would first have to be loaded.
+func openGuestKill(ctx context.Context, unit string) *os.File {
+	for ctx.Err() == nil {
+		f, err := os.OpenFile(filepath.Join("/sys/fs/cgroup/system.slice", unit, "cgroup.kill"), os.O_WRONLY, 0)
+		if err == nil {
+			return f
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return nil
+}
+
+var lockAgent sync.Once
+
+// keepAgentInMemory needs LimitMEMLOCK=infinity in the unit. Only what is in
+// use gets locked, about 12 MB.
+func keepAgentInMemory() {
+	lockAgent.Do(func() {
+		if err := unix.Mlockall(unix.MCL_CURRENT | unix.MCL_FUTURE | unix.MCL_ONFAULT); err != nil {
+			log.Printf("memory guard: agent not locked in memory: %v", err)
+		}
+	})
 }
 
 // The unprivileged backend opens the installed directory, then passes that

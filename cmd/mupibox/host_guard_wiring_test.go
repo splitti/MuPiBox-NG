@@ -13,7 +13,7 @@ func TestLANListenerRejectsForeignHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(source), "&http.Server{Addr: cfg.Listen, Handler: server.RejectForeignHosts(handler, additionalHosts...),") {
-		t.Fatal("the cfg.Listen HTTP server must wrap its handler with server.RejectForeignHosts")
+	if !strings.Contains(string(source), "&http.Server{Addr: cfg.Listen, Handler: server.RejectForeignHostsExcept(handler, publicCertificate.Allows, additionalHosts...),") {
+		t.Fatal("the cfg.Listen HTTP server must wrap its handler with server.RejectForeignHostsExcept")
 	}
 }

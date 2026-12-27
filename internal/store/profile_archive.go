@@ -26,6 +26,9 @@ type ProfileArchiveData struct {
 	History     []ProfileArchiveHistory `json:"history"`
 	Overrides   map[string]string       `json:"overrides"`
 	Completions map[string]string       `json:"completions"`
+	// Audiobooks are positions in Audiobookshelf books. Versions without them
+	// reject an archive that has the field, so it is left out when empty.
+	Audiobooks map[string]AudiobookPosition `json:"audiobooks,omitempty"`
 }
 
 func (s *Store) ExportProfileData(id string) (ProfileArchiveData, error) {
@@ -50,6 +53,11 @@ func (s *Store) ExportProfileData(id string) (ProfileArchiveData, error) {
 	if err != nil {
 		return out, err
 	}
+	books, err := audiobookPositionsTx(tx)
+	if err != nil {
+		return out, err
+	}
+	out.Audiobooks = books[id]
 	prefix := profileProgressPrefix + id + ":"
 	rows, err := tx.Query(`SELECT provider,account_id,media_id,position_ms,duration_ms,context_id,item_index,completed,title,subtitle,cover,context_title,updated_at FROM playback_progress WHERE substr(account_id,1,?)=? LIMIT ?`, len(prefix), prefix, MaxProfileArchiveRows+1)
 	if err != nil {
@@ -122,6 +130,15 @@ func validArchiveMediaRef(provider, account, media, context string, pos, duratio
 func (d ProfileArchiveData) Validate() error {
 	if len(d.Favorites) > 500 || len(d.Progress) > MaxProfileArchiveRows || len(d.History) > MaxProfileArchiveRows || len(d.Overrides) > MaxProfileArchiveRows || len(d.Completions) > MaxProfileArchiveRows {
 		return errors.New("profile archive exceeds row limits")
+	}
+	if len(d.Audiobooks) > absMaxPositions {
+		return errors.New("profile archive exceeds row limits")
+	}
+	for id, v := range d.Audiobooks {
+		if id == "" || len(id) > 256 || strings.ContainsAny(id, "/\\\x00\r\n") || len(v.Title) > 1000 || len(v.Library) > 256 ||
+			!(v.Current >= 0 && v.Current <= 315360000) || !(v.Duration >= 0 && v.Duration <= 315360000) || v.At <= 0 {
+			return errors.New("invalid audiobook position")
+		}
 	}
 	seen := map[string]bool{}
 	for _, f := range d.Favorites {
@@ -250,6 +267,25 @@ func (s *Store) RestoreProfileData(state ParentalRuntimeState, id string, d Prof
 	}
 	for k, v := range d.Completions {
 		if _, err = tx.Exec("INSERT INTO listening_album_completions(media_key,completed_at) VALUES(?,?)", prefix+k, v); err != nil {
+			return err
+		}
+	}
+	if len(d.Audiobooks) > 0 {
+		all, err := audiobookPositionsTx(tx)
+		if err != nil {
+			return err
+		}
+		if len(all[id]) > 0 {
+			return errors.New("destination audiobook positions already exist")
+		}
+		books := map[string]AudiobookPosition{}
+		for book, v := range d.Audiobooks {
+			// An archive is a copy of the past, nothing to tell the server.
+			v.Pending = false
+			books[book] = v
+		}
+		all[id] = books
+		if err := saveAudiobookPositionsTx(tx, all); err != nil {
 			return err
 		}
 	}

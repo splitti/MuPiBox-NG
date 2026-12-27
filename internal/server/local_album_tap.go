@@ -20,7 +20,7 @@ func (a *API) localAlbumTapSettings() store.PlayerSettings {
 // Keep the playback target for RFID/favorites/other explicit play actions;
 // the primary UI action is browse when the rule is enabled.
 func localAlbumBrowseTarget(cfg store.PlayerSettings, t *PlaybackTarget) *ContentBrowseTarget {
-	if t == nil || t.Type != "local-folder" || (t.Provider != "local-library" && t.Provider != "nas-library") || !cfg.LocalAlbumList(t.ID) {
+	if t == nil || t.Type != "local-folder" || (t.Provider != "local-library" && t.Provider != "nas-library" && t.Provider != usbProvider) || !cfg.LocalAlbumList(t.ID) {
 		return nil
 	}
 	return &ContentBrowseTarget{Provider: t.Provider, Type: "album-tracks", ID: t.ID}
@@ -65,6 +65,8 @@ func (a *API) folderForTrackList(provider, id string) (library.Folder, error) {
 	actual := "local-library"
 	if folder.Tracks[0].Provider == "nas" {
 		actual = "nas-library"
+	} else if isUSBSource(folder.Source) {
+		actual = usbProvider
 	}
 	if provider != actual {
 		return library.Folder{}, fmt.Errorf("album provider mismatch")

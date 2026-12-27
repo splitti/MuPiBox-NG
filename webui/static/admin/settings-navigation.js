@@ -125,7 +125,8 @@ async function loadAdminDashboard(force=false){
  if(!force&&adminDashboardLoaded){renderAdminDashboardPins();return}
  try{
   const data=await request('/api/admin/dashboard/favorites');
-  adminDashboardFavorites=Array.isArray(data.routes)?data.routes:[];
+  // The former page "Wi-Fi & adapters" is the status page now.
+  adminDashboardFavorites=Array.isArray(data.routes)?[...new Set(data.routes.map(key=>key==='network/wifi'?'network/overview':key))]:[];
   adminDashboardLoaded=true;renderAdminDashboardPins();
   const route=adminCurrentRoute();renderAdminPath(route.view,route.subview)
   if(typeof loadDashboardWidgetLayout==='function')void loadDashboardWidgetLayout();

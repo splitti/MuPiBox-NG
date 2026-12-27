@@ -139,6 +139,12 @@ func (a *API) scopedFavoriteItems() ([]HomeItem, []string, string, error) {
 			continue
 		}
 		normalizeHomeItemTargets(&item)
+		if !a.usbFavoriteAvailable(item) {
+			continue // stays saved until the stick is back
+		}
+		if item.Provider == absProvider && !a.audiobookshelfCatalogReady() {
+			continue // stays saved until an app uses Audiobookshelf again
+		}
 		applyLocalAlbumHome(albumTap, &item)
 		// Older favorites were stored with Restart=true. Ignore that
 		// historical flag so an ordinary favorite tap can resume again.

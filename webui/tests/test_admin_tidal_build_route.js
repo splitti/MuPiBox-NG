@@ -1,7 +1,6 @@
 'use strict';
-// Audit E6: the private direct TIDAL test page must not appear in the public
-// build (backend reports available:false), in normal or expert mode, while a
-// developer build with the experiment compiled in keeps it.
+// TIDAL plays through Music Assistant: the page is public, the add-media source
+// follows Music Assistant, and the removed direct provider stays switched off.
 const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
@@ -39,40 +38,24 @@ const contentEnabled=()=>vm.runInContext(`providerEnabledForContent('tidal')`,co
 const setExpert=on=>{if(on)context.document.documentElement.dataset.adminExpert='1';else delete context.document.documentElement.dataset.adminExpert};
 
 (async()=>{
- // Fail-closed before the backend answered.
- assert.equal(shown('providers','tidal'),false,'TIDAL test page visible before the build check');
- assert.equal(contentEnabled(),false,'TIDAL wizard source offered before the build check');
-
- // Public build: hidden in normal and expert mode, even with old settings on.
- await vm.runInContext('refreshAdminBuildRoutes()',context);
+ const enabled=provider=>vm.runInContext(`providerEnabledForContent('${provider}')`,context);
  for(const expert of [false,true]){
   setExpert(expert);
-  assert.equal(shown('providers','tidal'),false,`public build exposed TIDAL test page (expert=${expert})`);
+  assert.equal(shown('providers','tidal'),true,`TIDAL page missing (expert=${expert})`);
  }
- assert.equal(contentEnabled(),false,'public build offered the private TIDAL wizard source');
- // Unrelated provider pages and expert rules stay as before.
+ assert.equal(enabled('tidal'),false,'direct TIDAL offered without its app');
+ assert.equal(enabled('tidal-ma'),false,'TIDAL offered without Music Assistant');
+ context.settings.providers.music_assistant={enabled:true};
+ assert.equal(enabled('tidal-ma'),true);
+ assert.equal(enabled('tidal'),false);
  setExpert(false);
- assert.equal(shown('providers','spotify'),true);
  assert.equal(shown('providers','music-assistant'),false,'expert-only route changed');
- setExpert(true);
- assert.equal(shown('providers','music-assistant'),true,'Music Assistant (public TIDAL path) hidden in expert mode');
-
- // A deep link to the hidden page is redirected away.
- context.currentRoute={view:'providers',subview:'tidal'};
- await vm.runInContext('refreshAdminBuildRoutes()',context);
- assert.equal(calls.navigate.length,1,'hidden TIDAL deep link was not redirected');
-
- // Backend unreachable: stay hidden.
- context.tidalState={fail:true};
- await vm.runInContext('refreshAdminBuildRoutes()',context);
- assert.equal(shown('providers','tidal'),false);
-
- // Developer build with the experiment enabled keeps its page.
- context.currentRoute={view:'providers',subview:'overview'};
- context.tidalState={available:true};
- await vm.runInContext('refreshAdminBuildRoutes()',context);
- setExpert(false);
- assert.equal(shown('providers','tidal'),false,'legacy route became visible');
- assert.equal(contentEnabled(),false,'removed provider became enabled');
- console.log('ok - private TIDAL test page hidden in public builds');
+ // The direct way needs the TIDAL app and a signed-in account.
+ for(const [state,expected] of [['{active:true,configured:false}',false],['{active:false,configured:true}',false],['{active:true,configured:true}',true]]){
+  vm.runInContext(`adminIntegrations={tidal:${state}}`,context);
+  assert.equal(enabled('tidal'),expected,'direct TIDAL with '+state);
+ }
+ assert(js.includes("const savedProvider=provider==='tidal-ma'?'music-assistant':provider;"),'TIDAL rows must be Music Assistant rows');
+ assert(js.includes("'/api/admin/tidal/music-assistant/search?q='"),'TIDAL search must stay scoped to TIDAL');
+ console.log('ok - TIDAL page and add-media source follow Music Assistant');
 })().catch(error=>{console.error(error);process.exit(1)});

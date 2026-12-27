@@ -24,8 +24,11 @@ import (
 const (
 	pluginShareInviteTTL  = 2 * time.Minute
 	pluginShareSessionTTL = 2 * time.Hour
-	pluginShareCookie     = "mupibox_community_app"
-	pluginShareLimit      = 128
+	// Two names for the reason given at adminSessionCookie. Browsers that
+	// registered over HTTP before still hold the second one.
+	pluginShareCookie    = "mupibox_community_app_http"
+	pluginShareCookieTLS = "mupibox_community_app"
+	pluginShareLimit     = 128
 )
 
 type pluginShareGrant struct {
@@ -204,7 +207,7 @@ func pluginShareHeaders(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-src 'self'; connect-src 'self'; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 }
 
 var pluginShareMessages = map[string]string{
@@ -215,6 +218,11 @@ var pluginShareMessages = map[string]string{
 	"it": "Il codice di accesso non è valido o è scaduto. Scansiona un nuovo codice QR dal catalogo di amministrazione.",
 	"nl": "Deze toegangscode is ongeldig of verlopen. Scan een nieuwe QR-code uit de beheercatalogus.",
 	"sv": "Åtkomstkoden är ogiltig eller har gått ut. Skanna en ny QR-kod från administratörskatalogen.",
+}
+
+var pluginShareSoundLabels = map[string]string{
+	"de": "Ton einschalten", "en": "Turn on sound", "es": "Activar sonido", "fr": "Activer le son",
+	"it": "Attiva audio", "nl": "Geluid inschakelen", "sv": "Slå på ljudet",
 }
 
 var pluginShareJoinPage = template.Must(template.New("share-join").Parse(
@@ -234,11 +242,28 @@ try{
 }catch(_error){document.querySelector("#status").hidden=false}
 })();`
 
+func pluginShareCookieName(https bool) string {
+	if https {
+		return pluginShareCookieTLS
+	}
+	return pluginShareCookie
+}
+
+// sessionCookie returns the cookie of a valid session, whichever name it has.
+func (s *pluginWebShares) sessionCookie(r *http.Request, id string) *http.Cookie {
+	for _, name := range []string{pluginShareCookie, pluginShareCookieTLS} {
+		if cookie, err := r.Cookie(name); err == nil && s.sessionValid(id, cookie.Value, time.Now()) {
+			return cookie
+		}
+	}
+	return nil
+}
+
 func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *pluginapps.Manager) *pluginWebShares {
 	shares := &pluginWebShares{grants: make(map[[sha256.Size]byte]pluginShareGrant),
 		devices: &pluginWebDevices{path: filepath.Join(manager.Root, pluginWebDevicesFile)}}
 	setCookie := func(w http.ResponseWriter, id, session string, https bool, lifetime time.Duration) {
-		http.SetCookie(w, &http.Cookie{Name: pluginShareCookie, Value: session, Path: pluginSharePath(id),
+		http.SetCookie(w, &http.Cookie{Name: pluginShareCookieName(https), Value: session, Path: pluginSharePath(id),
 			MaxAge: int(lifetime.Seconds()), HttpOnly: true, Secure: https, SameSite: http.SameSiteStrictMode})
 	}
 	allowedApp := func(w http.ResponseWriter, id string) (pluginapps.App, bool) {
@@ -259,8 +284,8 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 	}
 	validSession := func(w http.ResponseWriter, r *http.Request) bool {
 		id := r.PathValue("id")
-		cookie, err := r.Cookie(pluginShareCookie)
-		if err != nil || !shares.sessionValid(id, cookie.Value, time.Now()) {
+		cookie := shares.sessionCookie(r, id)
+		if cookie == nil {
 			problem(w, 403, errors.New("community app session expired or revoked"))
 			return false
 		}
@@ -436,7 +461,8 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		renderPluginHostPage(w, pluginAppHostTemplate, pluginHostPageData{AppID: app.ID, Entry: app.Entry, Controller: "false", Shared: true, SessionRestart: resolveLabel(pluginShareMessages, a.boxLanguage())})
+		renderPluginHostPage(w, pluginAppHostTemplate, pluginHostPageData{AppID: app.ID, Entry: app.Entry, Controller: "false", Shared: true, SessionRestart: resolveLabel(pluginShareMessages, a.boxLanguage()),
+			SoundLabel: resolveLabel(pluginShareSoundLabels, a.boxLanguage())})
 	})
 	mux.HandleFunc("POST /plugin-apps/share/{id}/bridge", func(w http.ResponseWriter, r *http.Request) {
 		pluginShareHeaders(w)
@@ -445,7 +471,7 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 		}
 		id := r.PathValue("id")
 		if _, ok := allowedApp(w, id); ok {
-			cookie, _ := r.Cookie(pluginShareCookie)
+			cookie := shares.sessionCookie(r, id)
 			var assets []string
 			if cookie != nil {
 				assets = shares.assetsAllowed(id, cookie.Value, pluginShareAssetsScope(manager, id), time.Now())
@@ -462,7 +488,7 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 		if _, ok := allowedApp(w, id); !ok {
 			return
 		}
-		cookie, _ := r.Cookie(pluginShareCookie)
+		cookie := shares.sessionCookie(r, id)
 		var assets []string
 		if cookie != nil {
 			assets = shares.assetsAllowed(id, cookie.Value, pluginShareAssetsScope(manager, id), time.Now())
@@ -481,15 +507,16 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 			return
 		}
 		id := r.PathValue("id")
-		if cookie, err := r.Cookie(pluginShareCookie); err == nil {
+		if cookie := shares.sessionCookie(r, id); cookie != nil {
 			if _, registered := shares.devices.find(id, cookie.Value, time.Now()); registered {
 				w.WriteHeader(204) // leaving the app does not end a registration
 				return
 			}
 			shares.closeSession(id, cookie.Value)
 		}
-		http.SetCookie(w, &http.Cookie{Name: pluginShareCookie, Path: pluginSharePath(id), MaxAge: -1,
-			HttpOnly: true, Secure: strings.HasPrefix(origin, "https://"), SameSite: http.SameSiteStrictMode})
+		https := strings.HasPrefix(origin, "https://")
+		http.SetCookie(w, &http.Cookie{Name: pluginShareCookieName(https), Path: pluginSharePath(id), MaxAge: -1,
+			HttpOnly: true, Secure: https, SameSite: http.SameSiteStrictMode})
 		w.WriteHeader(204)
 	})
 	for path, script := range map[string]string{"join.js": pluginShareJoinScript, "runner.js": pluginAppRunnerScript} {

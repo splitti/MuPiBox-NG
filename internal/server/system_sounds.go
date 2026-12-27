@@ -47,6 +47,9 @@ type customSystemSoundMetadata struct {
 }
 
 var knownSystemSounds = map[string]systemSoundAsset{
+	defaultAlarmSoundID: {
+		ID: defaultAlarmSoundID, Name: "MuPiBox Morning Chime", Events: []string{"alarm"}, Author: "MuPiBox", License: "Project license",
+	},
 	defaultShutdownSoundID: {
 		ID: defaultShutdownSoundID, Name: "MuPiBox Shutdown Chime", Events: []string{"shutdown"}, Author: "MuPiBox", License: "Project license",
 	},
@@ -249,7 +252,7 @@ func systemSoundCatalog() []systemSoundAsset {
 
 func validSystemSoundEvent(event string) bool {
 	switch event {
-	case "button", "startup", "shutdown", "battery", "notification":
+	case "button", "startup", "shutdown", "battery", "notification", "alarm":
 		return true
 	default:
 		return false

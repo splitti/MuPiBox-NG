@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,13 +12,13 @@ import (
 )
 
 func TestCommunityLinkValidation(t *testing.T) {
-	allowed := []communityLink{{"Song Maker", "https://musiclab.chromeexperiments.com/Song-Maker/"}, {"HA dashboard", "http://192.168.249.10:8123/lovelace/0"}}
+	allowed := []communityLink{{Title: "Song Maker", URL: "https://musiclab.chromeexperiments.com/Song-Maker/"}, {Title: "HA dashboard", URL: "http://192.168.249.10:8123/lovelace/0"}}
 	for _, l := range allowed {
 		if _, err := validateCommunityLink(l); err != nil {
 			t.Fatalf("%v rejected: %v", l, err)
 		}
 	}
-	invalid := []string{"javascript:alert(1)", "file:///etc/passwd", "https://user:secret@example.org", "http://example.org", "http://8.8.8.8", "https://x.org/#fragment", "https://e.org/\nBad", "//example.org", "https://", "https://example.org\\@evil.test"}
+	invalid := []string{"javascript:alert(1)", "file:///etc/passwd", (&url.URL{Scheme: "https", User: url.UserPassword("user", "secret"), Host: "example.org"}).String(), "http://example.org", "http://8.8.8.8", "https://x.org/#fragment", "https://e.org/\nBad", "//example.org", "https://", "https://example.org\\@evil.test"}
 	for _, raw := range invalid {
 		if _, err := validateCommunityLink(communityLink{Title: "Test", URL: raw}); err == nil {
 			t.Errorf("accepted unsafe URL %q", raw)

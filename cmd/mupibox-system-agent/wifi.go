@@ -135,7 +135,7 @@ func (e wifiEnv) applyWiFiProfiles(profiles []connectivity.WiFiProfileConfig, po
 	// connection. It only changes how the next ifup/boot behaves. This is
 	// intentional: never risk the admin/SSH path while migrating to roaming.
 	for _, name := range e.wifiInterfaces() {
-		if !e.dietpiEnabled(name) {
+		if !e.dietpiEnabled(name) || e.isAdditional(name) {
 			continue
 		}
 		if err = e.ensureRoamingConfig(name, powerSave); err != nil {
@@ -157,6 +157,10 @@ type wifiEnv struct {
 	runTool      func(ctx context.Context, args ...string) error
 	startIface   func(ctx context.Context, name string) error
 	restartIface func(ctx context.Context, name string) error
+	// restartNoWait leaves the wait for an address to the caller.
+	restartNoWait func(ctx context.Context, name string) error
+	// addressUsed: another adapter of the box has this address.
+	addressUsed  func(address, except string) bool
 	unblockRF    func(ctx context.Context)
 	setPowerSave func(ctx context.Context, name string, enabled bool) error
 	hasIPv4      func(name string) bool
@@ -186,7 +190,11 @@ func defaultWiFiEnv() wifiEnv {
 		restartIface: func(ctx context.Context, name string) error {
 			return runCommand(ctx, "systemctl", "restart", "ifup@"+name+".service")
 		},
-		unblockRF: func(ctx context.Context) { _ = runCommand(ctx, "rfkill", "unblock", "wifi") },
+		restartNoWait: func(ctx context.Context, name string) error {
+			return runCommand(ctx, "systemctl", "restart", "--no-block", "ifup@"+name+".service")
+		},
+		addressUsed: anotherInterfaceHasAddress,
+		unblockRF:   func(ctx context.Context) { _ = runCommand(ctx, "rfkill", "unblock", "wifi") },
 		setPowerSave: func(ctx context.Context, name string, enabled bool) error {
 			mode := "off"
 			if enabled {
@@ -233,6 +241,16 @@ func runDietPiNetwork(ctx context.Context, args ...string) error {
 	return runCommand(ctx, "systemd-run", full...)
 }
 
+func anotherInterfaceHasAddress(address, except string) bool {
+	ifaces, _ := net.Interfaces()
+	for _, iface := range ifaces {
+		if iface.Name != except && currentIPv4(iface.Name) == address {
+			return true
+		}
+	}
+	return false
+}
+
 func anotherInterfaceHasGlobalIPv4(name string) bool {
 	ifaces, err := net.Interfaces()
 	if err != nil {
@@ -276,6 +294,10 @@ func (e wifiEnv) dietpiEnabled(name string) bool {
 	return connectivity.DietPiInterfaceEnabled(e.interfacesD, e.mainFile, name)
 }
 
+func (e wifiEnv) isAdditional(name string) bool {
+	return connectivity.InterfaceIsAdditional(e.interfacesD, e.sysClassNet, name)
+}
+
 func (e wifiEnv) hasConfig(name string) bool {
 	return connectivity.DietPiInterfaceConfigured(e.interfacesD, e.mainFile, name)
 }
@@ -283,6 +305,9 @@ func (e wifiEnv) hasConfig(name string) bool {
 func (e wifiEnv) enableAdapter(ctx context.Context, name string, powerSave bool) error {
 	if err := wifiInterfaceIn(e.sysClassNet, name); err != nil {
 		return err
+	}
+	if e.isAdditional(name) {
+		return nil // already on, with a configuration of its own
 	}
 	if e.dietpiEnabled(name) {
 		if err := e.ensureRoamingConfig(name, powerSave); err != nil {
@@ -471,10 +496,13 @@ func hasGlobalIPv4Address(addrs []net.Addr) bool {
 	return false
 }
 
+// defaultGatewayFromRoutes reads "ip route show default dev NAME". ip leaves the
+// "dev" out of the lines when it filters by it; without that a static Ethernet
+// connection never had a known gateway and counted as broken.
 func defaultGatewayFromRoutes(routes, name string) string {
 	for _, line := range strings.Split(routes, "\n") {
 		fields := strings.Fields(line)
-		devOK := false
+		devOK := true
 		gateway := ""
 		for i := 0; i+1 < len(fields); i++ {
 			switch fields[i] {

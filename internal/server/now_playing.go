@@ -195,7 +195,7 @@ func (a *API) webPlayerTrackQueue(now nowPlayingResponse) (core.Status, bool) {
 	}
 	for _, track := range status.Queue {
 		switch track.Provider {
-		case "local", "nas", "local-library", "nas-library":
+		case "local", "nas", "usb", "local-library", "nas-library":
 		default:
 			return core.Status{}, false
 		}

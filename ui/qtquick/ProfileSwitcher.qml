@@ -13,6 +13,8 @@ Item {
     property string activeId: ""
     property string selectedId: ""
     property string pin: ""
+    // Only the keypad, for actions that ask for a PIN without a profile.
+    property bool pinOnly: false
     property string errorText: ""
     property color backgroundColor: "#111827"
     property color cardColor: "#253244"
@@ -59,7 +61,7 @@ Item {
                     text: dialog.selectedId ? dialog.trUi("profile.enter_pin") : dialog.trUi("profile.who")
                     color: dialog.textColor; font.bold: true; font.pixelSize: 20; verticalAlignment: Text.AlignVCenter
                 }
-                Button { width:70; height:36; text:dialog.trUi("common.back"); enabled:!dialog.busy; onClicked: { if(dialog.selectedId){dialog.selectedId="";dialog.pin="";dialog.errorText=""}else dialog.close() } }
+                Button { width:70; height:36; text:dialog.trUi("common.back"); enabled:!dialog.busy; onClicked: { if(dialog.selectedId && !dialog.pinOnly){dialog.selectedId="";dialog.pin="";dialog.errorText=""}else dialog.close() } }
             }
             Text {
                 width: parent.width; height: dialog.errorText ? 30 : 0; visible: height>0

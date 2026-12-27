@@ -2,6 +2,7 @@
 package library
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -171,6 +172,12 @@ type ScanOptions struct {
 	// An unchanged folder keeps sharing their track slice, so a rescan does
 	// not hold a second copy of 100k+ NAS tracks.
 	Previous map[string]Folder
+	// Context stops the walk early; nil never does.
+	Context context.Context
+	// Limits for media of unknown origin; zero means no limit. A walk that
+	// reaches one ends there and sets Limited.
+	MaxEntries, MaxAudioFiles, MaxDepth int
+	Limited                             *bool
 }
 
 // scanFolder tracks one folder through the scan: filled by the walker
@@ -398,7 +405,16 @@ func scanSource(source SourceRoot, namespaced bool, opts ScanOptions) (*Library,
 		}
 	}()
 
+	entries, limited := 0, false
 	err = filepath.WalkDir(abs, func(filePath string, d fs.DirEntry, walkErr error) error {
+		if opts.Context != nil && opts.Context.Err() != nil {
+			return opts.Context.Err()
+		}
+		if entries++; opts.MaxEntries > 0 && entries > opts.MaxEntries ||
+			opts.MaxAudioFiles > 0 && counters.audioFiles.Load() >= int64(opts.MaxAudioFiles) {
+			limited = true
+			return filepath.SkipAll
+		}
 		if walkErr != nil {
 			// One unreadable folder or vanished file on a NAS must not discard
 			// the whole source (and every tag read so far) with it.
@@ -427,6 +443,11 @@ func scanSource(source SourceRoot, namespaced bool, opts ScanOptions) (*Library,
 			return filepath.SkipDir
 		}
 		if d.IsDir() && deny[filePath] {
+			return filepath.SkipDir
+		}
+		if opts.MaxDepth > 0 && d.IsDir() && filePath != abs &&
+			strings.Count(strings.TrimPrefix(filePath, abs), string(filepath.Separator)) > opts.MaxDepth {
+			limited = true
 			return filepath.SkipDir
 		}
 		if filePath != abs && strings.HasPrefix(d.Name(), ".") {
@@ -520,7 +541,12 @@ func scanSource(source SourceRoot, namespaced bool, opts ScanOptions) (*Library,
 	if err != nil {
 		return nil, err // release keeps the tags already read for the next attempt
 	}
-	if skipped > 0 {
+	if opts.Limited != nil {
+		*opts.Limited = limited
+	}
+	if limited {
+		log.Printf("library: %s: stopped at the size limit", source.ID)
+	} else if skipped > 0 {
 		log.Printf("library: %s: skipped %d unreadable entries", source.ID, skipped)
 	} else {
 		// Only a complete walk proves that unseen cache entries are gone.

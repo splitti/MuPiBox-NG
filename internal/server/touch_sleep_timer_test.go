@@ -100,3 +100,45 @@ func TestTouchSleepTimerDisabledAndOptionalPIN(t *testing.T) {
 		t.Fatalf("no PIN: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestTouchPINCheck(t *testing.T) {
+	db := parentalTestSettings(t, store.ParentalControlSettings{Enabled: true})
+	h := (&API{Store: db}).Handler()
+	post := func(body, host string) int {
+		r := httptest.NewRequest(http.MethodPost, "http://"+host+"/api/parental-control/touch-pin", strings.NewReader(body))
+		r.RemoteAddr = "127.0.0.1:1234"
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	api := &API{Store: db}
+	if code := post(`{"pin":""}`, "127.0.0.1:8090"); code != 409 || api.parentalStatusAt(time.Now()).TouchPINSet {
+		t.Fatal("without a PIN nothing may be released", code)
+	}
+	hash, err := hashAdminPassword("sleep-pin:1234")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveTouchSleepConfig(store.TouchSleepConfig{Enabled: true, PINHash: hash}); err != nil {
+		t.Fatal(err)
+	}
+	// No timer runs here: starting one is free, switching off still is not.
+	if status := api.parentalStatusAt(time.Now()); !status.TouchPINSet || status.TouchSleepPINRequired {
+		t.Fatal("PIN state without a timer", status.TouchPINSet, status.TouchSleepPINRequired)
+	}
+	if code := post(`{"pin":"1234"}`, "127.0.0.1:8090"); code != 200 {
+		t.Fatal("right PIN", code)
+	}
+	if code := post(`{"pin":"1234"}`, "box.local"); code != 403 {
+		t.Fatal("from outside", code)
+	}
+	for i := 0; i < 5; i++ {
+		if code := post(`{"pin":"0000"}`, "127.0.0.1:8090"); code != 403 {
+			t.Fatal("wrong PIN", code)
+		}
+	}
+	if code := post(`{"pin":"1234"}`, "127.0.0.1:8090"); code != 429 {
+		t.Fatal("no pause after five guesses", code)
+	}
+}

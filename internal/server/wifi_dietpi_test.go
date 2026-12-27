@@ -92,7 +92,9 @@ func newWiFiAPIFixture(t *testing.T, adapters []fakeAdapter, primaryMAC string) 
 			}
 			_ = json.NewDecoder(conn).Decode(&request)
 			f.mu.Lock()
-			f.actions = append(f.actions, request.Action+":"+request.Interface)
+			if request.Action != "network-change-status" { // only asks
+				f.actions = append(f.actions, request.Action+":"+request.Interface)
+			}
 			f.mu.Unlock()
 			_, _ = conn.Write([]byte(`{"ok":true}` + "\n"))
 			conn.Close()

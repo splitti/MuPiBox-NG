@@ -27,8 +27,8 @@ func TestAdminExpertModeWiring(t *testing.T) {
 		"localStorage.getItem(ADMIN_EXPERT_KEY)==='1'",
 		"function adminRouteShown(route,_view,_subview=''){",
 		"return !adminRouteBlocked(route.view,route.subview)",
-		// one policy: developer-only routes (audit E6) or expert routes outside expert mode
-		"function adminRouteBlocked(view,subview=''){return adminBuildHiddenRoute(view,subview)||(!adminExpertMode()&&adminExpertRoute(view,subview))}",
+		// one policy: expert routes are blocked outside expert mode
+		"function adminRouteBlocked(view,subview=''){return !adminExpertMode()&&adminExpertRoute(view,subview)}",
 		"if(view==='settings'&&typeof renderAdminSettingsLanding==='function')renderAdminSettingsLanding(subview);",
 		"if(!document.querySelector('[data-admin-view=\"'+view+'\"]')||!adminRouteShown({view,subview}))return;",
 		"if(adminRouteBlocked(view,selected)){",

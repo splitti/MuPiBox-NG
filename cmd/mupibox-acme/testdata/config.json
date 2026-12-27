@@ -1,0 +1,1 @@
+{"enabled":true,"fqdn":"mupibox.example.org","provider":"desec","delegate_zone":"family.example.net","terms_accepted":true,"revision":"0011223344556677","credentials":{"token":"synthetic-token"}}
