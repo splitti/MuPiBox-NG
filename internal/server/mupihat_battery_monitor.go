@@ -169,6 +169,8 @@ func (a *API) StartMuPiHATBatteryMonitor(ctx context.Context) {
 				if err := a.PlayConfiguredSystemSound("battery"); err != nil {
 					log.Printf("MuPiHAT low-battery warning sound failed: %v", err)
 				}
+				// Spoken as well, if a parent wants that; after the sound.
+				time.AfterFunc(5*time.Second, func() { a.announce("battery") })
 			}
 			if !decision.schedulePoweroff || state.shutdownScheduled {
 				return

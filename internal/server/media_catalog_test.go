@@ -127,9 +127,19 @@ func TestMediaCatalogNeedsApproval(t *testing.T) {
 		t.Errorf("unknown profile accepted: %d", code)
 	}
 
-	// A new child with the ID of a deleted one starts without approvals.
+	// In the bin a child keeps its approvals and nobody else gets its ID. Once
+	// it is gone for good, so are they.
 	selectProfile("")
 	if _, err := api.changeParentProfile(parentProfileInput{Action: "delete", ID: "kid"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := db.LoadMediaSearchCatalogs("kid"); err != nil || len(got) != 2 {
+		t.Errorf("approvals lost in the bin: %v %v", got, err)
+	}
+	if _, err := api.changeParentProfile(parentProfileInput{Action: "upsert", ID: "kid", Name: "Other"}); err == nil || !strings.Contains(err.Error(), "in the bin") {
+		t.Error("the ID of a child in the bin was given away")
+	}
+	if _, err := api.changeChild(childInput{Action: "purge", ID: "kid"}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := db.LoadMediaSearchCatalogs("kid"); err != nil || len(got) != 0 {

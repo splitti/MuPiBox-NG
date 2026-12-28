@@ -252,6 +252,11 @@ func (a *API) handlePluginOpticalBridge(w http.ResponseWriter, r *http.Request, 
 				problem(w, 503, errors.New("audio player unavailable"))
 				return
 			}
+			// The time of the apps and the listening time are two limits.
+			if err := a.parentalCommandAllowed(core.Command{Action: "optical"}); err != nil {
+				problem(w, 403, err)
+				return
+			}
 			if err := a.pauseSpotifyIfPlaying("optical"); err != nil {
 				problem(w, 409, err)
 				return
@@ -282,6 +287,10 @@ func (a *API) handlePluginOpticalBridge(w http.ResponseWriter, r *http.Request, 
 			}
 			if a.Player == nil {
 				problem(w, 503, errors.New("audio player unavailable"))
+				return
+			}
+			if err := a.parentalCommandAllowed(core.Command{Action: action}); err != nil {
+				problem(w, 403, err)
 				return
 			}
 			if action != "optical_stop" {

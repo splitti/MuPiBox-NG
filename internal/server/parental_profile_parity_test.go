@@ -121,6 +121,12 @@ func TestParentalProfileFavoritesIsolation(t *testing.T) {
 		t.Fatal(items, e)
 	}
 	change(parentProfileInput{Action: "delete", ID: "one"})
+	if _, e = a.changeParentProfile(parentProfileInput{Action: "upsert", ID: "one", Name: "New child"}); e == nil {
+		t.Fatal("the ID of a child in the bin was given to another one")
+	}
+	if _, e = a.changeChild(childInput{Action: "purge", ID: "one"}); e != nil {
+		t.Fatal(e)
+	}
 	change(parentProfileInput{Action: "upsert", ID: "one", Name: "New child"})
 	change(parentProfileInput{Action: "select", ID: "one"})
 	items, _, e = a.favoriteItems()

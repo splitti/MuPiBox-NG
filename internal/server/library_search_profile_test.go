@@ -66,7 +66,7 @@ func TestMediaSearchHonoursProfileRestrictions(t *testing.T) {
 	}
 	mixed := append(track("Kinder/Drachen", "Eins"), track("Eltern/Drachen", "Zwei")...)
 	api.Library = &library.Library{Root: root, Folders: []library.Folder{
-		{ID: "l1", Name: "Drachen Kinder", Relative: "Kinder/Drachen", Tracks: track("Kinder/Drachen", "Eins")},
+		{ID: "l1", Name: "Drachen Kinder", Relative: "Kinder/Drachen", Tracks: append(track("Kinder/Drachen", "Eins"), track("Kinder/Drachen", "Zugabe")...)},
 		{ID: "l2", Name: "Drachen Eltern", Relative: "Eltern/Drachen", Tracks: track("Eltern/Drachen", "Zwei")},
 		{ID: "l3", Name: "Drachen Nachbar", Relative: "Kinder2/Drachen", Tracks: track("Kinder2/Drachen", "Drei")},
 		{ID: "n1", Name: "Drachen NAS Kinder", Source: kidsRef, Tracks: []library.Track{{Title: "Vier"}}},

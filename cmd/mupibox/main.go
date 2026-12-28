@@ -269,6 +269,9 @@ func run() error {
 	}
 	// Record the policy actually applied at backend start for audio diagnosis.
 	log.Printf("audio policy: applied startup=%d max=%d backend=%s", p.Status().Volume, p.Status().MaxVolume, backend.Name())
+	if err := p.SetLoudness(settings.Audio.Loudness); err != nil {
+		log.Printf("audio policy: loudness not applied: %v", err)
+	}
 	p.SetProgressRepository(stateStore)
 	defer p.Close()
 	newAudioBackend := func() audio.Backend {
@@ -485,6 +488,11 @@ func run() error {
 	p.SetStreamTroubleHandler(api.RequestInternetCheck)
 	api.StartNASManager(ctx)
 	api.StartEmbeddedCoverPrefetch(ctx)
+	p.SetFolderCover(func(id string) string { return api.ChosenCover(id) })
+	api.StartCoverSearch(ctx)
+	api.StartOLED(ctx)
+	api.StartBLEReader(ctx)
+	api.StartPodcastMarkRefresh(ctx)
 	api.StartAudibleSync(ctx)
 	api.StartAudiblePositionPush(ctx)
 	api.StartSendspinActivityMonitor(ctx)
@@ -606,16 +614,20 @@ func run() error {
 				log.Printf("fan control unavailable, continuing without it: %v", err)
 			}
 		}
-		// StartRFIDReaderFromSettings re-resolves the reader by its stable
-		// identity, not by trusting a possibly-stale /dev/input/eventN across
-		// this restart -- see docs "RFID-Geräteidentität stabilisieren".
-		if settings.RFID.Enabled && (!settings.RFID.SelectedReaderIdentity.Empty() || settings.RFID.SelectedReaderDevicePath != "") {
-			if _, err := api.StartRFIDReaderFromSettings(settings.RFID); err != nil {
-				log.Printf("rfid reader unavailable, continuing without it: %v", err)
-			}
+		// Readers are re-resolved by their stable identity, not by trusting a
+		// possibly-stale /dev/input/eventN across this restart -- see docs
+		// "RFID-Geräteidentität stabilisieren".
+		if settings.RFID.Enabled {
+			api.StartRFIDReaders(settings.RFID)
+		}
+		if err := api.StartInputs(); err != nil {
+			log.Printf("free buttons or dials unavailable, continuing without them: %v", err)
 		}
 		if err := api.StartRemote(); err != nil {
 			log.Printf("remote control unavailable, continuing without it: %v", err)
+		}
+		if err := api.StartPhoneStream(); err != nil {
+			log.Printf("phone stream unavailable, continuing without it: %v", err)
 		}
 		startupMark("hardware-ready")
 	}

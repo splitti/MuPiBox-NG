@@ -53,7 +53,8 @@ func TestWeatherProviderContract(t *testing.T) {
 			if r.URL.Scheme != "https" || r.URL.Path != "/v1/forecast" || r.URL.Query().Get("forecast_days") != "3" || r.URL.Query().Has("name") || r.URL.Query().Get("latitude") != "52.52" {
 				t.Fatal("unexpected forecast request")
 			}
-			blob, _ := json.Marshal(map[string]any{"timezone": "UTC", "daily": map[string]any{"time": dates, "weather_code": []any{0, 63, nil}, "temperature_2m_min": []any{3, 5, nil}, "temperature_2m_max": []any{12, 10, nil}, "precipitation_probability_max": []any{0, 95, nil}, "wind_speed_10m_max": []any{8, 20, nil}, "uv_index_max": []any{3, 1, nil}, "sunrise": []any{dates[0] + "T07:00", dates[1] + "T07:00", nil}, "sunset": []any{dates[0] + "T17:00", dates[1] + "T17:00", nil}}})
+			blob, _ := json.Marshal(map[string]any{"timezone": "UTC", "daily": map[string]any{"time": dates, "weather_code": []any{0, 63, nil}, "temperature_2m_min": []any{3, 5, nil}, "temperature_2m_max": []any{12, 10, nil}, "precipitation_probability_max": []any{0, 95, nil}, "wind_speed_10m_max": []any{8, 20, nil}, "uv_index_max": []any{3, 1, nil}, "sunrise": []any{dates[0] + "T07:00", dates[1] + "T07:00", nil}, "sunset": []any{dates[0] + "T17:00", dates[1] + "T17:00", nil}},
+				"current": map[string]any{"temperature_2m": 7.5, "relative_humidity_2m": 130, "wind_speed_10m": 12, "wind_direction_10m": 270, "pressure_msl": 1013.2}})
 			body = string(blob)
 		} else {
 			t.Fatal("unexpected host")
@@ -70,6 +71,11 @@ func TestWeatherProviderContract(t *testing.T) {
 	}
 	if calls != 2 || v.Hemisphere != "north" || len(v.Days) != 3 || v.Days[0].Code == nil || *v.Days[0].Code != 0 || v.Days[2].Code != nil || v.Days[2].Max != nil {
 		t.Fatal("invalid decoded forecast")
+	}
+	// Implausible and missing values stay empty instead of moving a gauge.
+	c := v.Current
+	if c == nil || c.Temperature == nil || *c.Temperature != 7.5 || c.Humidity != nil || c.Rain != nil || c.Pressure == nil {
+		t.Fatalf("current conditions: %+v", c)
 	}
 }
 

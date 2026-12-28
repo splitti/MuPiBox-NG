@@ -29,7 +29,7 @@ const rfidAll = `(SELECT ` + rfidColumns + ` FROM rfid_bindings UNION ALL
   SELECT ` + rfidColumns + ` FROM rfid_bindings_extra WHERE tag_uid NOT IN (SELECT tag_uid FROM rfid_bindings))`
 
 func rfidTable(targetType string) string {
-	if targetType == "audiobookshelf-book" {
+	if targetType == "audiobookshelf-book" || targetType == "jellyfin-item" || targetType == "local-artist" {
 		return "rfid_bindings_extra"
 	}
 	return "rfid_bindings"
@@ -62,6 +62,14 @@ func moveRFIDBindingTx(tx *sql.Tx, id, tagUID, targetType, targetID string) (str
 	}
 	if err := rfidTagFree(tx, tagUID, id); err != nil {
 		return "", err
+	}
+	if tagUID != old.TagUID || targetType != old.TargetType || targetID != old.TargetID {
+		if _, err := tx.Exec(`DELETE FROM rfid_images WHERE tag_uid IN (?,?)`, old.TagUID, tagUID); err != nil {
+			return "", err
+		}
+		if _, err := tx.Exec(`DELETE FROM rfid_oled_images WHERE tag_uid IN (?,?)`, old.TagUID, tagUID); err != nil {
+			return "", err
+		}
 	}
 	from, to := rfidTable(old.TargetType), rfidTable(targetType)
 	now := time.Now().UTC().Format(time.RFC3339Nano)

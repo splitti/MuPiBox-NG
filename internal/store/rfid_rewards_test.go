@@ -25,7 +25,7 @@ func TestRFIDRewardExactlyOnceAndRearm(t *testing.T) {
 	results := make(chan error, 16)
 	for i := 0; i < 16; i++ {
 		wg.Add(1)
-		go func() { defer wg.Done(); _, e := s.RedeemRFIDReward("0ABC0019", at); results <- e }()
+		go func() { defer wg.Done(); _, e := s.RedeemRFIDReward("0ABC0019", at, at.Format(time.DateOnly)); results <- e }()
 	}
 	wg.Wait()
 	close(results)
@@ -57,7 +57,7 @@ func TestRFIDRewardExactlyOnceAndRearm(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if _, err := s.RedeemRFIDReward("0ABC0019", at.Add(24*time.Hour)); !errors.Is(err, ErrRFIDRewardConsumed) {
+	if _, err := s.RedeemRFIDReward("0ABC0019", at.Add(24*time.Hour), at.Add(24*time.Hour).Format(time.DateOnly)); !errors.Is(err, ErrRFIDRewardConsumed) {
 		t.Fatalf("reboot let used card through: %v", err)
 	}
 	card, err := s.RearmRFIDRewardCard(binding.ID)
@@ -67,7 +67,7 @@ func TestRFIDRewardExactlyOnceAndRearm(t *testing.T) {
 	if card.Issuance != 2 || card.RedeemedAt != "" {
 		t.Fatalf("rearm failed: %+v", card)
 	}
-	if _, err := s.RedeemRFIDReward("0ABC0019", at.Add(24*time.Hour)); err != nil {
+	if _, err := s.RedeemRFIDReward("0ABC0019", at.Add(24*time.Hour), at.Add(24*time.Hour).Format(time.DateOnly)); err != nil {
 		t.Fatal(err)
 	}
 	totals, err = s.RFIDRewardDailyTotals()
@@ -86,7 +86,7 @@ func TestRFIDRewardConversionAndDeletionRetainsHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	if _, err := s.RedeemRFIDReward(binding.TagUID, now); err != nil {
+	if _, err := s.RedeemRFIDReward(binding.TagUID, now, now.Format(time.DateOnly)); err != nil {
 		t.Fatal(err)
 	}
 	binding, err = s.ChangeRFIDCardAction(binding.ID, "player-action", "next", "", 0, true)
@@ -107,7 +107,7 @@ func TestRFIDRewardConversionAndDeletionRetainsHistory(t *testing.T) {
 	if reward.Issuance != 2 || reward.Minutes != 45 || reward.RedeemedAt != "" {
 		t.Fatalf("conversion did not create fresh issuance: %+v", reward)
 	}
-	if _, err := s.RedeemRFIDReward(binding.TagUID, now); err != nil {
+	if _, err := s.RedeemRFIDReward(binding.TagUID, now, now.Format(time.DateOnly)); err != nil {
 		t.Fatal(err)
 	}
 	totals, err := s.RFIDRewardDailyTotals()
@@ -157,7 +157,7 @@ func TestRFIDRewardValidationAndNoUnassignedCredit(t *testing.T) {
 	if len(totals) != 0 {
 		t.Fatalf("invalid cards granted time: %+v", totals)
 	}
-	if _, err := s.RedeemRFIDReward("AABBCC", time.Now()); !errors.Is(err, ErrRFIDRewardUnavailable) {
+	if _, err := s.RedeemRFIDReward("AABBCC", time.Now(), time.Now().Format(time.DateOnly)); !errors.Is(err, ErrRFIDRewardUnavailable) {
 		t.Fatalf("unknown card: %v", err)
 	}
 }
@@ -180,7 +180,7 @@ func TestRFIDRewardRestoreNeverReopensConsumedIssuance(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Now()
-	if _, err := s.RedeemRFIDReward(b.TagUID, at); err != nil {
+	if _, err := s.RedeemRFIDReward(b.TagUID, at, at.Format(time.DateOnly)); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RestoreSnapshot(snapshot); err != nil {
@@ -193,7 +193,7 @@ func TestRFIDRewardRestoreNeverReopensConsumedIssuance(t *testing.T) {
 	if card.RedeemedAt == "" {
 		t.Fatalf("restore erased consumed status: %+v", card)
 	}
-	if _, err := s.RedeemRFIDReward(b.TagUID, at); !errors.Is(err, ErrRFIDRewardConsumed) {
+	if _, err := s.RedeemRFIDReward(b.TagUID, at, at.Format(time.DateOnly)); !errors.Is(err, ErrRFIDRewardConsumed) {
 		t.Fatalf("replaying after restore: %v", err)
 	}
 	totals, err := s.RFIDRewardDailyTotals()

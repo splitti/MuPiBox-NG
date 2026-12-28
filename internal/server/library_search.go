@@ -293,7 +293,7 @@ func (a *API) mediaLibrarySearch(query, source string) ([]ProviderContentItem, i
 	if lib != nil {
 		if source == "" || source == "all" || source == "local-library" {
 			// Use the existing metadata-aware search (artist, album, series, tracks).
-			for _, item := range localLibrarySearch(lib, query, 10000, language) {
+			for _, item := range a.withChosenCovers(localLibrarySearch(lib, query, 10000, language)) {
 				if !scope.allowsLocalItem(lib, item) {
 					continue
 				}
@@ -334,8 +334,9 @@ func (a *API) mediaLibrarySearch(query, source string) ([]ProviderContentItem, i
 				if titleScore == 0 {
 					continue
 				}
-				item := providerContentBase(provider, "local-folder", folder.ID, "", folder.Name, subtitle, folder.Cover, "", 0, CapabilitiesForKind("local-folder"), "", "")
-				item.PlaybackTarget = &PlaybackTarget{Provider: provider, Type: "local-folder", ID: folder.ID, Name: folder.Name, Cover: folder.Cover}
+				cover := a.chosenFolderCover(*folder)
+				item := providerContentBase(provider, "local-folder", folder.ID, "", folder.Name, subtitle, cover, "", 0, CapabilitiesForKind("local-folder"), "", "")
+				item.PlaybackTarget = &PlaybackTarget{Provider: provider, Type: "local-folder", ID: folder.ID, Name: folder.Name, Cover: cover}
 				add(item, folder.Relative, titleScore)
 			}
 		}

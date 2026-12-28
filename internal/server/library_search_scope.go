@@ -17,19 +17,31 @@ type mediaSearchScope struct {
 	localPaths        []string
 	nasSources        map[string]bool
 	spotifyArtists    map[string]bool
+	hiddenArtists     map[string]bool // set instead where everything else is shown
 }
 
 func (a *API) mediaSearchScope() *mediaSearchScope {
-	profile, ok := a.parentalRuntimeSnapshot().CurrentProfile()
-	if !ok || (!profile.LibraryRestricted && !profile.SpotifyRestricted) {
+	runtime := a.parentalRuntimeSnapshot()
+	view := a.childView(runtime, runtime.ActiveProfile)
+	if view == nil {
 		return nil
+	}
+	profile, _ := runtime.CurrentProfile()
+	if !profile.LibraryRestricted && !profile.SpotifyRestricted {
+		scope := &mediaSearchScope{hiddenArtists: map[string]bool{}}
+		for id := range view.hiddenItems {
+			if artist, ok := strings.CutPrefix(id, "spotify-artist-"); ok {
+				scope.hiddenArtists[artist] = true
+			}
+		}
+		return scope
 	}
 	scope := &mediaSearchScope{
 		libraryRestricted: profile.LibraryRestricted,
 		nasSources:        map[string]bool{},
 		spotifyArtists:    map[string]bool{},
 	}
-	for _, category := range a.profileHomeConfig().Categories {
+	for _, category := range profileHomeConfig(a.currentHomeConfig(), view).Categories {
 		for _, row := range category.Rows {
 			switch row.Provider {
 			case "local-library":
@@ -83,7 +95,13 @@ func (s *mediaSearchScope) allowsNASSource(source string) bool {
 }
 
 func (s *mediaSearchScope) allowsSpotifyArtist(id string) bool {
-	return s == nil || s.spotifyArtists[id]
+	if s == nil {
+		return true
+	}
+	if s.hiddenArtists != nil {
+		return !s.hiddenArtists[id]
+	}
+	return s.spotifyArtists[id]
 }
 
 // allowsLocalItem judges one hit of localLibrarySearch. Artists and series are

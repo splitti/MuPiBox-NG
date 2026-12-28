@@ -8,7 +8,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha1"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
@@ -73,6 +72,18 @@ func nextcloudTransport(plain bool) *http.Transport {
 }
 
 var nextcloudSecure, nextcloudPlain = nextcloudTransport(false), nextcloudTransport(true)
+
+var nextcloudPinnedCache sync.Map // fingerprint -> *http.Transport
+
+func nextcloudPinned(fingerprint string) *http.Transport {
+	if kept, ok := nextcloudPinnedCache.Load(fingerprint); ok {
+		return kept.(*http.Transport)
+	}
+	transport := nextcloudTransport(false)
+	transport.TLSClientConfig = pinnedTLS(fingerprint)
+	kept, _ := nextcloudPinnedCache.LoadOrStore(fingerprint, transport)
+	return kept.(*http.Transport)
+}
 
 type nextcloudLogin struct {
 	store.GalleryNextcloud
@@ -142,15 +153,14 @@ func nextcloudDo(ctx context.Context, login nextcloudLogin, method, requestPath,
 	transport := nextcloudSecure
 	if request.URL.Scheme == "http" {
 		transport = nextcloudPlain
+	} else if login.CertSHA256 != "" {
+		transport = nextcloudPinned(login.CertSHA256)
 	}
 	client := &http.Client{Timeout: nextcloudTimeout, Transport: transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
 	if err != nil {
-		var unknown x509.UnknownAuthorityError
-		var hostname x509.HostnameError
-		var invalid x509.CertificateInvalidError
-		if errors.As(err, &unknown) || errors.As(err, &hostname) || errors.As(err, &invalid) {
+		if certificateRefused(err) {
 			return nil, errNextcloudCertificate
 		}
 		if errors.Is(err, errNextcloudPlain) {
@@ -485,6 +495,8 @@ type nextcloudInput struct {
 	Account  string   `json:"account"`
 	Password string   `json:"password"`
 	Albums   []string `json:"albums"`
+	// CertSHA256 is sent once, when the parent trusts the certificate shown.
+	CertSHA256 string `json:"cert_sha256"`
 }
 
 // saveNextcloud signs in before anything is stored. A stored password belongs
@@ -504,6 +516,16 @@ func (a *API) saveNextcloud(ctx context.Context, in nextcloudInput) error {
 		return errors.New("Nextcloud user name is missing")
 	}
 	moved := next.URL != current.URL || next.Account != current.Account
+	// A confirmed certificate belongs to its address.
+	if next.URL == current.URL {
+		next.CertSHA256 = current.CertSHA256
+	}
+	if in.CertSHA256 != "" {
+		if !fingerprintPattern.MatchString(in.CertSHA256) {
+			return errors.New("invalid certificate fingerprint")
+		}
+		next.CertSHA256 = in.CertSHA256
+	}
 	password := strings.TrimSpace(in.Password)
 	if password != "" {
 		next.password = password
@@ -511,7 +533,9 @@ func (a *API) saveNextcloud(ctx context.Context, in nextcloudInput) error {
 	if next.password == "" || moved && password == "" {
 		return errors.New("Nextcloud app password is missing")
 	}
-	if moved || password != "" || next.UserID == "" {
+	// With a confirmed certificate the server is asked every time: it may have
+	// been renewed, and only the refusal shows the new one.
+	if moved || password != "" || next.UserID == "" || next.CertSHA256 != current.CertSHA256 || next.Enabled && next.CertSHA256 != "" {
 		if next.UserID, err = nextcloudUserID(ctx, next); err != nil {
 			return err
 		}
@@ -581,6 +605,14 @@ func (a *API) registerGalleryNextcloudRoutes(mux *http.ServeMux) {
 		ctx, cancel := context.WithTimeout(r.Context(), nextcloudTimeout)
 		defer cancel()
 		if err := a.saveNextcloud(ctx, in); err != nil {
+			// A certificate of its own: show it, the parent decides.
+			if errors.Is(err, errNextcloudCertificate) {
+				address, _ := cleanNextcloudURL(in.URL)
+				if fingerprint, readErr := serverFingerprint(ctx, address); readErr == nil {
+					jsonResponse(w, http.StatusConflict, map[string]string{"error": err.Error(), "fingerprint": fingerprint})
+					return
+				}
+			}
 			problem(w, http.StatusBadRequest, err)
 			return
 		}

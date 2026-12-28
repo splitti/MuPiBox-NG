@@ -25,7 +25,7 @@ type RFIDBinding struct {
 
 func validRFIDTargetType(t string) bool {
 	switch t {
-	case "local-folder", "navigation-row", "spotify-artist", "spotify-album", "spotify-playlist", "radio-station", "ard-sounds-episode", "audible-book", "player-action", "reward-daily-time", "community-app", "audiobookshelf-book":
+	case "local-folder", "navigation-row", "spotify-artist", "spotify-album", "spotify-playlist", "radio-station", "ard-sounds-episode", "audible-book", "player-action", "reward-daily-time", "community-app", "audiobookshelf-book", "jellyfin-item", "local-artist":
 		return true
 	default:
 		return false
@@ -42,6 +42,8 @@ func validRFIDTargetType(t string) bool {
 var bindableRFIDTargetTypes = map[string]bool{
 	"local-folder": true, "navigation-row": true, "spotify-album": true, "spotify-playlist": true, "radio-station": true, "ard-sounds-episode": true, "audible-book": true, "player-action": true, "reward-daily-time": true, "community-app": true,
 	"audiobookshelf-book": true,
+	"jellyfin-item":       true,
+	"local-artist":        true,
 }
 
 // BindableRFIDTargetType reports whether target type t may be used for a
@@ -121,6 +123,12 @@ func (s *Store) CreateRFIDBinding(readerID, tagUID, targetType, targetID string)
 	if err := rfidTagFree(tx, tagUID, ""); err != nil {
 		return RFIDBinding{}, err
 	}
+	if _, err := tx.Exec(`DELETE FROM rfid_images WHERE tag_uid=?`, tagUID); err != nil {
+		return RFIDBinding{}, err
+	}
+	if _, err := tx.Exec(`DELETE FROM rfid_oled_images WHERE tag_uid=?`, tagUID); err != nil {
+		return RFIDBinding{}, err
+	}
 	_, err = tx.Exec(`INSERT INTO `+rfidTable(targetType)+`(`+rfidColumns+`) VALUES(?,?,?,?,?,?,?)`,
 		id, nullableString(readerID), tagUID, targetType, targetID, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
 	if err != nil {
@@ -170,6 +178,10 @@ func (s *Store) RebindRFIDBinding(id, tagUID, targetType, targetID string) (RFID
 }
 
 func (s *Store) moveRFIDBinding(id, tagUID, targetType, targetID string) (RFIDBinding, error) {
+	old, err := s.GetRFIDBindingByID(id)
+	if err != nil {
+		old = RFIDBinding{}
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return RFIDBinding{}, err
@@ -185,7 +197,11 @@ func (s *Store) moveRFIDBinding(id, tagUID, targetType, targetID string) (RFIDBi
 	if err := tx.Commit(); err != nil {
 		return RFIDBinding{}, err
 	}
-	return s.GetRFIDBindingByID(newID)
+	moved, err := s.GetRFIDBindingByID(newID)
+	if err != nil {
+		return RFIDBinding{}, err
+	}
+	return moved, s.followRFIDTag(old.TagUID, moved.TagUID)
 }
 
 // DeleteRFIDBinding removes a binding by id. Deleting a binding that does
@@ -196,13 +212,26 @@ func (s *Store) DeleteRFIDBinding(id string) error {
 		return err
 	}
 	defer tx.Rollback()
+	var uid string
+	if err := tx.QueryRow(`SELECT tag_uid FROM `+rfidAll+` WHERE id=?`, id).Scan(&uid); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM rfid_images WHERE tag_uid=(SELECT tag_uid FROM `+rfidAll+` WHERE id=?)`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM rfid_oled_images WHERE tag_uid=(SELECT tag_uid FROM `+rfidAll+` WHERE id=?)`, id); err != nil {
+		return err
+	}
 	// Both tables: a card must not come back as what it was before.
 	for _, table := range []string{"rfid_bindings", "rfid_bindings_extra"} {
 		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE id=?`, id); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return s.followRFIDTag(uid, "")
 }
 
 func scanRFIDBinding(row interface {

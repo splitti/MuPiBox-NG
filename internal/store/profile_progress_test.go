@@ -52,7 +52,7 @@ func TestProfileProgressIsolation(t *testing.T) {
 	if e != nil || len(h) != 1 {
 		t.Fatalf("box reset removed profile: %+v %v", h, e)
 	}
-	if e := s.SaveParentalRuntimeDeletingProfile(ParentalRuntimeState{}, "one"); e != nil {
+	if e := s.SaveProfilesAndLibraries(ParentalRuntimeState{}, ChildLibraries{}, "one"); e != nil {
 		t.Fatal(e)
 	}
 	rows, e := s.ListRecentProgressForProfile("one", 10)

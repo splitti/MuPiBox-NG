@@ -228,6 +228,20 @@ func TestQtQuickSourceHasNoObjectSeparators(t *testing.T) {
 		!strings.Contains(string(wireplumberService), "Restart=on-failure") {
 		t.Fatal("WirePlumber must validate its first ALSA probe via check-wireplumber-audio.sh and self-heal through Restart=on-failure")
 	}
+	// Without this rule a paired phone plays past the volume limit and every
+	// lock, so it must be in the package and in the folder the service reads.
+	const phoneRule = "deploy/wireplumber/wireplumber.conf.d/50-mupibox-phone.conf"
+	if !strings.Contains(string(wireplumberService), "Environment=WIREPLUMBER_CONFIG_DIR=/opt/mupibox-release/current/deploy/wireplumber:/etc/wireplumber:/usr/share/wireplumber\n") {
+		t.Fatal("WirePlumber does not read the rules of the release")
+	}
+	rule, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(phoneRule)))
+	if err != nil || !strings.Contains(string(rule), "~bluez_input.*") || !strings.Contains(string(rule), "node.autoconnect = false") {
+		t.Fatalf("the rule for phones is missing: %v", err)
+	}
+	inventory, err := os.ReadFile(filepath.Join("..", "..", "release", "runtime-inputs.json"))
+	if err != nil || !strings.Contains(string(inventory), `"`+phoneRule+`"`) {
+		t.Fatalf("the rule for phones is not packaged: %v", err)
+	}
 	wireplumberCheck, err := os.ReadFile(filepath.Join("..", "..", "scripts", "check-wireplumber-audio.sh"))
 	if err != nil {
 		t.Fatal(err)
@@ -412,7 +426,7 @@ func TestFreshInstallDisplayPath(t *testing.T) {
 	updateQML := read("..", "..", "ui", "qtquick", "Update.qml")
 	appQML := read("..", "..", "ui", "qtquick", "App.qml")
 	if !strings.Contains(stageRuntime, "mupi-install.jpg") || !strings.Contains(stageRuntime, "mupi-battery-empty.png") ||
-		!strings.Contains(updateQML, `source: "assets/mupi-install.jpg"`) {
+		!strings.Contains(updateQML, `source: fallback ? "assets/mupi-install.jpg" : "file:///var/lib/mupibox-ng/own-update.jpg"`) {
 		t.Fatal("runtime must ship and use the dedicated MuPi install/update artwork")
 	}
 	if !strings.Contains(stageRuntime, "RetryCoverImage.qml") || !strings.Contains(appQML, "RetryCoverImage") {
@@ -978,7 +992,7 @@ func TestArkStorybookThemeWiring(t *testing.T) {
 		`fontFile: "assets/fonts/Fredoka-Variable.ttf"`,
 		`backgroundImage: "assets/backgrounds/piratenbucht.png"`,
 		`mascotAwake: "assets/backgrounds/piratenbucht-maskottchen-wach.png"`,
-		`mascotSleeping: "assets/backgrounds/piratenbucht-maskottchen.png"`,
+		`mascotSleeping: "assets/mupi-sleeping.png"`,
 		`coverPlaceholder: "assets/backgrounds/piratenbucht-cover-platzhalter.png"`,
 		`control: "#1F6F8B"`,
 		`playAccent: "#F5B83D"`,
@@ -1337,6 +1351,11 @@ func TestShippedQMLModulesAreInstalledOnUpdate(t *testing.T) {
 	needed := map[string]string{}
 	for _, file := range shipped {
 		for _, m := range importLine.FindAllStringSubmatch(read("ui", "qtquick", file[1]), -1) {
+			// Optional: installed only when a parent switches videos on, so
+			// only the clip player may import it and only a Loader load that.
+			if m[1] == "QtMultimedia" && file[1] == "VideoClip.qml" {
+				continue
+			}
 			pkg, ok := packages[m[1]]
 			if !ok {
 				t.Errorf("%s imports %s: add its Debian package to this test and to the installers/update path", file[1], m[1])
@@ -1354,6 +1373,12 @@ func TestShippedQMLModulesAreInstalledOnUpdate(t *testing.T) {
 		if !baseline[pkg] && !strings.Contains(update, pkg) {
 			t.Errorf("%s (needed by %s) is not installed by sync-runtime-dependencies.sh, so updated boxes lack it", pkg, file)
 		}
+	}
+	if !strings.Contains(read("scripts", "ensure-gallery-video.sh"), "qml6-module-qtmultimedia") {
+		t.Error("the video module is not installed by its script")
+	}
+	if app := read("ui", "qtquick", "App.qml"); !strings.Contains(app, `source: active ? "VideoClip.qml" : ""`) || strings.Contains(app, "VideoClip {") {
+		t.Error("App.qml must load VideoClip.qml through a Loader only")
 	}
 	// A missing optional module must cost only the effect, not the whole UI.
 	if strings.Contains(read("ui", "qtquick", "App.qml"), "import Qt5Compat") {

@@ -121,6 +121,9 @@ func (a *API) playSpotifyContext(ctx context.Context, client spotify.PlaybackCli
 	if deviceID == "" {
 		return fmt.Errorf("MuPiBox Spotify device %q is not available for sorted playback", a.SpotifyDeviceName)
 	}
+	if modes, ok := client.(spotify.PlayModeClient); ok {
+		spotify.StartInOrder(ctx, a.Spotify.Status(), modes)
+	}
 	if marker, ok := a.Spotify.(interface{ MarkLocalStart() }); ok {
 		marker.MarkLocalStart()
 	}

@@ -71,6 +71,9 @@ type TagEvent struct {
 	// Removed: the card left the reader (see RemovalReporter). It shares the
 	// channel with reads, so the order stays intact.
 	Removed bool
+	// Slot tells which of the box's readers this was, counted from 0. The
+	// server sets it; a reader does not know its place.
+	Slot int
 }
 
 // Reader is the minimal contract any concrete reader implementation must

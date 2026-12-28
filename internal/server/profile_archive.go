@@ -28,6 +28,9 @@ type profileArchive struct {
 	PINRequired bool                     `json:"pin_required"`
 	Data        store.ProfileArchiveData `json:"data"`
 	Excluded    int                      `json:"excluded_references"`
+	// Library is left out without one of its own: older releases refuse
+	// archives with fields they do not know.
+	Library *store.ChildLibrary `json:"library,omitempty"`
 }
 type profileArchiveRestore struct {
 	ID         string         `json:"id"`
@@ -390,6 +393,24 @@ func (a *API) exportProfileArchive(id string) (profileArchive, error) {
 	p = store.CloneParentalProfile(p)
 	pin := p.PINHash != ""
 	p.PINHash = ""
+	libs, err := a.childLibraries()
+	if err != nil {
+		return profileArchive{}, err
+	}
+	// Entries removed from the box since would keep the archive from being
+	// restored.
+	stock, err := a.libraryStock()
+	if err != nil {
+		return profileArchive{}, err
+	}
+	copied := libs.Clone()
+	state := store.ParentalRuntimeState{Profiles: map[string]store.ParentalProfile{id: p}}
+	stock.prune(&state, &copied, id)
+	p = state.Profiles[id]
+	var library *store.ChildLibrary
+	if lib := copied.Children[id]; ownLibrary(p, lib) || len(lib.Podcasts) > 0 {
+		library = &lib
+	}
 	if err := validateArchiveProfile(p); err != nil {
 		return profileArchive{}, err
 	}
@@ -398,7 +419,7 @@ func (a *API) exportProfileArchive(id string) (profileArchive, error) {
 		return profileArchive{}, err
 	}
 	safe, excluded, err := a.sanitizeArchiveData(data, true, false)
-	return profileArchive{Schema: 1, Profile: p, PINRequired: pin, Data: safe, Excluded: excluded}, err
+	return profileArchive{Schema: 1, Profile: p, PINRequired: pin, Data: safe, Excluded: excluded, Library: library}, err
 }
 func (a *API) restoreProfileArchive(in profileArchiveRestore) (int, error) {
 	if in.Archive.Schema != 1 || in.ID == "box" || !store.ValidParentalProfileID(in.ID) || !store.ValidParentalProfileName(in.Name) {
@@ -447,14 +468,44 @@ func (a *API) restoreProfileArchive(in profileArchiveRestore) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if _, err = validateProfileLibraryRows(nav, p.LibraryRows); err != nil {
+		if _, err = validateProfileLibraryRows(nav, p.LibraryRows, nil); err != nil {
 			return 0, errors.New("destination library assignments do not match; configure media rows first")
 		}
 	}
 	if p.SpotifyRestricted {
-		if _, err := a.validateProfileSpotifyItems(p.SpotifyItems); err != nil {
+		if _, err := a.validateProfileSpotifyItems(p.SpotifyItems, nil); err != nil {
 			return 0, errors.New("destination Spotify assignments do not match; configure catalog first")
 		}
+	}
+	saved, err := a.childLibraries()
+	if err != nil {
+		return 0, err
+	}
+	libs := saved.Clone()
+	if _, binned := libs.Bin[in.ID]; binned {
+		return 0, errors.New("a removed profile with this ID is still in the bin")
+	}
+	delete(libs.Children, in.ID)
+	if in.Archive.Library != nil {
+		lib := in.Archive.Library.Clone()
+		if err := lib.Validate(); err != nil {
+			return 0, err
+		}
+		stock, err := a.libraryStock()
+		if err != nil {
+			return 0, err
+		}
+		for _, key := range lib.Subscriptions {
+			if !stock.has("sub:" + key) {
+				return 0, errors.New("destination Spotify subscriptions do not match; set them up first")
+			}
+		}
+		for row := range lib.Podcasts {
+			if !stock.has("row:" + row) {
+				return 0, errors.New("destination podcasts do not match; configure media rows first")
+			}
+		}
+		libs.Children[in.ID] = lib
 	}
 	safe, excluded, err := a.sanitizeArchiveData(in.Archive.Data, false, in.MapSpotify)
 	if err != nil {
@@ -466,9 +517,10 @@ func (a *API) restoreProfileArchive(in profileArchiveRestore) (int, error) {
 		return excluded, fmt.Errorf("%d media references could not be mapped; no profile restored", excluded)
 	}
 	runtime.Profiles[in.ID] = p
-	if err = a.Store.RestoreProfileData(runtime, in.ID, safe); err != nil {
+	if err = a.Store.RestoreProfileData(runtime, in.ID, safe, libs); err != nil {
 		return 0, err
 	}
+	a.childLibs.forget()
 	a.parentalRuntime = runtime
 	return 0, nil
 }

@@ -1,7 +1,7 @@
 'use strict';
 // The shell is network-first. Offline copies are scoped to the admin PWA;
 // each worker revision removes its older caches after activation.
-const CACHE='mupibox-admin-v69';
+const CACHE='mupibox-admin-v70';
 const STATIC=[
  '/admin/fonts/IBMPlexMono-Regular.ttf',
  '/admin/',
@@ -17,6 +17,17 @@ const STATIC=[
  '/admin/wireguard.js',
  '/admin/certificate.js',
  '/admin/remote.js',
+ '/admin/media-target.js',
+ '/admin/inputs.js',
+ '/admin/children.js',
+ '/admin/phone.js',
+ '/admin/rfid-extra.js',
+ '/admin/podcast-rules.js',
+ '/admin/listening-marks.js',
+ '/admin/cover-search.js',
+ '/admin/display-extras.js',
+'/admin/oled.js',
+'/admin/ble-reader.js',
  '/admin/network-status.js',
  '/admin/network-control.js',
  '/admin/app-updates.js',
@@ -39,6 +50,8 @@ const STATIC=[
  '/admin/tidal-app.js',
  '/admin/display-output.js',
  '/admin/gallery-nextcloud.js',
+'/admin/gallery-photoprism.js',
+'/admin/gallery-video.js','/admin/retro-skin.js',
  '/admin/spotify-subscriptions.js',
  '/admin/classic-navigation.js',
  '/admin/classic-home.js?v=4',

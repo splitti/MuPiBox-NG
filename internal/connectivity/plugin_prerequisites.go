@@ -20,3 +20,12 @@ func (m *Manager) RepairPluginCameraPermissions(ctx context.Context) error {
 	}{Action: "plugin-camera-permissions"}, 10*time.Second)
 	return err
 }
+
+// InstallGalleryVideo starts the fixed unit that installs the display's video
+// runtime, after a parent switched videos on.
+func (m *Manager) InstallGalleryVideo(ctx context.Context) error {
+	_, err := m.agentCall(ctx, struct {
+		Action string `json:"action"`
+	}{Action: "gallery-video-install"}, 10*time.Second)
+	return err
+}

@@ -50,6 +50,11 @@
       "mode": 420,
       "path": "LICENSES/font-comicneue.txt"
     },
+    "LICENSES/font-dejavu.txt": {
+      "input": "source",
+      "mode": 420,
+      "path": "LICENSES/font-dejavu.txt"
+    },
     "LICENSES/font-dancingscript.txt": {
       "input": "source",
       "mode": 420,
@@ -515,6 +520,11 @@
       "mode": 420,
       "path": "deploy/mupibox-plugin-camera-permissions.service"
     },
+    "deploy/mupibox-gallery-video.service": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/mupibox-gallery-video.service"
+    },
     "deploy/mupibox-plugin-webengine.service": {
       "input": "source",
       "mode": 420,
@@ -640,6 +650,11 @@
       "mode": 420,
       "path": "deploy/mupibox-wsdd2-after-ui.conf"
     },
+    "deploy/wireplumber/wireplumber.conf.d/50-mupibox-phone.conf": {
+      "input": "source",
+      "mode": 420,
+      "path": "deploy/wireplumber/wireplumber.conf.d/50-mupibox-phone.conf"
+    },
     "providers/audible/requirements.txt": {
       "input": "source",
       "mode": 420,
@@ -729,6 +744,11 @@
       "input": "source",
       "mode": 420,
       "path": "scripts/ensure-plugin-camera-permissions.sh"
+    },
+    "scripts/ensure-gallery-video.sh": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/ensure-gallery-video.sh"
     },
     "scripts/ensure-plugin-webengine.sh": {
       "input": "source",
@@ -995,6 +1015,11 @@
       "mode": 420,
       "path": "assets/system-sounds/startup_soft_retro.mp3"
     },
+    "ui/qtquick/AddressCard.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/AddressCard.qml"
+    },
     "ui/qtquick/AlarmOverlay.qml": {
       "input": "source",
       "mode": 420,
@@ -1004,6 +1029,21 @@
       "input": "source",
       "mode": 420,
       "path": "ui/qtquick/AlarmSetup.qml"
+    },
+    "ui/qtquick/RetroPlayer.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/RetroPlayer.qml"
+    },
+    "ui/qtquick/RoundControl.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/RoundControl.qml"
+    },
+    "ui/qtquick/VideoClip.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/VideoClip.qml"
     },
     "ui/qtquick/App.qml": {
       "input": "source",
@@ -1085,6 +1125,11 @@
       "mode": 420,
       "path": "ui/qtquick/FavoriteHeart.qml"
     },
+    "ui/qtquick/FinishingPanel.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/FinishingPanel.qml"
+    },
     "ui/qtquick/KenBurnsPhoto.qml": {
       "input": "source",
       "mode": 420,
@@ -1119,6 +1164,16 @@
       "input": "source",
       "mode": 420,
       "path": "ui/qtquick/OutputWallpaperBlur.qml"
+    },
+    "ui/qtquick/PhoneCard.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/PhoneCard.qml"
+    },
+    "ui/qtquick/PlayModeButton.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/PlayModeButton.qml"
     },
     "ui/qtquick/PlayerVisualizer.qml": {
       "input": "source",
@@ -1549,6 +1604,11 @@
       "input": "source",
       "mode": 420,
       "path": "webui/static/admin/assets/mupi-loading-wordmark.png"
+    },
+    "ui/qtquick/assets/mupi-sleeping.png": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/assets/mupi-sleeping.png"
     },
     "ui/qtquick/assets/mupibox-startscreen-block-world.jpg": {
       "input": "source",

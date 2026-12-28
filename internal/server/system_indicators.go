@@ -90,7 +90,7 @@ func parseIWSSID(raw string) string {
 	return ""
 }
 
-func readWirelessSSID(parent context.Context, iface string) string {
+func queryWirelessSSID(parent context.Context, iface string) string {
 	if iface == "" {
 		return ""
 	}

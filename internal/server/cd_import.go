@@ -106,7 +106,7 @@ func cdImportCheckDisc(expected opticalDiscInfo) error {
 	}
 	return nil
 }
-func (a *API) importCD(ctx context.Context, d opticalDiscInfo, tags cdImportTags) (string, error) {
+func (a *API) importCD(ctx context.Context, d opticalDiscInfo, tags cdImportTags, format string) (string, error) {
 	if err := validateCDImportTags(tags, d.Tracks); err != nil {
 		return "", err
 	}
@@ -172,6 +172,7 @@ func (a *API) importCD(ctx context.Context, d opticalDiscInfo, tags cdImportTags
 		if label := cdImportSafeName(tags.Tracks[index].Title); label != "" {
 			name += " - " + label
 		}
+		base := name
 		name += ".wav"
 		f, e := staging.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0640)
 		if e != nil {
@@ -190,6 +191,11 @@ func (a *API) importCD(ctx context.Context, d opticalDiscInfo, tags cdImportTags
 		closeErr := f.Close()
 		if e != nil || headerErr != nil || closeErr != nil || string(header[:4]) != "RIFF" || string(header[8:]) != "WAVE" || output.written < expected || output.written > expected+4096 {
 			return "", errors.New("audio reading failed or was incomplete; import discarded")
+		}
+		if format != "" && format != "wav" {
+			if e = convertCDTrack(ctx, filepath.Join(a.MusicDir, "CD-Import", stage, base), format, tags, index); e != nil {
+				return "", errors.New("conversion failed; import discarded")
+			}
 		}
 	}
 	if err = ctx.Err(); err != nil {
@@ -237,7 +243,7 @@ func (a *API) registerCDImportRoutes(mux *http.ServeMux) {
 		if state.State != "running" {
 			drives = scanOpticalDrives()
 		}
-		jsonResponse(w, 200, map[string]any{"available": cdImportToolAvailable(), "status": state, "drives": drives})
+		jsonResponse(w, 200, map[string]any{"available": cdImportToolAvailable(), "status": state, "drives": drives, "formats": a.cdFormats.formats(r.Context())})
 	})
 	mux.HandleFunc("GET /api/admin/cd-import/disc", func(w http.ResponseWriter, r *http.Request) {
 		if !authorized(w, r) {
@@ -306,9 +312,14 @@ func (a *API) registerCDImportRoutes(mux *http.ServeMux) {
 			DiscID  string        `json:"discId"`
 			Confirm string        `json:"confirm"`
 			Tags    *cdImportTags `json:"tags,omitempty"`
+			Format  string        `json:"format,omitempty"`
 		}
 		if decode(w, r, &input) != nil || input.Confirm != cdImportConfirmation || !opticalMBID.MatchString(input.DiscID) {
 			problem(w, 400, errors.New("explicit confirmation of permitted unprotected private copy required"))
+			return
+		}
+		if !a.cdFormats.valid(r.Context(), input.Format) {
+			problem(w, 400, errors.New("this audio format is not available"))
 			return
 		}
 		a.mediaImportMu.Lock()
@@ -348,7 +359,7 @@ func (a *API) registerCDImportRoutes(mux *http.ServeMux) {
 		a.cdImport.mu.Unlock()
 		a.runBackground(func(_ context.Context) {
 			defer cancel()
-			folder, err := a.importCD(ctx, d, tags)
+			folder, err := a.importCD(ctx, d, tags, input.Format)
 			result := cdImportStatus{State: "done", Folder: folder, Track: d.Tracks, Total: d.Tracks}
 			if err != nil {
 				result.State = "failed"

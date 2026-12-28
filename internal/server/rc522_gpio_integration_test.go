@@ -79,7 +79,7 @@ func TestRC522SavedStartupRejectsForeignSPIPaths(t *testing.T) {
 		_, err := api.StartRFIDReaderFromSettings(store.RFIDSettings{
 			SelectedReaderType: "rc522-spi", SelectedReaderDevicePath: name,
 		})
-		if err == nil || !strings.Contains(err.Error(), "invalid RC522 SPI path") {
+		if err == nil || !strings.Contains(err.Error(), "rc522-spi must use /dev/spidev0.0") {
 			t.Fatalf("unsafe saved path %q not rejected: %v", name, err)
 		}
 	}

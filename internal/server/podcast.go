@@ -24,6 +24,7 @@ type podcastEpisodeItem struct {
 	DurationMS         int64             `json:"duration_ms,omitempty"`
 	Description        string            `json:"description,omitempty"`
 	PublishedAt        string            `json:"published_at,omitempty"`
+	Fresh              bool              `json:"fresh,omitempty"`
 	StreamURL          string            `json:"stream_url"`
 	FeedURL            string            `json:"feed_url"`
 	FeedTitle          string            `json:"feed_title"`
@@ -142,6 +143,13 @@ func (a *API) podcastItemsForRow(row HomeRowConfig) []HomeItem {
 	}
 	title := "Podcast"
 	cover := a.podcastHomeCover(feedURL)
+	fresh := false
+	if feed, ok := a.podcastClient().Peek(feedURL); ok {
+		marks, now := a.podcastMarks(), time.Now()
+		for _, ep := range a.chosenEpisodes(feed).Episodes {
+			fresh = fresh || a.freshEpisode(marks, feed.URL, ep, now)
+		}
+	}
 	if feed, ok := a.podcastClient().Peek(feedURL); ok {
 		if strings.TrimSpace(feed.Title) != "" {
 			title = feed.Title
@@ -153,6 +161,7 @@ func (a *API) podcastItemsForRow(row HomeRowConfig) []HomeItem {
 		Title:            title,
 		Subtitle:         "Podcast",
 		Cover:            cover,
+		Fresh:            fresh,
 		Provider:         "podcast",
 		OfflineAvailable: len(a.podcastOfflineEntries(feedURL)) > 0, // podcastFeed falls back to downloaded episodes
 		Capabilities:     CapabilitiesForKind("podcast-feed"),
@@ -196,7 +205,7 @@ func (a *API) podcastFeed(ctx context.Context, feedURL string) (podcastFeedRespo
 		childManage = false
 	}
 	if err != nil {
-		cached := a.podcastOfflineEntries(feedURL)
+		cached := a.chosenCached(feedURL, a.podcastOfflineEntries(feedURL))
 		if len(cached) == 0 {
 			return podcastFeedResponse{}, err
 		}
@@ -238,12 +247,15 @@ func (a *API) podcastFeed(ctx context.Context, feedURL string) (podcastFeedRespo
 		a.schedulePodcastArtwork(podcastFeedArtworkKey(feed.URL), feed.ArtworkURL)
 	}
 	autoDesired := map[string]bool{}
-	ordered := orderedPodcastEpisodes(feed)
+	chosen := a.chosenEpisodes(feed)
+	a.noteFeed(feed.URL)
+	marks, now := a.podcastMarks(), time.Now()
+	ordered := orderedPodcastEpisodes(chosen)
 	for _, ep := range ordered[:podcastCacheCount(mode, len(ordered))] {
 		autoDesired[ep.ID] = true
 	}
-	items := make([]podcastEpisodeItem, 0, len(feed.Episodes))
-	for _, ep := range feed.Episodes {
+	items := make([]podcastEpisodeItem, 0, len(chosen.Episodes))
+	for _, ep := range chosen.Episodes {
 		published := ""
 		if !ep.Published.IsZero() {
 			published = ep.Published.UTC().Format(time.RFC3339)
@@ -266,6 +278,7 @@ func (a *API) podcastFeed(ctx context.Context, feedURL string) (podcastFeedRespo
 			DurationMS:         ep.DurationSec * 1000,
 			Description:        ep.Description,
 			PublishedAt:        published,
+			Fresh:              a.freshEpisode(marks, feed.URL, ep, now),
 			StreamURL:          ep.AudioURL,
 			FeedURL:            feed.URL,
 			FeedTitle:          feed.Title,
@@ -340,6 +353,7 @@ func (a *API) playPodcastEpisodeWithRestart(ctx context.Context, feedURL, episod
 	if episodeID == "" {
 		return errors.New("podcast episode_id is required")
 	}
+	restart = restart || a.podcastPositionExpired(episodeID)
 	if meta, ok := a.readPodcastOfflineMeta(episodeID); ok && meta.ContextID == feedURL {
 		if err := a.pauseSpotifyIfPlaying("podcast"); err != nil {
 			return err

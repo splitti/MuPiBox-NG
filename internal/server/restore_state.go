@@ -22,6 +22,7 @@ func (a *API) swapDatabaseLocked(swap func() error) error {
 	a.smartListening.mu.Lock()
 	defer a.smartListening.mu.Unlock()
 	err := swap()
+	a.childLibs.forget()
 	a.parentalRuntimeLoaded, a.parentalRuntimeSaved = false, nil
 	a.alarms.loaded = false
 	a.smartListening.loaded, a.smartListening.dirty = false, false

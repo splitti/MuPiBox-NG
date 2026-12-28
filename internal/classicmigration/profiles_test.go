@@ -78,10 +78,10 @@ func sharedBox() map[string]string {
  "quietHours":{"enabled":true,"schedule":{"mon":[{"from":"20:00","to":"07:00","label":"Nacht"}],"tue":[{"from":"20:00","to":"07:00","label":"Nacht"}]}}}`,
 		newLibrary: `[{"type":"library","category":"music","libraryPath":"music/Test","title":"Test"},
  {"type":"spotify","category":"music","id":"` + spotifyShared + `","title":"Shared"},{"type":"spotify","category":"music","id":"` + spotifyKid + `","title":"Kid only"},
- {"type":"radio","category":"other","id":"https://radio.example/kid","title":"Kid radio"},{"type":"rss","category":"other","id":"https://pod.example/shared","title":"Shared podcast"}]`,
-		usersRoot + "users.json": `{"version":1,"enabled":true,"current":"kid","switchMode":"hold","users":[{"id":"main","name":"Box"},{"id":"kid","name":"Kid"}]}`,
+ {"type":"radio","category":"other","id":"https://radio.example/kid","title":"Kid radio"},{"type":"rss","category":"other","id":"https://pod.example/shared","title":"Shared podcast","offline":1}]`,
+		usersRoot + "users.json": `{"version":1,"enabled":true,"current":"kid","switchMode":"hold","users":[{"id":"main","name":"Box"},{"id":"kid","name":"Kid","color":"#00FFFF"}]}`,
 		usersRoot + "main/library/data.json": `[{"type":"spotify","category":"music","id":"` + spotifyShared + `","title":"Shared"},{"type":"spotify","category":"music","id":"` + spotifyMain + `","title":"Main only"},
- {"type":"radio","category":"other","id":"https://radio.example/private","title":"Private radio"},{"type":"rss","category":"other","id":"https://pod.example/shared","title":"Shared podcast"}]`,
+ {"type":"radio","category":"other","id":"https://radio.example/private","title":"Private radio"},{"type":"rss","category":"other","id":"https://pod.example/shared","title":"Shared podcast","offline":7}]`,
 		usersRoot + "main/config.json":                  `{"mupibox":{"maxVolume":"35","resume":"9"},"sections":{"playtimeLimit":{"enabled":true,"limitsMinutes":{"mon":90,"tue":90,"wed":90,"thu":90,"fri":90,"sat":90,"sun":90}}},"photos":{}}`,
 		usersRoot + "main/library/resume.json":          `[{"type":"library","libraryPath":"music/Test","resumelocalcurrentTracknr":1,"resumelocalprogressTime":25}]`,
 		"home/dietpi/.mupibox/data/library/resume.json": `[{"type":"library","libraryPath":"music/Test","resumelocalcurrentTracknr":1,"resumelocalprogressTime":75},{"type":"spotify","id":"` + spotifyKid + `","resumespotifytrack_number":2,"resumespotifyprogress_ms":12345}]`,
@@ -116,6 +116,15 @@ func TestOfflineFamilyMigration(t *testing.T) {
 		t.Fatalf("runtime: %+v %v", runtime, e)
 	}
 	kid, main := runtime.Profiles["kid"], runtime.Profiles["main"]
+	libs, e := s.LoadChildLibraries()
+	if e != nil || !libs.Children["kid"].Own || libs.Children["kid"].Color != "#00FFFF" || len(libs.Children["kid"].Podcasts) != 1 {
+		t.Errorf("libraries %+v %v", libs, e)
+	}
+	for row, mode := range libs.Children["kid"].Podcasts { // one podcast, two wishes
+		if mode != "1" || libs.Children["main"].Podcasts[row] != "10" {
+			t.Errorf("offline episodes %q %q", mode, libs.Children["main"].Podcasts[row])
+		}
+	}
 	if kid.Name != "Kid" || main.Name != "Box 2" { // "Box" is reserved
 		t.Errorf("names %q %q", kid.Name, main.Name)
 	}
@@ -287,7 +296,7 @@ func TestOfflineCheckRefusesUnsupportedUsers(t *testing.T) {
 		ok                  bool
 	}{
 		{"eight users with the same name", users(8), window(14), true},
-		{"nine users", users(9), `{}`, false},
+		{"nine users", users(9), `{}`, true},
 		{"too many quiet windows", users(2), window(15), false},
 		{"unreadable limit", users(2), `{"sections":{"playtimeLimit":{"enabled":true,"limitsMinutes":{"mon":"many"}}}}`, false},
 	} {

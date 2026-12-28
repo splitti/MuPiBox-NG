@@ -445,6 +445,13 @@ page and are approved per link; those a page asked for in vain are offered to
 parents and are kept in memory only. Pages are muted: a route past the volume
 limits does not exist.
 
+**Videos in the photo gallery** are off by default. Switching them on starts
+`mupibox-gallery-video.service`, which installs `qml6-module-qtmultimedia` and
+with it `libqt6multimedia6` (Debian, Qt 6, LGPL-3.0; FFmpeg libraries are used
+from Debian). Only `ui/qtquick/VideoClip.qml` imports QtMultimedia, loaded by a
+`Loader`, so a box without the package is not affected. Clips are played without
+sound and are not transcoded on the box.
+
 Required packages: `qml6-module-qtwebengine` and `qml6-module-qtwayland-compositor`,
 Qt 6.8 or newer. Without them the app reports that it is unavailable.
 
@@ -608,3 +615,18 @@ the backend re-applies the saved setting at every start.
 The chip behaviour comes from one reporter's hardware analysis. Tests use a
 simulated chip and sysfs only; CPU use and touch behaviour on a real panel
 are not measured yet and require confirmation on the affected hardware.
+
+## Retro player
+
+A parent may upload one classic Winamp 2 skin (`.wsz`, at most 8 MB). The box keeps only the bitmaps
+`ui/qtquick/RetroPlayer.qml` draws and the colours of `pledit.txt` in `/var/lib/mupibox-ng/retro-skin`
+(`MUPIBOX_RETRO_SKIN_DIR`), and ships no skin itself. The view forwards every tap to the functions of the
+normal player; without a skin, or after removing it, the normal player is shown. Older versions ignore the folder.
+
+## Round control
+
+`ui/qtquick/RoundControl.qml` replaces the player's seek bar and button rows while the display option
+`round_control` is `classic`, `kids` or `neon` (off by default, not with the retro player or Music Assistant, and
+only if at least 200 logical pixels are free). It calls the functions of the normal buttons. Winding is the
+existing double speed (`holdFast`, box player only); pulling left steps back once. Not taken over from the Classic
+media control: 4x, winding back, the winding lock, ejecting a CD, the ring colours and the adjustable hold time.

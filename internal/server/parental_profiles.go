@@ -67,6 +67,10 @@ func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, err
 	if a.Store == nil {
 		return parentProfileList{}, errors.New("store unavailable")
 	}
+	removed := ""
+	if in.Action == "delete" {
+		removed = a.removedAt(time.Now())
+	}
 	a.photoActivityMu.Lock()
 	defer a.photoActivityMu.Unlock()
 	a.gameActivityMu.Lock()
@@ -74,6 +78,11 @@ func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, err
 	a.parentalRuntimeMu.Lock()
 	defer a.parentalRuntimeMu.Unlock()
 	state := parentalRuntimeClone(a.loadParentalRuntimeLocked())
+	saved, err := a.childLibraries()
+	if err != nil {
+		return parentProfileList{}, errors.New("could not read the libraries of the children")
+	}
+	libs := saved.Clone()
 	id := strings.TrimSpace(in.ID)
 	switch in.Action {
 	case "select":
@@ -105,6 +114,9 @@ func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, err
 		if in.Action == "rename" && !ok {
 			return parentProfileList{}, errors.New("unknown profile")
 		}
+		if _, binned := libs.Bin[id]; binned && !ok {
+			return parentProfileList{}, errors.New("a removed profile with this ID is still in the bin")
+		}
 		if !ok && len(state.Profiles) >= store.MaxParentalProfiles {
 			return parentProfileList{}, errors.New("profile limit reached")
 		}
@@ -112,6 +124,11 @@ func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, err
 			if key != id && strings.EqualFold(existing.Name, in.Name) {
 				return parentProfileList{}, errors.New("duplicate profile name")
 			}
+		}
+		if !ok {
+			// An older release may have removed a child without its library.
+			delete(libs.Children, id)
+			libs.Children[id] = store.ChildLibrary{Color: freeColor(childColors(state.Profiles, libs))}
 		}
 		p = store.NormalizeParentalProfile(p)
 		p.Name = in.Name
@@ -126,6 +143,9 @@ func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, err
 		if err := a.pluginTimers.clearProfile(id); err != nil {
 			return parentProfileList{}, errors.New("could not persist timer removal")
 		}
+		// Kept for 30 days with progress and history, see purgeChildBin.
+		libs.Bin[id] = store.BinnedChild{Profile: state.Profiles[id], Library: libs.Children[id], Removed: removed}
+		delete(libs.Children, id)
 		delete(state.Profiles, id)
 	case "limit":
 		resolved, err := resolveProfileID(state, id, false)
@@ -244,7 +264,7 @@ func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, err
 		if in.SpotifyRestricted == nil {
 			return parentProfileList{}, errors.New("missing Spotify subscription mode")
 		}
-		ids, err := a.validateProfileSpotifyItems(in.SpotifyItems)
+		ids, err := a.validateProfileSpotifyItems(in.SpotifyItems, state.Profiles[id].SpotifyItems)
 		if err != nil {
 			return parentProfileList{}, err
 		}
@@ -265,7 +285,7 @@ func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, err
 		if err != nil {
 			return parentProfileList{}, errors.New("cannot read shared media library")
 		}
-		rows, err := validateProfileLibraryRows(nav, in.LibraryRows)
+		rows, err := validateProfileLibraryRows(nav, in.LibraryRows, state.Profiles[id].LibraryRows)
 		if err != nil {
 			return parentProfileList{}, err
 		}
@@ -278,8 +298,8 @@ func (a *API) changeParentProfile(in parentProfileInput) (parentProfileList, err
 		return parentProfileList{}, errors.New("invalid profile action")
 	}
 	var saveErr error
-	if in.Action == "delete" {
-		saveErr = a.Store.SaveParentalRuntimeDeletingProfile(state, id)
+	if in.Action == "delete" || len(state.Profiles) > len(a.parentalRuntime.Profiles) {
+		saveErr = a.saveChildren(state, libs)
 	} else {
 		saveErr = a.Store.SaveParentalRuntime(state)
 	}
@@ -352,6 +372,7 @@ func remoteProfileList(list parentProfileList) parentProfileList {
 }
 func (a *API) registerParentProfileRoutes(mux *http.ServeMux) {
 	a.registerProfileArchiveRoutes(mux)
+	a.registerChildLibraryRoutes(mux)
 	mux.HandleFunc("GET /api/admin/parental/profiles", func(w http.ResponseWriter, r *http.Request) {
 		if !a.adminAuthenticated(r) {
 			haV1Error(w, 401, "unauthorized", "Admin authentication required")

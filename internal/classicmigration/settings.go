@@ -79,6 +79,7 @@ func (p Plan) applySettings(s *store.Store) error {
 			settings.Display.IdleStopped = append(settings.Display.IdleStopped, store.IdleStep{AfterSeconds: after, Action: "shutdown"})
 		}
 	}
+	p.applyLimitEnd(&settings.ParentalControl)
 	if p.family != nil {
 		// Each profile has its own rules; NG applies them only while the
 		// parental controls of the box are on.
@@ -171,6 +172,82 @@ func dailyLimits(config map[string]any) (limits map[string]int, blocked int, err
 		limits[day] = max(n, 1)
 	}
 	return limits, blocked, nil
+}
+
+// dayStart is the hour at which Classic starts counting anew, -1 without a limit.
+func dayStart(config map[string]any) int {
+	limit := object(config, "playtimeLimit")
+	if !enabled(limit, "enabled") {
+		return -1
+	}
+	n, ok := bounded(limit, "resetHour", 0, 23)
+	if !ok {
+		return 0
+	}
+	return n
+}
+
+// classicEnd reads what may finish at the end of a limit or before quiet
+// times, with Classic's own defaults.
+func classicEnd(section map[string]any) (mode string, minutes int) {
+	mode, _ = section["graceMode"].(string)
+	switch mode {
+	case "stop":
+		return "", 0
+	case "album":
+		mode = "queue"
+	case "track":
+	default:
+		if n, ok := integer(section["maxOverrunMinutes"]); ok && n == 0 {
+			return "", 0
+		}
+		mode = "track"
+	}
+	minutes, ok := bounded(section, "graceMaxMinutes", 1, 180)
+	if !ok {
+		minutes = 15
+	}
+	return mode, minutes
+}
+
+// applyLimitEnd takes over how a limit ends. NG has one rule for the whole
+// box: the strictest of all users, so nobody gets more time than before.
+func (p Plan) applyLimitEnd(control *store.ParentalControlSettings) {
+	strict := map[string]int{"": 0, "track": 1, "queue": 2}
+	for _, rule := range []struct {
+		section string
+		mode    *string
+		minutes *int
+	}{{"playtimeLimit", &control.LimitEnd, &control.LimitEndMaxMinutes}, {"quietHours", &control.QuietEnd, &control.QuietEndMaxMinutes}} {
+		found := false
+		for _, u := range p.migrated() {
+			section := object(u.rules, rule.section)
+			if !enabled(section, "enabled") {
+				continue
+			}
+			mode, minutes := classicEnd(section)
+			if !found {
+				*rule.mode, *rule.minutes, found = mode, minutes, true
+				continue
+			}
+			if strict[mode] < strict[*rule.mode] {
+				*rule.mode = mode
+			}
+			*rule.minutes = min(*rule.minutes, minutes)
+		}
+	}
+	hour := -1
+	for _, u := range p.migrated() {
+		n := dayStart(u.rules)
+		if n < 0 {
+			continue
+		}
+		if hour >= 0 && n != hour {
+			return
+		}
+		hour = n
+	}
+	control.DayStartHour = max(hour, 0)
 }
 
 // quietWindows keeps the windows but uses NG's enforcement. An enabled

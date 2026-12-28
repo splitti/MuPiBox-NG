@@ -654,7 +654,7 @@ function renderAdminDocsLinks(view,subview){
 const ADMIN_SUBVIEWS={
  box:{tabs:[
   {id:'overview',label:'admin_subnav_overview',fallback:'Übersicht'},
-  {id:'general',label:'general',fallback:'Allgemein',legends:['general','box_language_title','hostname_title','additional_hostnames_title','timezone_title','clock_format_title'],desc:'admin_desc_box_general'},
+  {id:'general',label:'general',fallback:'Allgemein',legends:['general','box_language_title','hostname_title','additional_hostnames_title','timezone_title','oled_title','display_extras_title','own_screens_title','clock_format_title'],desc:'admin_desc_box_general'},
   {id:'player',label:'admin_subnav_player_behavior',fallback:'Player & Verhalten',legends:['player_settings_title','content_display_title'],desc:'admin_desc_box_player'},
   {id:'display-power',label:'admin_subnav_display_power',fallback:'Display & Energie',legends:['display_power'],desc:'admin_desc_box_display_power'},
   {id:'display',label:'admin_subnav_customizing',fallback:'Aussehen',legends:[],desc:'admin_desc_box_display',inOverview:false},
@@ -698,10 +698,10 @@ const ADMIN_SUBVIEWS={
   {id:'mupihat',label:'mupihat_title',fallback:'MuPiHAT',legends:['mupihat_title'],desc:'admin_desc_hardware_mupihat'},
   {id:'onoff-shim',label:'onoff_shim_title',fallback:'OnOff SHIM',legends:['onoff_shim_title'],desc:'admin_desc_hardware_onoff_shim'},
   {id:'audio',label:'audio_output_title',fallback:'Audio',legends:['audio_output_title'],desc:'admin_desc_hardware_audio'},
-  {id:'controls',label:'admin_subnav_controls',fallback:'Tasten',legends:['buttons_title','rotary_title'],extras:['#gpio-inventory-section'],desc:'admin_desc_hardware_controls'},
-  {id:'rfid',label:'rfid_title',fallback:'RFID',legends:['rfid_title'],desc:'admin_desc_hardware_rfid'},
+  {id:'controls',label:'admin_subnav_controls',fallback:'Tasten',legends:['buttons_title','rotary_title','inputs_title'],extras:['#gpio-inventory-section'],desc:'admin_desc_hardware_controls'},
+  {id:'rfid',label:'rfid_title',fallback:'RFID',legends:['rfid_title','ble_reader_title'],desc:'admin_desc_hardware_rfid'},
   {id:'fan',label:'fan_title',fallback:'Lüfter',legends:['fan_title'],desc:'admin_desc_hardware_fan'},
-  {id:'bluetooth',label:'bluetooth',fallback:'Bluetooth',legends:['bluetooth','remote_title'],desc:'admin_desc_hardware_bluetooth'}
+  {id:'bluetooth',label:'bluetooth',fallback:'Bluetooth',legends:['bluetooth','phone_title','remote_title'],desc:'admin_desc_hardware_bluetooth'}
  ]},
  system:{tabs:[
   {id:'status',label:'admin_subnav_status',fallback:'Status',legends:['system_live_status'],desc:'admin_desc_system_status'},
@@ -786,12 +786,12 @@ const ADMIN_GLOBAL_SEARCH_SYNONYMS={
  'providers/random-playback':'zufall zufallswiedergabe shuffle',
  'hardware/rfid':'barcode reader scanner usb pn532 nfc',
  'rfid-cards':'rfid karten zuordnung belohnung bonuszeit hoerzeit player steuerung hoerspiel',
- 'hardware/controls':'gpio drehregler tasten buttons',
+ 'hardware/controls':'gpio drehregler tasten taster buttons doppeltaster drehknopf touch kind profil adresse ip',
  'hardware/onoff-shim':'onoffshim onoff shim pimoroni ein aus taster power button abschalten',
  'hardware/power-setup':'stromversorgung power taste ein ausschalten standard gpio led gpio3',
  'hardware/mupihat':'akku batterie strom laden hat',
  'hardware/fan':'lufter luefter pwm temperatur fan',
- 'hardware/bluetooth':'bluetooth kopfhorer kopfhoerer fernbedienung remote presenter media keys tasten',
+ 'hardware/bluetooth':'bluetooth kopfhorer kopfhoerer fernbedienung remote presenter media keys tasten handy stream smartphone lautsprecher a2dp koppeln',
  'system/status':'temperatur cpu ram speicher laufzeit status',
  'system/performance':'bootzeit cpu leistung ram performance',
  'maintenance/updates':'update version aktualisieren release community apps',
@@ -1454,6 +1454,7 @@ function fillSettings(v){
  fillCustomTheme(v.custom_theme);updateThemePreview();
  syncAdminPresentationTheme();
  field('max_volume').value=v.audio.max_volume;
+ field('loudness').value=v.audio.loudness||'';
  field('volume_step_percent').value=String(v.audio.volume_step_percent||5);
  field('startup_volume').value=startupVolumePercent(v.audio);
  updateStartupVolumePreview();
@@ -1719,6 +1720,11 @@ function fillParentalSettings(parental={}){
  const limits=parental.daily_limits_minutes||{};
  PARENTAL_DAYS.forEach(day=>{const input=field('parental_limit_'+day);if(input)input.value=Number(limits[day]||0)});
  field('parental_fade_out_seconds').value=Number(parental.fade_out_seconds||20);
+ field('parental_limit_end').value=parental.limit_end||'';
+ field('parental_limit_end_max').value=Number(parental.limit_end_max_minutes||30);
+ field('parental_quiet_end').value=parental.quiet_end||'';
+ field('parental_quiet_end_max').value=Number(parental.quiet_end_max_minutes||30);
+ field('parental_day_start_hour').value=Number(parental.day_start_hour||0);
  const release=parental.sleep_release||{};
  field('parental_sleep_release_mode').value=release.mode||'manual';
  field('parental_sleep_release_hours').value=release.hours||8;
@@ -1975,6 +1981,7 @@ function toggleParentalUI(){
  if(field('parental_daily_limits_enabled'))field('parental_daily_limits_enabled').disabled=!enabled;
  PARENTAL_DAYS.forEach(day=>{const input=field('parental_limit_'+day);if(input)input.disabled=!daily});
  if(field('parental_fade_out_seconds'))field('parental_fade_out_seconds').disabled=!enabled;
+ ['day_start_hour','limit_end','limit_end_max','quiet_end','quiet_end_max'].forEach(name=>{const input=field('parental_'+name);if(input)input.disabled=!enabled});
  toggleSleepReleaseUI(enabled);
  document.querySelectorAll('#parental-quiet-windows input,#parental-quiet-windows button').forEach(input=>{input.disabled=!enabled});
  if($('parental-add-quiet'))$('parental-add-quiet').disabled=!enabled;
@@ -2068,7 +2075,14 @@ function renderParentProfileSettings(data){
  const select=$('parent-profile-select'),previous=parentProfileData===null?null:select.value;parentProfileData=data;
  select.replaceChildren();const base=document.createElement('option');base.value='';base.textContent=t('parent_profiles_box','Box-wide mode');select.append(base);
  for(const profile of data.profiles||[]){const option=document.createElement('option');option.value=profile.id;option.textContent=profile.name+(profile.id===data.active?' *':'');select.append(option)}
- select.value=[...select.options].some(o=>o.value===previous)?previous:(data.active||'');renderParentProfileFields()
+ select.value=[...select.options].some(o=>o.value===previous)?previous:(data.active||'');renderParentProfileFields();announceProfile()
+ const copy=$('parent-profile-create-library'),chosen=copy.value;
+ [...copy.options].filter(o=>o.dataset.child).forEach(o=>o.remove());
+ for(const profile of data.profiles||[]){const option=document.createElement('option');option.value=profile.id;option.dataset.child='1';option.textContent=t('children_start_like','Eigene: wie {name}').replace('{name}',profile.name);copy.append(option)}
+ copy.value=[...copy.options].some(o=>o.value===chosen)?chosen:'';
+}
+function announceProfile(){
+ document.dispatchEvent(new CustomEvent('mupibox-profile-selected',{detail:{id:$('parent-profile-select').value,ids:(parentProfileData?.profiles||[]).map(p=>p.id)}}));
 }
 function renderParentProfileFields(){
  const selected=parentProfileData?.profiles?.find(p=>p.id===$('parent-profile-select').value),day=$('parent-profile-day').value;
@@ -2220,12 +2234,19 @@ async function loadParentProfiles(action){
  }catch(e){out.textContent=e.message}
  finally{parentProfileBusy=false}
 }
-$('parent-profile-select').onchange=()=>{renderParentProfileFields();void loadParentTiles()};
+$('parent-profile-select').onchange=()=>{renderParentProfileFields();announceProfile();void loadParentTiles()};
 $('parent-profile-day').onchange=renderParentProfileFields;
 $('parent-profile-refresh').onclick=()=>loadParentProfiles();
 $('parent-profile-activate').onclick=()=>loadParentProfiles({action:'select',id:$('parent-profile-select').value});
 $('parent-profile-save').onclick=()=>{const id=$('parent-profile-select').value,name=$('parent-profile-name').value.trim();if(id&&name)void loadParentProfiles({action:'rename',id,name})};
-$('parent-profile-create').onclick=()=>{const name=$('parent-profile-new-name').value.trim();if(name)void loadParentProfiles({action:'create',id:newLocalProfileID(),name})};
+$('parent-profile-create').onclick=async()=>{
+ const name=$('parent-profile-new-name').value.trim(),library=$('parent-profile-create-library').value;if(!name)return;
+ if(!library){void loadParentProfiles({action:'create',id:newLocalProfileID(),name});return}
+ try{
+  const id=await globalThis.mupiboxCreateChild(name,library);
+  await loadParentProfiles();$('parent-profile-select').value=id;$('parent-profile-new-name').value='';renderParentProfileFields();announceProfile();
+ }catch(error){$('parent-profile-result').textContent=error.message}
+};
 $('parent-profile-export').onclick=async()=>{
  if(parentProfileBusy||!authState.protected||!authState.authenticated)return;
  const id=$('parent-profile-select').value,out=$('parent-profile-result');
@@ -2275,7 +2296,7 @@ $('parent-profile-archive-file').onchange=async()=>{
   out.textContent=t('profile_archive_restored','Profile restored. Check media access and settings before activating it.');
  }
 };
-$('parent-profile-delete').onclick=()=>{const id=$('parent-profile-select').value;if(id&&window.confirm(t('parent_profiles_delete','Delete inactive profile')))void loadParentProfiles({action:'delete',id})};
+$('parent-profile-delete').onclick=()=>{const id=$('parent-profile-select').value;if(id&&window.confirm(t('children_delete_confirm','Dieses Kind entfernen? Es bleibt 30 Tage im Papierkorb.')))void loadParentProfiles({action:'delete',id})};
 for(const [kind,game] of [['listen',false],['game',true]])$('parent-profile-limit-'+kind).onclick=()=>{const id=$('parent-profile-select').value;if(!id)return;const value=$('parent-profile-'+kind).value;const minutes=Number(value);if(value===''||!Number.isInteger(minutes)||minutes<0||minutes>1440)return;void loadParentProfiles({action:'limit',id,weekday:$('parent-profile-day').value,minutes,game})};
 let parentTileRequest=0,parentTileRules=[],parentTileBusy=false;
 function renderParentTileSelection(){
@@ -3046,7 +3067,7 @@ function readSettings(){return{
  custom_theme:readCustomTheme(),
  audio:{...(settings?.audio||{}),notification_sound_id:field('notification_sound_id')?.value||'notification_bubble_pop',startup_volume:effectiveStartupVolume(field('startup_volume').value,field('max_volume').value),
 startup_volume_relative:true,startup_volume_percent:Number(field('startup_volume').value),
-max_volume:Number(field('max_volume').value),volume_step_percent:Number(field('volume_step_percent').value),system_sounds_configured:true,button_sound_enabled:field('button_sound_enabled').checked,button_sound_id:field('button_sound_id').value||'classic_powerbutton',start_sound_enabled:field('start_sound_enabled').checked,start_sound_id:field('start_sound_id').value||'startup_soft_retro',shutdown_sound_enabled:field('shutdown_sound_enabled').checked,shutdown_sound_id:field('shutdown_sound_id').value||'classic_shutdown'},
+max_volume:Number(field('max_volume').value),volume_step_percent:Number(field('volume_step_percent').value),loudness:field('loudness').value,system_sounds_configured:true,button_sound_enabled:field('button_sound_enabled').checked,button_sound_id:field('button_sound_id').value||'classic_powerbutton',start_sound_enabled:field('start_sound_enabled').checked,start_sound_id:field('start_sound_id').value||'startup_soft_retro',shutdown_sound_enabled:field('shutdown_sound_enabled').checked,shutdown_sound_id:field('shutdown_sound_id').value||'classic_shutdown'},
  output:{...(settings?.output||{})},
  display:{...readEffects(),keep_signal_when_off:!field('display_signal_off').checked,brightness:Number(field('brightness').value),ui_size:field('ui_size').value,layout_mode:field('display_layout_mode').value,idle_playing:idleSequences.playing.map(step=>({...step})),idle_stopped:idleSequences.stopped.map(step=>({...step})),idle_steps_configured:true,idle_brightness:Number(field('display_idle_brightness').value||20),screensaver_configured:true,screensaver_style:field('screensaver_style').value,screensaver_gallery_album:field('screensaver_gallery_album').value,screensaver_background:field('screensaver_background').value.toUpperCase(),screensaver_color_mode:field('screensaver_color_mode').value,screensaver_color:field('screensaver_color').value.toUpperCase(),screensaver_pixel_size:Number(field('screensaver_pixel_size').value||14),screensaver_length:Number(field('screensaver_length').value||26),screensaver_speed_ms:Number(field('screensaver_speed_ms').value||125),screensaver_turbo_enabled:field('screensaver_turbo_enabled').checked,screensaver_turbo_chance:Number(field('screensaver_turbo_chance').value||4),night_enabled:field('display_night_enabled').checked,night_brightness:Number(field('display_night_brightness').value||30),night_windows:displayNightWindows.map(window=>({enabled:window.enabled!==false,weekdays:[...(window.weekdays||[])],start:window.start||'20:00',end:window.end||'07:00'})),app_background_source:field('app_background_source').value,app_background_id:field('app_background_id').value,app_background_adjustment:Number(field('app_background_adjustment').value),app_background_dim:0,player_artwork_background:field('player_artwork_background_style').value!=='off',player_artwork_background_style:field('player_artwork_background_style').value,splash_mode:field('splash_mode').value,status_hidden:statusHiddenIcons(),status_power:field('status_power').checked,clock_format:field('clock_format').value},
  illumination:{configured:true,follow_display_idle:field('illumination_follow_display_idle').checked,follow_night:field('illumination_follow_night').checked,active_brightness:Number(field('illumination_active_brightness').value||0),idle_brightness:Number(field('illumination_idle_brightness').value||0)},
@@ -3080,6 +3101,11 @@ max_volume:Number(field('max_volume').value),volume_step_percent:Number(field('v
   game_unrestricted_apps:Array.from(parentalGameUnrestrictedApps),
   quiet_windows:parentalQuietWindows.map(window=>({name:String(window.name||'').trim(),enabled:window.enabled!==false,weekdays:[...(window.weekdays||[])],start:window.start||'20:00',end:window.end||'07:00'})),
   fade_out_seconds:Number(field('parental_fade_out_seconds').value||20),
+  day_start_hour:Number(field('parental_day_start_hour').value||0),
+  limit_end:field('parental_limit_end').value,
+  limit_end_max_minutes:Number(field('parental_limit_end_max').value||30),
+  quiet_end:field('parental_quiet_end').value,
+  quiet_end_max_minutes:Number(field('parental_quiet_end_max').value||30),
   sleep_release:readSleepRelease(),
   blocked_providers:Array.from(document.querySelectorAll('[data-parental-provider]:checked')).map(input=>input.dataset.parentalProvider),
   camera_approved_apps:Array.from(parentalCameraApprovedApps),
@@ -3419,6 +3445,12 @@ function renderRFIDAssignControl(container,targetType,targetId,rfidEnabled,canBi
    const assign=document.createElement('button');assign.type='button';assign.textContent=t('rfid_assign','RFID-Karte zuordnen');
    assign.onclick=()=>startAssign(null);
    wrap.append(assign);
+   // The flex card takes this medium without being put on the reader.
+   if(targetType!=='community-app'&&bindings.some(b=>b.flex)){
+    const flex=document.createElement('button');flex.type='button';flex.textContent=t('rfid_extra_flex_assign','Auf die Flex-Karte');
+    flex.onclick=async()=>{try{await request('/api/admin/rfid/flex/assign',{method:'POST',body:JSON.stringify({target_type:targetType,target_id:targetId})});await refresh();if(onChanged)onChanged()}catch(e){message(e.message,true)}};
+    wrap.append(flex);
+   }
   }
  }
  async function startAssign(existingID){
@@ -3767,6 +3799,10 @@ async function renderExternalContentManager(container,row,provider){
     const again=document.createElement('button');again.type='button';again.textContent=t('external_reassign','Neu zuordnen');
     again.onclick=()=>{reassign=item;searchInput.value=item.name||'';runSearch()};
     line.append(text,again,del);list.append(line)
+    if(provider==='jellyfin'&&['album','playlist','track'].includes(item.media_type)){
+     const slot=document.createElement('span');line.append(slot);
+     void rfidIsEnabled().then(enabled=>renderRFIDAssignControl(slot,'jellyfin-item',item.media_type+':'+item.provider_id,enabled,true))
+    }
    });
    if(!(data.items||[]).length){const empty=document.createElement('p');empty.className='hint';empty.textContent=t('external_none_assigned','Noch keine Inhalte freigegeben.');list.append(empty)}
   }catch(e){const empty=document.createElement('p');empty.className='hint';empty.textContent=e.message;list.append(empty)}
@@ -4069,6 +4105,20 @@ function renderLocalFolderRFID(container,row){
    try{folders=await request('/api/library')}catch(e){list.textContent=e.message;loaded=false;return}
    const rows=localFoldersForRow(folders||[],row);
    if(!rows.length){list.textContent=t('rfid_no_local_folders','Keine Ordner gefunden.');return}
+   // A folder with several albums can have one card for all of them.
+   const parents=new Map();
+   for(const folder of rows){
+    const at=String(folder.relative||'').lastIndexOf('/');if(at<1)continue;
+    const key=(folder.source||'')+'|'+folder.relative.slice(0,at);parents.set(key,(parents.get(key)||0)+1);
+   }
+   for(const [key,count] of parents){
+    if(count<2)continue;
+    const line=document.createElement('div');line.className='spotify-item-row';
+    const name=document.createElement('span');name.style.flex='1';
+    name.textContent=key.slice(key.indexOf('|')+1)+' · '+t('rfid_extra_all_albums','alle Alben')+' ('+count+')';
+    const slot=document.createElement('span');line.append(name,slot);list.append(line);
+    renderRFIDAssignControl(slot,'local-artist',key,true,true)
+   }
    rows.forEach(folder=>{
     const line=document.createElement('div');line.className='spotify-item-row';
     const name=document.createElement('span');name.textContent=localRFIDTargetLabel(folder);name.style.flex='1';
@@ -5527,9 +5577,10 @@ function renderMediaSource(row,category,index,options={}){
   const info=document.createElement('p');info.className='source-info';info.textContent=t('local_library_hint','Verwendet die komplette lokale Medienbibliothek.');grid.append(info)
  }
  if(row.provider==='local-library'||row.provider==='nas-library'){const rfidRowSlot=document.createElement('div');rfidRowSlot.className='spotify-manager';grid.append(rfidRowSlot);renderLocalFolderRFID(rfidRowSlot,row)}
- if(row.provider==='podcast'&&!row.collection){
+ if((row.provider==='podcast'||row.provider==='tidal'&&['album','playlist','track'].includes(row.source_type))&&!row.collection){
   const rfidSlot=document.createElement('div');rfidSlot.className='spotify-manager';grid.append(rfidSlot);
-  void rfidIsEnabled().then(enabled=>renderRFIDAssignControl(rfidSlot,'navigation-row',row.id,enabled,true))
+  void rfidIsEnabled().then(enabled=>renderRFIDAssignControl(rfidSlot,'navigation-row',row.id,enabled,true));
+  if(row.provider==='podcast')globalThis.mupiboxPodcastSelection?.(grid,row)
  }
  box.append(head,grid);return box
 }
@@ -5592,6 +5643,12 @@ function navSaveStatus(state){
   retry.textContent=state==='saving'?t('navigation_save_saving','Speichert …'):t('save','Speichern');
  }
 }
+// Rows with own files that were not there before this save.
+function newOwnRows(before,after){
+ const rows=json=>{try{return (JSON.parse(json).categories||[]).flatMap(c=>c.rows||[])}catch{return []}};
+ const known=new Set(rows(before).map(r=>r.id));
+ return before?rows(after).filter(r=>(r.provider==='local-library'||r.provider==='nas-library')&&!known.has(r.id)).map(r=>r.id):[];
+}
 function queueNavigationAutosave(delay=NAV_AUTOSAVE_DELAY_MS){
  if(!navAutosaveReady)return;
  clearTimeout(navSaveTimer);
@@ -5612,7 +5669,9 @@ async function saveNavigationPending(){
  const write=(async()=>{
   try{
    await request('/api/admin/navigation',{method:'PUT',body:payload});
+   const added=newOwnRows(navLastSavedJSON,payload);
    navLastSavedJSON=payload;
+   if(added.length)void globalThis.mupiboxNewRows?.(added);
    void refreshContentStorage().catch(error=>console.warn('Content storage refresh failed:',error));
    return true
   }catch(error){
@@ -7837,6 +7896,7 @@ async function cdImportRefresh(){
  if(!$('cd-import-panel').open||$('library-browser-view').hidden)return;
  try{
   const result=await request('/api/admin/cd-import');cdImportAvailable=result.available;
+  const formats=$('cd-import-format'),chosen=formats.value;formats.replaceChildren(...(result.formats||['wav']).map(f=>new Option({wav:'WAV',mp3:'MP3',aac:'AAC (M4A)',flac:'FLAC',alac:'ALAC (M4A)'}[f],f)));formats.value=(result.formats||[]).includes(chosen)?chosen:'wav';
   const st=result.status||{};cdImportRunning=st.state==='running';
   if(!cdImportRunning){const select=$('cd-import-drive'),old=select.value;select.replaceChildren();for(const d of result.drives||[]){const o=document.createElement('option');o.value=d.id;o.textContent=d.name+' ('+d.id+')';select.append(o)}if([...select.options].some(o=>o.value===old))select.value=old;if(cdImportDisc?.device!==select.value){cdTagsReset();}}
   if(!cdImportAvailable)cdImportMessage(t('cd_import_missing','cdparanoia is not installed.'));
@@ -7852,7 +7912,7 @@ $('cd-import-scan').onclick=()=>{cdTagsReset();void cdImportRefresh()};
 $('cd-import-drive').onchange=()=>{cdTagsReset();cdImportControls()};
 $('cd-import-confirm').onchange=cdImportControls;
 $('cd-import-disc').onclick=async()=>{cdTagsReset();cdImportControls();const generation=cdImportGeneration;try{const d=await request('/api/admin/cd-import/disc?device='+encodeURIComponent($('cd-import-drive').value));if(generation!==cdImportGeneration)return;cdImportDisc=d;cdTagsBuild(d);cdImportMessage(d.audioOnly?d.tracks+' '+t('cd_import_tracks'):t('cd_import_not_audio'));if(d.audioOnly&&$('cd-import-auto-lookup').checked)void cdTagsLookup();}catch(e){if(generation===cdImportGeneration)cdImportMessage(t('cd_tags_disc_error'));}cdImportControls()};
-$('cd-import-start').onclick=async()=>{if(!cdImportDisc||!$('cd-import-confirm').checked||cdImportLookupBusy)return;try{const tags=cdTagsRead();if(!Number.isInteger(tags.discNumber)||tags.discNumber<1||tags.discNumber>99||(tags.year&&!/^[1-9][0-9]{3}$/.test(tags.year))){cdImportMessage(t('cd_tags_invalid'));return;}$('cd-import-start').disabled=true;await request('/api/admin/cd-import/start',{method:'POST',body:JSON.stringify({device:cdImportDisc.device,discId:cdImportDisc.discId,confirm:'UNPROTECTED_PRIVATE_COPY',tags})});cdTagsReset();await cdImportRefresh()}catch(e){cdImportMessage(t('cd_tags_start_error'));cdImportControls()}};
+$('cd-import-start').onclick=async()=>{if(!cdImportDisc||!$('cd-import-confirm').checked||cdImportLookupBusy)return;try{const tags=cdTagsRead();if(!Number.isInteger(tags.discNumber)||tags.discNumber<1||tags.discNumber>99||(tags.year&&!/^[1-9][0-9]{3}$/.test(tags.year))){cdImportMessage(t('cd_tags_invalid'));return;}$('cd-import-start').disabled=true;await request('/api/admin/cd-import/start',{method:'POST',body:JSON.stringify({device:cdImportDisc.device,discId:cdImportDisc.discId,confirm:'UNPROTECTED_PRIVATE_COPY',tags,format:$('cd-import-format').value})});cdTagsReset();await cdImportRefresh()}catch(e){cdImportMessage(t('cd_tags_start_error'));cdImportControls()}};
 $('cd-import-cancel').onclick=async()=>{try{await request('/api/admin/cd-import/cancel',{method:'POST'});await cdImportRefresh()}catch(e){cdImportMessage(t('cd_import_request_error'))}};
 $('rescan-library').onclick=async()=>{try{const result=await request('/api/admin/library/rescan',{method:'POST'});localDirectories=result.directories||[];renderNavigation();message(t('library_rescanned','Medienordner neu eingelesen.'))}catch(error){message(error.message,true)}};
 $('restart-ui').onclick=async()=>{try{await request('/api/admin/ui/restart',{method:'POST'});message(t('ui_restarting','Touch-Oberfläche wird neu gestartet.'))}catch(error){message(error.message,true)}};
@@ -8403,10 +8463,14 @@ let rfidLearnTimer=null;
 let rfidCandidates=[];
 function stopRFIDLearnPolling(){if(rfidLearnTimer){clearInterval(rfidLearnTimer);rfidLearnTimer=null}}
 function selectedRFIDReaderType(){return $('rfid-reader-type')?.value||'hid-keyboard-wedge'}
+function selectedRFIDSlot(){return Number($('rfid-slot')?.value||1)}
 function updateRFIDReaderTypeUI(){
  const type=selectedRFIDReaderType(),hint=$('rfid-reader-type-hint');
  const removal=field('rfid_remove_action');if(removal)removal.disabled=type==='hid-keyboard-wedge';
- const pins=$('rfid-pn5180-pins');if(pins)pins.hidden=type!=='pn5180-spi';
+ const pins=$('rfid-pn5180-pins');if(pins)pins.hidden=type!=='pn5180-spi'||selectedRFIDSlot()!==1;
+ // The first reader's pins are box settings; further readers keep their own.
+ const extra=$('rfid-extra-pins');if(extra)extra.hidden=type!=='pn5180-spi'||selectedRFIDSlot()===1;
+ const off=$('rfid-disconnect');if(off)off.disabled=selectedRFIDSlot()!==1;
  if(hint)hint.textContent=type==='pn5180-spi'
   ?t('rfid_reader_type_pn5180_hint','PN5180: 5 V und 3,3 V, dtparam=spi=on; SCK/MOSI/MISO auf GPIO11/10/9, NSS auf CE0 oder CE1, dazu BUSY und RST. Geänderte Pins erst speichern, dann verbinden.')
   :type==='pn532-i2c'
@@ -8446,11 +8510,35 @@ async function connectRFIDReader(){
  if(!devicePath){message(t('rfid_select_reader','Bitte zuerst einen Reader auswählen.'),true);return}
  const option=select.options[select.selectedIndex],readerType=option?.dataset.readerType||selectedRFIDReaderType(),name=option?.dataset.readerName||option?.textContent||'';
  try{
-  await request('/api/admin/rfid/reader',{method:'POST',body:JSON.stringify({device_path:devicePath,name,reader_type:readerType})});
-  if(settings?.rfid){settings.rfid.selected_reader_type=readerType;settings.rfid.selected_reader_device_path=devicePath;settings.rfid.selected_reader_name=name}
+  const slot=selectedRFIDSlot(),body={device_path:devicePath,name,reader_type:readerType};
+  if(slot>1){body.slot=slot;if(readerType==='pn5180-spi'){body.busy_pin=Number($('rfid-extra-busy').value||0);body.reset_pin=Number($('rfid-extra-reset').value||0)}}
+  await request('/api/admin/rfid/reader',{method:'POST',body:JSON.stringify(body)});
+  if(slot===1&&settings?.rfid){settings.rfid.selected_reader_type=readerType;settings.rfid.selected_reader_device_path=devicePath;settings.rfid.selected_reader_name=name}
   message(t('rfid_connected','Reader verbunden.'));
   loadRFIDStatus()
- }catch(error){message(error.message,true)}
+ }catch(error){message(rfidReaderProblem(error.message),true)}
+}
+function rfidReaderProblem(text){
+ if(text==='this reader needs the same connection as another reader')return t('rfid_error_shared','Dieser Leser braucht denselben Anschluss wie ein anderer Leser.');
+ if(text==='this device is the selected remote control')return t('rfid_error_remote','Dieses Gerät ist als Fernbedienung ausgewählt.');
+ return text;
+}
+async function removeRFIDReader(slot){
+ if(!window.confirm(t('rfid_remove_reader_confirm','Leser {n} entfernen?').replace('{n}',slot)))return;
+ try{await request('/api/admin/rfid/readers/'+slot,{method:'DELETE'});loadRFIDStatus()}catch(error){message(error.message,true)}
+}
+// The second and third reader, each with its own state and a way to remove it.
+function renderMoreRFIDReaders(readers){
+ const rows=(readers||[]).filter(r=>r.slot>1).map(r=>{
+  const shown=r.reader||r.attempted_reader,name=shown?.name||r.saved?.name||r.saved?.device_path||shown?.device_path||'—';
+  const type=rfidReaderTypeLabel(shown?.type||r.saved?.reader_type||r.saved?.type||'');
+  const state=r.reader?.status==='connected'?t('connected','Verbunden'):t('disconnected','Getrennt');
+  const text=document.createElement('span');
+  text.textContent=t('rfid_reader_n','Leser {n}').replace('{n}',r.slot)+': '+[name,type,state,r.reader?.last_tag_uid,r.last_error&&rfidReaderProblem(r.last_error)].filter(Boolean).join(' · ');
+  const remove=document.createElement('button');remove.type='button';remove.textContent=t('rfid_remove_reader','Entfernen');remove.onclick=()=>removeRFIDReader(r.slot);
+  const row=document.createElement('div');row.className='toolbar';row.append(text,remove);return row;
+ });
+ $('rfid-more')?.replaceChildren(...rows);
 }
 async function disconnectRFIDReader(){
  try{await request('/api/admin/rfid/reader/disconnect',{method:'POST'});loadRFIDStatus()}catch(error){message(error.message,true)}
@@ -8486,6 +8574,7 @@ async function loadRFIDStatus(){
   ];
   if(status.last_error)items.push(statusItem(t('rfid_last_error','Letzter Fehler'),status.last_error));
   $('rfid-status').replaceChildren(...items)
+  renderMoreRFIDReaders(status.readers)
  }catch(error){/* rfid may be unconfigured; keep the grid empty rather than showing an error */}
 }
 let rfidCardEditing=null;
@@ -8639,6 +8728,7 @@ function renderRFIDCardBindings(){
   status.dataset.state=consumed?'consumed':disabled?'disabled':'active';
   const edit=document.createElement('button');edit.type='button';edit.textContent=t('rfid_card_edit','Bearbeiten');edit.onclick=()=>editRFIDCard(card);
   buttons.append(status,edit);
+  globalThis.mupiboxCardExtras?.(card,buttons,info);
   if(kind==='reward'){
    const rearm=document.createElement('button');rearm.type='button';
    rearm.textContent=t('rfid_card_rearm','Erneut freigeben');
@@ -8670,6 +8760,7 @@ async function loadRFIDBindings(){
  }catch(error){const host=$('rfid-bindings');if(host)host.textContent=error.message}
 }
 $('rfid-reader-type').onchange=updateRFIDReaderTypeUI;
+$('rfid-slot').onchange=updateRFIDReaderTypeUI;
 $('rfid-detect').onclick=loadRFIDCandidates;
 $('rfid-connect').onclick=connectRFIDReader;
 $('rfid-disconnect').onclick=disconnectRFIDReader;

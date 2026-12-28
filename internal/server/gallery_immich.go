@@ -196,7 +196,7 @@ func immichPhotoURL(cfg immichGalleryConfig, albumID, assetID, size string) stri
 		"?size=" + url.QueryEscape(size) + "&sig=" + immichSignature(cfg.Key, albumID, assetID, size)
 }
 
-func (a *API) galleryImmichAlbums(ctx context.Context) ([]galleryAlbum, error) {
+func (a *API) galleryImmichAlbums(ctx context.Context, videos bool) ([]galleryAlbum, error) {
 	cfg, err := a.galleryImmichConfig()
 	if err != nil {
 		return nil, err
@@ -225,10 +225,17 @@ func (a *API) galleryImmichAlbums(ctx context.Context) ([]galleryAlbum, error) {
 			selected = append(selected, album)
 		}
 	}
-	counts := a.immichImageCounts(ctx, cfg, selected)
+	// With videos every asset counts; without, photos are counted first.
+	var counts map[string]int
+	if !videos {
+		counts = a.immichImageCounts(ctx, cfg, selected)
+	}
 	albums := make([]galleryAlbum, 0, len(selected))
 	for _, album := range selected {
 		images := counts[album.ID]
+		if videos {
+			images = album.AssetCount
+		}
 		if images <= 0 {
 			continue // videos only
 		}
@@ -361,7 +368,7 @@ func immichCountImages(ctx context.Context, cfg immichGalleryConfig, albumID str
 	return total, nil
 }
 
-func (a *API) galleryImmichPage(ctx context.Context, id string, page, pageSize int) (map[string]any, error) {
+func (a *API) galleryImmichPage(ctx context.Context, id string, page, pageSize int, videos bool) (map[string]any, error) {
 	cfg, err := a.galleryImmichConfig()
 	if err != nil {
 		return nil, err
@@ -370,21 +377,28 @@ func (a *API) galleryImmichPage(ctx context.Context, id string, page, pageSize i
 		return nil, errors.New("album not shared with this box")
 	}
 	var result immichSearchResult
-	payload := map[string]any{"albumIds": []string{id}, "page": page, "size": pageSize, "type": "IMAGE"}
+	payload := map[string]any{"albumIds": []string{id}, "page": page, "size": pageSize}
+	if !videos {
+		payload["type"] = "IMAGE"
+	}
 	if err := immichCall(ctx, cfg, http.MethodPost, "/search/metadata", payload, &result); err != nil {
 		return nil, err
 	}
 	photos := make([]galleryPhoto, 0, len(result.Assets.Items))
 	for _, asset := range result.Assets.Items {
-		if !gallerySafeName(asset.ID) || asset.Type != "IMAGE" {
+		video := videos && asset.Type == "VIDEO"
+		if !gallerySafeName(asset.ID) || asset.Type != "IMAGE" && !video {
 			continue
 		}
 		title := asset.OriginalFileName
 		if title == "" {
 			title = "Foto"
 		}
-		photos = append(photos, galleryPhoto{Title: title,
-			URL: immichPhotoURL(cfg, id, asset.ID, "preview")})
+		item := galleryPhoto{Title: title, URL: immichPhotoURL(cfg, id, asset.ID, "preview")}
+		if video {
+			item.Video, item.Poster, item.URL = true, item.URL, immichPhotoURL(cfg, id, asset.ID, "video")
+		}
+		photos = append(photos, item)
 	}
 	return map[string]any{"photos": photos, "page": page,
 		"has_more": immichHasMore(result.Assets.NextPage, len(result.Assets.Items), pageSize)}, nil
@@ -398,19 +412,26 @@ func (a *API) serveImmichPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 	albumID, assetID, size := r.PathValue("album"), r.PathValue("asset"), r.URL.Query().Get("size")
 	if !gallerySafeName(albumID) || !gallerySafeName(assetID) ||
-		!immichAllowed(cfg, albumID) || (size != "preview" && size != "thumbnail") ||
+		!immichAllowed(cfg, albumID) || (size != "preview" && size != "thumbnail" && (size != "video" || !a.galleryVideos())) ||
 		!hmac.Equal([]byte(r.URL.Query().Get("sig")),
 			[]byte(immichSignature(cfg.Key, albumID, assetID, size))) {
 		http.NotFound(w, r)
 		return
 	}
 	path := "/assets/" + url.PathEscape(assetID) + "/thumbnail?size=" + url.QueryEscape(size)
+	if size == "video" {
+		path = "/assets/" + url.PathEscape(assetID) + "/video/playback"
+	}
 	request, err := http.NewRequestWithContext(r.Context(), http.MethodGet, strings.TrimRight(cfg.URL, "/")+"/api"+path, nil)
 	if err != nil {
 		problem(w, http.StatusBadGateway, err)
 		return
 	}
 	request.Header.Set("x-api-key", cfg.Key)
+	if size == "video" {
+		streamGalleryVideo(w, r, request, http.DefaultTransport)
+		return
+	}
 	response, err := immichClient().Do(request)
 	if err != nil {
 		problem(w, http.StatusBadGateway, errors.New("Immich preview unavailable"))
@@ -439,7 +460,7 @@ func (a *API) registerGalleryImmichRoutes(mux *http.ServeMux) {
 			problem(w, http.StatusBadRequest, errors.New("page too large"))
 			return
 		}
-		result, err := a.galleryImmichPage(r.Context(), r.PathValue("album"), page, size)
+		result, err := a.galleryImmichPage(r.Context(), r.PathValue("album"), page, size, a.galleryWantsVideos(r))
 		if err != nil {
 			problem(w, http.StatusServiceUnavailable, err)
 			return

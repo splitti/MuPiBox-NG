@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,15 +20,16 @@ import (
 const usersRoot = "home/dietpi/.mupibox/data/users/"
 
 // The administration assigns at most this many media rows to a profile.
-const maxAssignedRows = 100
+const maxAssignedRows = store.MaxProfileRows
 
 var userID = regexp.MustCompile("^[a-z0-9]{2,12}$")
 
 type classicUser struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	PIN  string `json:"pin"`
-	GPIO any    `json:"gpio"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	PIN   string `json:"pin"`
+	Color string `json:"color"`
+	GPIO  any    `json:"gpio"`
 }
 type userPlan struct {
 	classicUser
@@ -170,6 +172,12 @@ func (p *Plan) readUsers(entries map[string]*zip.File, lib *zip.File, active []m
 			}
 		}
 	}
+	// Every child keeps its own number of offline episodes.
+	for _, c := range p.family.Navigation.Categories {
+		for i := range c.Rows {
+			c.Rows[i].OfflineCacheMode = ""
+		}
+	}
 	for _, top := range local { // the same files for every Classic user
 		p.family.addLocalRow(top)
 		for i := range p.users {
@@ -202,13 +210,13 @@ func (p *Plan) note(format string, args ...any) {
 
 // noteRules reports settings of one user that NG cannot take over as they are.
 func (p *Plan) noteRules(u userPlan) {
+	if n := dayStart(u.rules); n > 0 && len(p.users) > 1 {
+		p.note("User %s: the play time starts anew at %d:00; NG has one hour for the whole box and takes it over only if all users have the same", u.ID, n)
+	}
 	limit := object(u.rules, "playtimeLimit")
 	if limits, blocked, err := dailyLimits(u.rules); err == nil && limits != nil {
 		if blocked > 0 {
 			p.note("User %s: weekdays without any play time (%d) get 1 minute, the lowest limit in NG", u.ID, blocked)
-		}
-		if n, ok := integer(limit["resetHour"]); ok && n != 0 {
-			p.note("User %s: the play time starts anew at midnight in NG, not at %d:00", u.ID, n)
 		}
 	}
 	if tiles, _ := limit["tileLimits"].([]any); len(tiles) > 0 {
@@ -312,7 +320,15 @@ func (p Plan) applyProfiles(s *store.Store, mediaRoot string) ([]profileExport, 
 				runtime.ActiveProfile = p.profileID(u)
 			}
 		}
-		if err = s.SaveParentalRuntime(runtime); err != nil {
+		libs := store.ChildLibraries{Children: map[string]store.ChildLibrary{}}
+		for _, u := range p.users {
+			lib := store.ChildLibrary{Own: true, Podcasts: u.allow.podcasts}
+			if slices.Contains(store.ProfileColors, u.Color) {
+				lib.Color = u.Color
+			}
+			libs.Children[p.profileID(u)] = lib
+		}
+		if err = s.SaveProfilesAndLibraries(runtime, libs); err != nil {
 			return nil, err
 		}
 	}

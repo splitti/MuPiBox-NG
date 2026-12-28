@@ -58,6 +58,18 @@ type soloistEvent struct {
 	Volume     int              `json:"volume"`
 	Command    string           `json:"command"`
 	Message    string           `json:"message"`
+	Options    *soloistOptions  `json:"options"`
+}
+
+type soloistOptions struct {
+	Shuffle bool   `json:"shuffle"`
+	Repeat  string `json:"repeat"` // off, context or track
+}
+
+func (o *soloistOptions) apply(s *Status) {
+	if o != nil {
+		s.ShuffleContext, s.RepeatContext, s.RepeatTrack = o.Shuffle, o.Repeat == "context", o.Repeat == "track"
+	}
 }
 
 func soloistTrack(entity *soloistEntity, position int64) *Track {
@@ -104,6 +116,7 @@ type SoloistClient struct {
 	wsURL          string
 	markLocalStart func()
 	origin         func() string
+	status         func() Status
 }
 
 func newSoloistClient(wsURL string, markLocalStart func(), origin func() string) *SoloistClient {
@@ -217,6 +230,9 @@ func (c *SoloistClient) Play(ctx context.Context, uri, skipToURI string) error {
 	if err := c.command(ctx, "activate", nil); err != nil {
 		return err
 	}
+	if uri != "" && c.status != nil {
+		StartInOrder(ctx, c.status(), c)
+	}
 	if skipToURI != "" {
 		// Soloist currently has no skip_to_uri-in-context command. Starting
 		// the requested track is the safe fallback; MuPiBox keeps the known
@@ -251,6 +267,23 @@ func (c *SoloistClient) Previous(ctx context.Context) error {
 func (c *SoloistClient) Seek(ctx context.Context, positionMS int64) error {
 	return c.command(ctx, "seek", map[string]any{"position_ms": positionMS})
 }
+func (c *SoloistClient) SetShuffle(ctx context.Context, on bool) error {
+	return c.command(ctx, "set_shuffle", map[string]any{"enabled": on})
+}
+func (c *SoloistClient) SetRepeat(ctx context.Context, mode string) error {
+	if err := validRepeat(mode); err != nil {
+		return err
+	}
+	// Soloist's documentation asks for this order: off first, then on.
+	first, second := "set_repeat_track", "set_repeat_context"
+	if mode == "one" {
+		first, second = second, first
+	}
+	if err := c.command(ctx, first, map[string]any{"enabled": false}); err != nil {
+		return err
+	}
+	return c.command(ctx, second, map[string]any{"enabled": mode != "off"})
+}
 func (c *SoloistClient) SetVolume(ctx context.Context, volume int) error {
 	return c.command(ctx, "set_volume", map[string]any{"volume": volume})
 }
@@ -273,6 +306,7 @@ type SoloistManager struct {
 func NewSoloistManager(wsURL string) *SoloistManager {
 	m := &SoloistManager{wsURL: wsURL}
 	m.client = newSoloistClient(wsURL, m.markLocalStart, m.currentOrigin)
+	m.client.status = m.Status
 	return m
 }
 
@@ -468,6 +502,8 @@ func (m *SoloistManager) applyEvent(ev soloistEvent) {
 		if ev.Status == "playing" && !wasPlaying {
 			m.status.PlayOrigin = m.originForStartLocked()
 		}
+	case "options_changed":
+		ev.Options.apply(&m.status)
 	case "volume_changed":
 		m.status.Volume = ev.Volume
 		m.status.VolumeSteps = 100
@@ -504,5 +540,6 @@ func statusFromSoloistPlayback(ev soloistEvent, origin string) Status {
 		PlayOrigin:  origin,
 		UpdatedAt:   time.Now(),
 	}
+	ev.Options.apply(&status)
 	return status
 }

@@ -38,8 +38,58 @@ func localLibrarySearch(lib *library.Library, query string, limit int, languages
 			add(item)
 		}
 	}
+	// A tag album that is exactly one folder is listed once, as that folder.
+	folderOfTrack := map[string]int{}
+	for i, folder := range lib.Folders {
+		if folder.Source == "" && folder.Kind == "" {
+			for _, track := range folder.Tracks {
+				folderOfTrack[track.Path] = i
+			}
+		}
+	}
+	sameFolder := func(id string) (library.Folder, bool) {
+		album, ok := lib.Folder(id)
+		if !ok || len(album.Tracks) == 0 {
+			return library.Folder{}, false
+		}
+		first, ok := folderOfTrack[album.Tracks[0].Path]
+		if !ok || len(lib.Folders[first].Tracks) != len(album.Tracks) {
+			return library.Folder{}, false
+		}
+		for _, track := range album.Tracks {
+			if i, ok := folderOfTrack[track.Path]; !ok || i != first {
+				return library.Folder{}, false
+			}
+		}
+		return lib.Folders[first], true
+	}
+	listed := map[string]bool{}
+	folderItem := func(folder library.Folder, name, creator string) {
+		if listed[folder.ID] {
+			return
+		}
+		listed[folder.ID] = true
+		subtitle := trackCountLabel(language, len(folder.Tracks)) + " · " + mediaKindLabel(language, "folder")
+		if creator != "" {
+			subtitle = creator
+		}
+		item := providerContentBase("local-library", "local-folder", folder.ID, "", name,
+			subtitle, folder.Cover, "", 0, CapabilitiesForKind("local-folder"), "", "")
+		item.Creator = creator
+		item.PlaybackTarget = &PlaybackTarget{Provider: "local-library", Type: "local-folder", ID: folder.ID, Name: folder.Name, Cover: folder.Cover}
+		add(item)
+	}
 	for _, album := range lib.Metadata.Albums {
 		if matches(album.Name) || matches(album.Artist) {
+			if folder, ok := sameFolder(album.FolderID); ok {
+				// The name the screen already shows, if that is what was found.
+				name := album.Name
+				if matches(folder.Name) {
+					name = folder.Name
+				}
+				folderItem(folder, name, album.Artist)
+				continue
+			}
 			item := providerContentBase("local-library", "local-metadata-album", album.ID, "", album.Name,
 				album.Artist, album.Cover, "", 0, CapabilitiesForKind("local-metadata-album"), "", "")
 			item.Creator = album.Artist
@@ -73,11 +123,7 @@ func localLibrarySearch(lib *library.Library, query string, limit int, languages
 				continue
 			}
 		}
-		item := providerContentBase("local-library", "local-folder", folder.ID, "", folder.Name,
-			trackCountLabel(language, len(folder.Tracks))+" · "+mediaKindLabel(language, "folder"), folder.Cover, "", 0,
-			CapabilitiesForKind("local-folder"), "", "")
-		item.PlaybackTarget = &PlaybackTarget{Provider: "local-library", Type: "local-folder", ID: folder.ID, Name: folder.Name, Cover: folder.Cover}
-		add(item)
+		folderItem(folder, folder.Name, "")
 	}
 	return result
 }
@@ -195,7 +241,7 @@ func (a *API) registerLocalLibraryManageRoutes(mux *http.ServeMux) {
 			problem(w, http.StatusServiceUnavailable, errors.New("Bibliothek nicht verfügbar"))
 			return
 		}
-		jsonResponse(w, http.StatusOK, map[string]any{"items": localLibrarySearch(lib, q, 100, a.boxLanguage())})
+		jsonResponse(w, http.StatusOK, map[string]any{"items": a.withChosenCovers(localLibrarySearch(lib, q, 100, a.boxLanguage()))})
 	})
 	mux.HandleFunc("GET /api/admin/library/delete-info", func(w http.ResponseWriter, r *http.Request) {
 		if !a.requireAdminProtected(w, r) {

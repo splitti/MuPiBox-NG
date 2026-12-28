@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"mupibox/internal/store"
@@ -25,6 +26,7 @@ type content struct {
 // allowlist names what one user's own Classic library contained.
 type allowlist struct {
 	rows, spotify []string
+	podcasts      map[string]string // offline episodes per row
 	seen          map[string]bool
 }
 
@@ -39,6 +41,22 @@ func (a *allowlist) item(id string) {
 		a.seen["item "+id] = true
 		a.spotify = append(a.spotify, id)
 	}
+}
+
+// podcastOffline is the next step NG offers for keeping that many episodes.
+func podcastOffline(v any) string {
+	n, _ := strconv.ParseFloat(strings.TrimSpace(fmt.Sprint(v)), 64)
+	switch {
+	case !(n >= 1):
+		return "off"
+	case n <= 1:
+		return "1"
+	case n <= 3:
+		return "3"
+	case n <= 5:
+		return "5"
+	}
+	return "10"
 }
 
 func localRow(top string) string { return "classic-local-" + top }
@@ -89,7 +107,7 @@ func (c *content) addLocalRow(top string) {
 // profile, so every further user gets rows of their own for them. Local
 // entries below the folders in covered need no row of their own.
 func (c *content) add(data []map[string]any, owner, ownerName string, covered []string, skipped map[string]int) (allowlist, int) {
-	allow := allowlist{seen: map[string]bool{}}
+	allow := allowlist{seen: map[string]bool{}, podcasts: map[string]string{}}
 	converted := 0
 	c.init()
 	for i, m := range data {
@@ -150,6 +168,7 @@ func (c *content) add(data []map[string]any, owner, ownerName string, covered []
 			}
 			row.Provider = "podcast"
 			row.SourceType = "feed"
+			row.OfflineCacheMode = podcastOffline(m["offline"])
 			name = first(name, "Podcast")
 		case "audible":
 			id := val(m, "id")
@@ -227,10 +246,16 @@ func (c *content) add(data []map[string]any, owner, ownerName string, covered []
 		key := row.Provider + "\x00" + row.SourceType + "\x00" + row.SourceRef + "\x00" + external.ProviderURI
 		if shared, ok := c.itemRows[key]; ok && owner != "" {
 			allow.row(shared)
+			if row.Provider == "podcast" {
+				allow.podcasts[shared] = row.OfflineCacheMode
+			}
 			continue
 		}
 		c.itemRows[key] = row.ID
 		allow.row(row.ID)
+		if row.Provider == "podcast" {
+			allow.podcasts[row.ID] = row.OfflineCacheMode
+		}
 		target := c.category(category)
 		target.Rows = append(target.Rows, row)
 		if external.Provider != "" {

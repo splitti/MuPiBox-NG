@@ -101,31 +101,28 @@ func (s *Store) ToggleProfileFavorite(id, key, body string) (bool, error) {
 	}
 	return saved, tx.Commit()
 }
-func (s *Store) SaveParentalRuntimeDeletingProfile(r ParentalRuntimeState, id string) error {
-	if !ValidParentalProfileID(id) {
-		return errors.New("invalid profile")
+
+// deleteProfileDataTx removes everything kept under the name of a profile.
+func deleteProfileDataTx(tx *sql.Tx, id string) error {
+	if _, err := tx.Exec("DELETE FROM settings WHERE key=?", profileFavoritesKey(id)); err != nil {
+		return err
 	}
-	return s.saveStructSettingWith(parentalRuntimeSettingKey, NormalizeParentalRuntime(r), func(tx *sql.Tx) error {
-		if _, err := tx.Exec("DELETE FROM settings WHERE key=?", profileFavoritesKey(id)); err != nil {
+	if _, err := tx.Exec("DELETE FROM settings WHERE key=?", mediaSearchCatalogPrefix+id); err != nil {
+		return err
+	}
+	if err := deleteAudiobookProfile(tx, id); err != nil {
+		return err
+	}
+	prefix := profileProgressPrefix + id + ":"
+	for _, table := range []string{"playback_progress", "listening_history"} {
+		if _, err := tx.Exec("DELETE FROM "+table+" WHERE substr(account_id,1,?)=?", len(prefix), prefix); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("DELETE FROM settings WHERE key=?", mediaSearchCatalogPrefix+id); err != nil {
+	}
+	for _, table := range []string{"listening_overrides", "listening_album_completions"} {
+		if _, err := tx.Exec("DELETE FROM "+table+" WHERE substr(media_key,1,?)=?", len(prefix), prefix); err != nil {
 			return err
 		}
-		if err := deleteAudiobookProfile(tx, id); err != nil {
-			return err
-		}
-		prefix := profileProgressPrefix + id + ":"
-		for _, table := range []string{"playback_progress", "listening_history"} {
-			if _, err := tx.Exec("DELETE FROM "+table+" WHERE substr(account_id,1,?)=?", len(prefix), prefix); err != nil {
-				return err
-			}
-		}
-		for _, table := range []string{"listening_overrides", "listening_album_completions"} {
-			if _, err := tx.Exec("DELETE FROM "+table+" WHERE substr(media_key,1,?)=?", len(prefix), prefix); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }

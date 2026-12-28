@@ -32,9 +32,10 @@ func (a *API) StartHeadphoneDetector(settings store.BoxSettings) error {
 	if p.Disabled || p.Pin == 0 {
 		return nil
 	}
-	if err := validateHeadphoneDetectorInventory(settings); err != nil {
-		a.jackError = err.Error()
-		return err
+	// Only saving refuses a line that something else is set up to use. A
+	// contact that works must not go dead with an update.
+	if err := a.checkHeadphoneContact(settings); err != nil {
+		log.Printf("headphone detector: %v", err)
 	}
 	pull := gpio.PullMode(p.PullMode)
 	if pull == "" {
@@ -55,13 +56,16 @@ func (a *API) StartHeadphoneDetector(settings store.BoxSettings) error {
 	return nil
 }
 
-func validateHeadphoneDetectorInventory(settings store.BoxSettings) error {
+func (a *API) checkHeadphoneContact(settings store.BoxSettings) error {
 	p := settings.Buttons.HeadphoneDetect
 	if p.Disabled || p.Pin == 0 {
 		return nil
 	}
-	raw, path := readBootGPIOConfig()
-	inventory := buildGPIOInventory(settings, raw, path)
+	users, err := a.gpioUsers()
+	if err != nil {
+		return err
+	}
+	inventory := bootGPIOInventory(settings, users)
 	for _, pin := range inventory.Pins {
 		if pin.BCM == p.Pin && (len(pin.Assignments) > 1 || inventory.SPIEnabled && p.Pin >= 7 && p.Pin <= 11) {
 			return fmt.Errorf("GPIO %d conflicts with configured hardware or boot overlays", p.Pin)

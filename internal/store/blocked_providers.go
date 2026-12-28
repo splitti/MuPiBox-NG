@@ -5,7 +5,7 @@ import "slices"
 // Older versions refuse to save any box setting while blocked_providers names
 // a provider they do not know. They do keep fields they do not know, so newer
 // providers are stored in a field of their own and the way back stays open.
-var laterParentalProviders = map[string]bool{"audiobookshelf": true}
+var laterParentalProviders = map[string]bool{"audiobookshelf": true, "phone": true}
 
 // mergeBlockedProviders makes BlockedProviders complete. What even this
 // version does not know stays in BlockedProvidersExtra untouched.

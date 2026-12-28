@@ -56,7 +56,7 @@ func (a *API) idleLocalAudioActive() bool {
 	if a.Player != nil && a.Player.Status().State == "playing" {
 		return true
 	}
-	return a.Spotify != nil && a.Spotify.Status().Playing()
+	return a.Spotify != nil && a.Spotify.Status().Playing() || a.phoneStream().Playing()
 }
 
 func hasPowerButton() bool {

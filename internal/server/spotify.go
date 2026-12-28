@@ -35,6 +35,13 @@ type spotifyStatusResponse struct {
 	// see §4's "do not invent a list" rule.
 	ExternallyOriginated bool   `json:"externally_originated,omitempty"`
 	KnownContentURI      string `json:"known_content_uri,omitempty"`
+	// ContextURI is the album, playlist or show the player reports. The
+	// display's title list follows it, also when a card or button started it.
+	ContextURI string `json:"context_uri,omitempty"`
+	// Same names and values as in the box player's status.
+	PlayModes bool   `json:"play_modes,omitempty"`
+	Shuffle   bool   `json:"shuffle,omitempty"`
+	Repeat    string `json:"repeat,omitempty"`
 }
 type spotifyTrackFields struct {
 	Name string `json:"name"`
@@ -57,6 +64,11 @@ func toSpotifyStatusResponse(s spotify.Status) spotifyStatusResponse {
 		Connected: s.Connected, Playing: s.Playing(), Paused: s.Paused,
 		Buffering: s.Buffering, Volume: s.Volume, VolumeSteps: s.VolumeSteps,
 		ExternallyOriginated: s.ExternallyOriginated(),
+		PlayModes:            spotifyPlayModes(s), Shuffle: s.ShuffleContext,
+		ContextURI: s.ContextURI,
+	}
+	if mode := s.RepeatMode(); mode != core.RepeatOff {
+		out.Repeat = mode
 	}
 	if s.Track != nil {
 		out.Track = &spotifyTrackFields{
@@ -310,6 +322,7 @@ func (a *API) registerSpotifyRoutes(mux *http.ServeMux) {
 		var input struct {
 			Action    string `json:"action"`
 			Value     int64  `json:"value,omitempty"`
+			Mode      string `json:"mode,omitempty"`
 			URI       string `json:"uri,omitempty"`
 			SkipToURI string `json:"skip_to_uri,omitempty"`
 		}
@@ -317,7 +330,11 @@ func (a *API) registerSpotifyRoutes(mux *http.ServeMux) {
 			problem(w, http.StatusBadRequest, err)
 			return
 		}
-		if input.Action == "play" || input.Action == "resume" || input.Action == "next" || input.Action == "previous" {
+		if input.Action != "pause" && input.Action != "volume" && input.Action != "seek" && a.parentalStatusAt(time.Now()).Locked {
+			problem(w, http.StatusForbidden, errParentalPlaybackLocked)
+			return
+		}
+		if input.Action == "play" || input.Action == "resume" || input.Action == "next" || input.Action == "previous" || input.Action == "shuffle" || input.Action == "repeat" {
 			keys := a.mediaTileKeys("spotify", input.URI, input.SkipToURI)
 			if input.URI == "" {
 				keys, _ = a.spotifyTileKeys()
@@ -387,6 +404,12 @@ func (a *API) registerSpotifyRoutes(mux *http.ServeMux) {
 			selected := a.clampBoxVolume(int(input.Value))
 			a.spotifyVolumeHandoff.noteLocalVolume(selected)
 			err = client.SetVolume(ctx, selected)
+		case "shuffle":
+			err = setSpotifyShuffle(ctx, client, a.Spotify.Status(), input.Value != 0)
+		case "repeat":
+			if err = a.checkCurrentTiles(); err == nil {
+				err = setSpotifyRepeat(ctx, client, a.Spotify.Status(), input.Mode)
+			}
 		default:
 			problem(w, http.StatusBadRequest, errors.New("unknown action"))
 			return

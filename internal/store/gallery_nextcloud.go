@@ -13,8 +13,10 @@ type GalleryNextcloud struct {
 	Account string `json:"account"`
 	// UserID names the account in Nextcloud's paths; it can differ from the
 	// name used to sign in.
-	UserID string   `json:"user_id"`
-	Albums []string `json:"albums"`
+	UserID string `json:"user_id"`
+	// CertSHA256 is the confirmed certificate of a server that has its own.
+	CertSHA256 string   `json:"cert_sha256,omitempty"`
+	Albums     []string `json:"albums"`
 }
 
 const (

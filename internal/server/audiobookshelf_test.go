@@ -305,7 +305,7 @@ func TestAudiobookDeletedProfile(t *testing.T) {
 	if !store.ValidParentalProfileID(id) {
 		t.Fatal("test id")
 	}
-	if err := a.Store.SaveParentalRuntimeDeletingProfile(store.ParentalRuntimeState{}, id); err != nil {
+	if err := a.Store.SaveProfilesAndLibraries(store.ParentalRuntimeState{}, store.ChildLibraries{}, id); err != nil {
 		t.Fatal(err)
 	}
 	cfg, _ = a.Store.LoadAudiobookshelf()

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -28,18 +29,23 @@ type Track struct {
 
 // Status mirrors go-librespot's "status" API schema (GET /status).
 type Status struct {
-	Connected   bool      `json:"-"` // false when GET /status returned 204 (no active session)
-	Username    string    `json:"username"`
-	DeviceID    string    `json:"device_id"`
-	PlayOrigin  string    `json:"play_origin"`
-	ContextURI  string    `json:"context_uri,omitempty"`
-	Stopped     bool      `json:"stopped"`
-	Paused      bool      `json:"paused"`
-	Buffering   bool      `json:"buffering"`
-	Volume      int       `json:"volume"`
-	VolumeSteps int       `json:"volume_steps"`
-	Track       *Track    `json:"track"`
-	UpdatedAt   time.Time `json:"-"`
+	Connected   bool   `json:"-"` // false when GET /status returned 204 (no active session)
+	Username    string `json:"username"`
+	DeviceID    string `json:"device_id"`
+	PlayOrigin  string `json:"play_origin"`
+	ContextURI  string `json:"context_uri,omitempty"`
+	Stopped     bool   `json:"stopped"`
+	Paused      bool   `json:"paused"`
+	Buffering   bool   `json:"buffering"`
+	Volume      int    `json:"volume"`
+	VolumeSteps int    `json:"volume_steps"`
+	Track       *Track `json:"track"`
+	// Names as in go-librespot's GET /status; Soloist events fill them too.
+	ShuffleContext bool `json:"shuffle_context"`
+	RepeatContext  bool `json:"repeat_context"`
+	RepeatTrack    bool `json:"repeat_track"`
+
+	UpdatedAt time.Time `json:"-"`
 }
 
 // Playing reports whether audio is actually expected to be coming out of
@@ -60,6 +66,7 @@ func (s Status) ExternallyOriginated() bool {
 type Client struct {
 	baseURL string
 	http    *http.Client
+	status  func() Status
 }
 
 func NewClient(baseURL string) *Client {
@@ -125,6 +132,9 @@ func (c *Client) FetchStatus(ctx context.Context) (Status, error) {
 // skipToURI additionally jumps straight to that item within a
 // playlist/album/show context; leave it empty to start at the beginning.
 func (c *Client) Play(ctx context.Context, uri, skipToURI string) error {
+	if uri != "" && c.status != nil {
+		StartInOrder(ctx, c.status(), c)
+	}
 	body := map[string]any{"uri": uri}
 	if skipToURI != "" {
 		body["skip_to_uri"] = skipToURI
@@ -157,6 +167,27 @@ func (c *Client) SetVolume(ctx context.Context, volume int) error {
 	_, _, err := c.do(ctx, http.MethodPost, "/player/volume", map[string]any{"volume": volume})
 	return err
 }
+func (c *Client) SetShuffle(ctx context.Context, on bool) error {
+	_, _, err := c.do(ctx, http.MethodPost, "/player/shuffle_context", map[string]any{"shuffle_context": on})
+	return err
+}
+func (c *Client) SetRepeat(ctx context.Context, mode string) error {
+	if err := validRepeat(mode); err != nil {
+		return err
+	}
+	if _, _, err := c.do(ctx, http.MethodPost, "/player/repeat_track", map[string]any{"repeat_track": mode == "one"}); err != nil {
+		return err
+	}
+	_, _, err := c.do(ctx, http.MethodPost, "/player/repeat_context", map[string]any{"repeat_context": mode == "all"})
+	return err
+}
+func validRepeat(mode string) error {
+	switch mode {
+	case "off", "all", "one":
+		return nil
+	}
+	return errors.New("repeat must be off, all or one")
+}
 func (c *Client) SetDeviceName(ctx context.Context, name string) error {
 	_, _, err := c.do(ctx, http.MethodPost, "/set_device_name", map[string]any{"device_name": name})
 	return err
@@ -184,7 +215,9 @@ type Manager struct {
 func NewManager(baseURL string) *Manager {
 	wsURL := strings.Replace(strings.TrimRight(baseURL, "/"), "http://", "ws://", 1)
 	wsURL = strings.Replace(wsURL, "https://", "wss://", 1)
-	return &Manager{client: NewClient(baseURL), wsURL: wsURL + "/events"}
+	m := &Manager{client: NewClient(baseURL), wsURL: wsURL + "/events"}
+	m.client.status = m.Status
+	return m
 }
 
 func (m *Manager) Client() PlaybackClient { return m.client }

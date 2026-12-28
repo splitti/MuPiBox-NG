@@ -325,7 +325,7 @@ func (a *API) setSendspinBoxVolume(ctx context.Context, requested int, relative 
 }
 
 func (a *API) controlSendspinPlayback(ctx context.Context, command TransportCommand) error {
-	action := map[TransportCommand]string{CommandNext: "next", CommandPrevious: "previous"}[command]
+	action := map[TransportCommand]string{CommandNext: "next", CommandPrevious: "previous", CommandStop: "stop"}[command]
 	if command == CommandPlayPause {
 		state, _, active := a.sendspinPlaybackSnapshot()
 		if !active {

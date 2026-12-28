@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type WiFiStatus struct {
@@ -41,6 +42,8 @@ type SystemStatus struct {
 	Network      NetworkStatus `json:"network"`
 	VPNConnected bool          `json:"vpn_connected,omitempty"`
 	Battery      BatteryStatus `json:"battery"`
+	Power        *PowerStatus  `json:"power,omitempty"`
+	PoweringOff  bool          `json:"powering_off,omitempty"`
 }
 
 func (a *API) currentSystemStatus() SystemStatus {
@@ -55,10 +58,14 @@ func (a *API) currentSystemStatus() SystemStatus {
 	status.AudibleReady = status.Internet && a.audibleReady.Load() && a.audibleProviderEnabled() && a.audibleAuthPresent()
 	status.TIDALReady = status.Internet && a.tidalPlayerReady()
 	status.VPNConnected = a.wireGuardConnected()
+	status.PoweringOff = a.poweringOff.Load()
+	if status.Power == nil {
+		status.Power = a.power.status(time.Now())
+	}
 	return status
 }
 
-func readSystemStatus() SystemStatus {
+func readHostStatus() SystemStatus {
 	status := SystemStatus{Online: networkAvailable(), Battery: readBatteryStatus("/sys/class/power_supply")}
 	if file, err := os.Open("/proc/net/wireless"); err == nil {
 		status.WiFi = parseWiFiStatus(file)

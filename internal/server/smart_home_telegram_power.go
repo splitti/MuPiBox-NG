@@ -33,10 +33,13 @@ func (a *API) schedulePowerWithReason(ctx context.Context, action, reason string
 	if action == "poweroff" || action == "reboot" {
 		a.wledPoweroff()
 	}
+	// The display shows its goodbye picture while the box goes down.
+	a.poweringOff.Store(action == "poweroff")
 	err := a.Connectivity.SchedulePower(ctx, action)
 	if err == nil {
 		a.recordTelegramPowerEvent(action, reason)
 	} else {
+		a.poweringOff.Store(false)
 		a.wledPowerFailed()
 	}
 	return err

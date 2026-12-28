@@ -186,6 +186,7 @@ func (a *API) wakeForAlarm() {
 }
 
 func (a *API) pauseForAlarm(ctx context.Context) {
+	a.phoneStream().Yield()
 	if a.Player != nil && a.Player.Status().State == "playing" {
 		_ = a.Player.Execute(core.Command{Action: "pause"})
 	}

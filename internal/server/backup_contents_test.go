@@ -165,6 +165,8 @@ func TestBackupRestoresUserFilesOutsideTheDatabase(t *testing.T) {
 		"files/offline-podcasts/ep1.json", "files/offline-podcasts/ep1.mp3",
 		"files/sounds/custom_ab12.json", "files/sounds/custom_ab12.mp3",
 		"files/state/app-background-custom.jpg", "files/state/app-icon.png", "files/state/custom-splash.jpg",
+		"files/state/oled-boot.png", "files/state/oled-idle.png", "files/state/oled-rest.png", "files/state/oled-update.png",
+		"files/state/own-battery.jpg", "files/state/own-goodbye.jpg", "files/state/own-update.jpg",
 		"files/state/splash-designer-background.jpg", "files/state/splash-designer.json",
 		"manifest.json",
 		"media/Hörspiele/Folge 1.mp3", "media/Lieder/Ännchen.ogg",

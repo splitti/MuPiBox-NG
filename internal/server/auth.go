@@ -297,8 +297,9 @@ func (a *API) requiresAdminAuthentication(r *http.Request) bool {
 	}
 	// Family photos (box, NAS, Immich) are shown on the touch display via
 	// loopback and configured in the Admin; other LAN devices need the
-	// Admin login once a password is set.
-	if strings.HasPrefix(r.URL.Path, "/api/gallery/") && !requestIsLoopback(r) {
+	// Admin login once a password is set. The family's own screen pictures
+	// are often such photos.
+	if (strings.HasPrefix(r.URL.Path, "/api/gallery/") || strings.HasPrefix(r.URL.Path, "/api/own-screens/")) && !requestIsLoopback(r) {
 		return true
 	}
 	return false

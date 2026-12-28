@@ -2257,6 +2257,9 @@ func handle(connection net.Conn) {
 	case "plugin-webengine-install":
 		// Fixed on-demand unit. Untrusted plugins cannot select packages or commands.
 		err = runCommand(context.Background(), "systemctl", "start", "--no-block", "mupibox-plugin-webengine.service")
+	case "gallery-video-install":
+		// Fixed unit, started when a parent switches videos on.
+		err = runCommand(context.Background(), "systemctl", "start", "--no-block", "mupibox-gallery-video.service")
 	case "plugin-camera-permissions":
 		err = runCommand(context.Background(), "systemctl", "start", "--no-block", "mupibox-plugin-camera-permissions.service")
 	case "soloist-update":

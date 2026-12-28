@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -76,17 +75,24 @@ type rfidState struct {
 	lastAppTag       string
 	lastAppScan      time.Time
 	cardPlayback     rfidCardPlayback
-	reader           rfid.Reader
-	learnMode        bool
-	learnStartedAt   time.Time
-	learnExpired     bool
-	learnedTagUID    string
-	learnedAt        time.Time
+	// setupMu serializes opening and closing readers; mu is not held then.
+	setupMu        sync.Mutex
+	slots          [store.MaxRFIDReaders + 1]rfidSlot // the last one is wireless
+	learnMode      bool
+	learnStartedAt time.Time
+	learnExpired   bool
+	learnedTagUID  string
+	learnedAt      time.Time
+}
+
+// rfidSlot is one place for a reader.
+type rfidSlot struct {
+	reader rfid.Reader
 	// lastConnectError records the outcome of the most recent
 	// (re)connect attempt for the admin status endpoint -- in particular
 	// rfid.ErrAmbiguousReader, which must be surfaced rather than
 	// silently retried forever (see docs "mehrere passende Geräte ->
-	// eindeutig behandeln"). Cleared on every successful StartRFIDReader.
+	// eindeutig behandeln"). Cleared once the reader is open.
 	lastConnectError error
 	// Last failed selection is separate from the still-active reader and is
 	// only shown as a fallback when the attempted connection failed.
@@ -158,13 +164,15 @@ func (a *API) rfidLazyInit() *rfidState {
 	return a.rfidStateValue
 }
 
-func (a *API) rfidReaderFactory(readerType rfid.ReaderType) RFIDReaderFactory {
+func (a *API) rfidReaderFactory(readerType rfid.ReaderType, busyPin, resetPin int) RFIDReaderFactory {
 	switch readerType {
 	case rfid.ReaderTypePN5180SPI:
 		if a.PN5180ReaderFactory != nil {
 			return a.PN5180ReaderFactory
 		}
-		return a.openPN5180
+		return func(readerID, devicePath, name string, debounceMS int) (rfid.Reader, error) {
+			return rfid.NewPN5180Reader(readerID, devicePath, name, gpioChipPath, busyPin, resetPin, time.Duration(debounceMS)*time.Millisecond)
+		}
 	case rfid.ReaderTypePN532I2C:
 		if a.PN532I2CReaderFactory != nil {
 			return a.PN532I2CReaderFactory
@@ -245,193 +253,6 @@ func normalizeRFIDReaderType(readerType rfid.ReaderType) rfid.ReaderType {
 	return readerType
 }
 
-// StartRFIDReader opens devicePath as the active reader, persists the
-// selection (so the admin portal can show "which reader" across restarts)
-// -- including a freshly (re)computed DeviceIdentity for devicePath, so
-// every explicit selection (an admin picking a candidate, or a successful
-// migration fallback in StartRFIDReaderFromSettings) keeps the stored
-// identity in sync with reality -- and starts consuming its tag events in
-// the background. Replaces any previously open reader (closing it first)
-// -- there is always at most one active reader.
-//
-// devicePath is trusted here: this is called either with a path the admin
-// just picked from DetectCandidateReaders' own live scan, or with a path
-// StartRFIDReaderFromSettings itself just re-resolved from a stored
-// identity -- never with an unvalidated raw path from settings.
-func (a *API) StartRFIDReader(devicePath, name string) (rfid.ReaderInfo, error) {
-	return a.StartRFIDReaderWithType(rfid.ReaderTypeHIDKeyboardWedge, devicePath, name)
-}
-
-// StartRFIDReaderWithType opens either the legacy USB-HID keyboard-wedge
-// reader or a PN532 exposed through USB/UART. The selected type is persisted
-// so the same transport is restored after a reboot.
-func (a *API) StartRFIDReaderWithType(readerType rfid.ReaderType, devicePath, name string) (rfid.ReaderInfo, error) {
-	readerType = normalizeRFIDReaderType(readerType)
-	if readerType != rfid.ReaderTypeHIDKeyboardWedge && readerType != rfid.ReaderTypePN532UART && readerType != rfid.ReaderTypeRC522SPI && readerType != rfid.ReaderTypePN532SPI && readerType != rfid.ReaderTypePN532GPIOUART && readerType != rfid.ReaderTypePN532I2C && readerType != rfid.ReaderTypePN5180SPI {
-		return rfid.ReaderInfo{}, fmt.Errorf("unsupported rfid reader type %q", readerType)
-	}
-
-	if readerType == rfid.ReaderTypeHIDKeyboardWedge && a.Store != nil {
-		if r, err := a.Store.LoadRemoteSettings(); err == nil && a.inputOwnedBy(r.Address, devicePath) {
-			return rfid.ReaderInfo{}, errors.New("this device is the selected remote control")
-		}
-	}
-
-	state := a.rfidLazyInit()
-	settings, ok, err := a.currentBoxSettingsOrDefault()
-	if err != nil {
-		return rfid.ReaderInfo{}, err
-	}
-	debounceMS := settings.RFID.DebounceMS
-	readerID := "reader-" + string(readerType) + "-" + devicePath
-	// The same device, or a PN5180 with its exclusively held GPIO lines,
-	// cannot be opened a second time: let go of the old reader first.
-	state.mu.Lock()
-	var held rfid.Reader
-	if state.reader != nil {
-		if info := state.reader.Info(); info.DevicePath == devicePath || info.Type == rfid.ReaderTypePN5180SPI {
-			held, state.reader = state.reader, nil
-		}
-	}
-	state.mu.Unlock()
-	if held != nil {
-		_ = held.Close()
-	}
-	reader, err := a.rfidReaderFactory(readerType)(readerID, devicePath, name, debounceMS)
-	if err != nil {
-		attempted := rfid.ReaderInfo{
-			ReaderID: readerID, Type: readerType, DevicePath: devicePath,
-			Name: name, Status: rfid.ReaderStatusDisconnected,
-		}
-		state.mu.Lock()
-		state.lastConnectError = err
-		state.lastAttempt = &attempted
-		state.mu.Unlock()
-		return rfid.ReaderInfo{}, err
-	}
-
-	if reporter, can := reader.(rfid.RemovalReporter); can {
-		reporter.ReportRemovals(func() bool { return a.rfidRemoveAction() != "" })
-	}
-
-	state.mu.Lock()
-	old := state.reader
-	state.reader = reader
-	state.lastConnectError = nil
-	state.lastAttempt = nil
-	state.mu.Unlock()
-	if old != nil {
-		_ = old.Close()
-	}
-
-	a.runBackground(func(ctx context.Context) {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case ev, chOk := <-reader.Events():
-				if !chOk {
-					return
-				}
-				a.handleRFIDTag(ev)
-			}
-		}
-	})
-
-	if ok && a.Store != nil {
-		settings.RFID.SelectedReaderID = readerID
-		settings.RFID.SelectedReaderType = string(readerType)
-		settings.RFID.SelectedReaderDevicePath = devicePath
-		settings.RFID.SelectedReaderName = name
-		if readerType == rfid.ReaderTypeHIDKeyboardWedge {
-			settings.RFID.SelectedReaderIdentity = store.RFIDReaderIdentity{}
-			if identity, found := rfid.IdentityForDevicePath(a.rfidSysfsRoot(), a.rfidByIDRoot(), devicePath); found {
-				settings.RFID.SelectedReaderIdentity = store.RFIDReaderIdentity(identity)
-			}
-		} else {
-			// PN532 USB/UART candidates prefer /dev/serial/by-id, which is
-			// itself the stable identity. An evdev identity must never leak
-			// across when switching reader types.
-			settings.RFID.SelectedReaderIdentity = store.RFIDReaderIdentity{}
-		}
-		_ = a.Store.SaveBoxSettings(settings)
-	}
-	return reader.Info(), nil
-}
-
-// StartRFIDReaderFromSettings restores the selected transport. HID readers
-// keep their existing stable evdev identity/re-resolution. PN532 USB/UART
-// uses the persisted serial path; candidate detection prefers
-// /dev/serial/by-id so that path remains stable across ttyUSB renumbering.
-func (a *API) StartRFIDReaderFromSettings(settings store.RFIDSettings) (rfid.ReaderInfo, error) {
-	readerType := normalizeRFIDReaderType(rfid.ReaderType(settings.SelectedReaderType))
-	devicePath := settings.SelectedReaderDevicePath
-
-	if readerType == rfid.ReaderTypeHIDKeyboardWedge {
-		identity := rfid.DeviceIdentity(settings.SelectedReaderIdentity)
-		if !identity.Empty() {
-			resolved, found, err := rfid.ResolveDeviceIdentity(a.rfidSysfsRoot(), a.rfidByIDRoot(), identity)
-			if err != nil {
-				state := a.rfidLazyInit()
-				state.mu.Lock()
-				state.lastConnectError = err
-				state.mu.Unlock()
-				return rfid.ReaderInfo{}, err
-			}
-			if !found {
-				state := a.rfidLazyInit()
-				state.mu.Lock()
-				state.lastConnectError = errRFIDReaderNotPresent
-				state.mu.Unlock()
-				return rfid.ReaderInfo{}, errRFIDReaderNotPresent
-			}
-			devicePath = resolved
-		}
-	}
-	if devicePath == "" {
-		return rfid.ReaderInfo{}, errRFIDReaderNotPresent
-	}
-	if readerType == rfid.ReaderTypeRC522SPI && !validRC522SPIPath.MatchString(devicePath) {
-		return rfid.ReaderInfo{}, fmt.Errorf("invalid RC522 SPI path %q", devicePath)
-	}
-	if readerType == rfid.ReaderTypePN532SPI && !validRC522SPIPath.MatchString(devicePath) {
-		return rfid.ReaderInfo{}, fmt.Errorf("invalid PN532 SPI path %q", devicePath)
-	}
-	if readerType == rfid.ReaderTypePN5180SPI && !validRC522SPIPath.MatchString(devicePath) {
-		return rfid.ReaderInfo{}, fmt.Errorf("invalid PN5180 SPI path %q", devicePath)
-	}
-	if readerType == rfid.ReaderTypePN532I2C && !validPN532I2CPath.MatchString(devicePath) {
-		return rfid.ReaderInfo{}, fmt.Errorf("invalid PN532 I2C path %q", devicePath)
-	}
-	if readerType == rfid.ReaderTypePN532GPIOUART && !validPN532GPIOUARTPath.MatchString(devicePath) {
-		return rfid.ReaderInfo{}, fmt.Errorf("invalid PN532 GPIO UART path %q", devicePath)
-	}
-	if readerType == rfid.ReaderTypePN532UART && !validPN532SerialPath.MatchString(devicePath) {
-		return rfid.ReaderInfo{}, fmt.Errorf("invalid PN532 USB serial path %q", devicePath)
-	}
-	info, err := a.StartRFIDReaderWithType(readerType, devicePath, settings.SelectedReaderName)
-	if err != nil && (readerType == rfid.ReaderTypePN532UART || readerType == rfid.ReaderTypeRC522SPI || readerType == rfid.ReaderTypePN532SPI || readerType == rfid.ReaderTypePN532GPIOUART || readerType == rfid.ReaderTypePN532I2C || readerType == rfid.ReaderTypePN5180SPI) && errors.Is(err, os.ErrNotExist) {
-		state := a.rfidLazyInit()
-		state.mu.Lock()
-		state.lastConnectError = errRFIDReaderNotPresent
-		state.mu.Unlock()
-		return rfid.ReaderInfo{}, errRFIDReaderNotPresent
-	}
-	return info, err
-}
-
-// StopRFIDReader closes the currently active reader, if any.
-func (a *API) StopRFIDReader() {
-	state := a.rfidLazyInit()
-	state.mu.Lock()
-	reader := state.reader
-	state.reader = nil
-	state.mu.Unlock()
-	if reader != nil {
-		_ = reader.Close()
-	}
-}
-
 func (a *API) currentBoxSettingsOrDefault() (store.BoxSettings, bool, error) {
 	if a.Store == nil {
 		return store.BoxSettings{}, false, nil
@@ -450,6 +271,7 @@ func (a *API) handleRFIDTag(ev rfid.TagEvent) {
 	state.scanMu.Lock()
 	defer state.scanMu.Unlock()
 	if ev.Removed {
+		a.cardGone(ev.Slot)
 		a.handleRFIDRemoval(ev)
 		return
 	}
@@ -495,6 +317,9 @@ func (a *API) handleRFIDTag(ev rfid.TagEvent) {
 		return
 	}
 	binding, found, err := a.Store.GetRFIDBindingByTagUID(ev.TagUID)
+	if err == nil && !found {
+		a.unknownCard(ev.TagUID)
+	}
 	if err != nil || !found {
 		state.mu.Lock()
 		state.appLaunchID = ""
@@ -525,13 +350,11 @@ func (a *API) handleRFIDTag(ev rfid.TagEvent) {
 		state.mu.Lock()
 		state.clearScanReplay()
 		state.mu.Unlock()
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
 		var actionErr error
 		if binding.TargetType == "reward-daily-time" {
 			actionErr = a.redeemRFIDTimeReward(binding, now)
 		} else {
-			actionErr = a.executeRFIDPlayerAction(ctx, binding.TargetID)
+			actionErr = a.executeRFIDPlayerAction(binding.TargetID)
 		}
 		if actionErr != nil {
 			log.Printf("rfid card action %s: %v", binding.TargetType, actionErr)
@@ -543,15 +366,23 @@ func (a *API) handleRFIDTag(ev rfid.TagEvent) {
 		state.mu.Lock()
 		state.clearScanReplay()
 		state.mu.Unlock()
+		a.announce("slow")
 		log.Printf("rfid/barcode target resolution failed: %v", err)
+		return
+	}
+	if err := a.playableHere(binding.TargetType, binding.TargetID); err != nil {
+		state.mu.Lock()
+		state.clearScanReplay()
+		state.mu.Unlock()
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if !restart && a.cardStillPlaying(ev.TagUID, target) {
+	if !restart && a.cardStillPlaying(ev, target) {
 		return
 	}
-	if a.continueLiftedCard(ctx, ev.TagUID, target) {
+	a.armAlbumDial(binding, ev, target)
+	if a.continueLiftedCard(ctx, ev, target) {
 		if exists && settings.RFID.OpenNowPlaying {
 			state.mu.Lock()
 			state.playerGeneration++
@@ -573,7 +404,10 @@ func (a *API) handleRFIDTag(ev rfid.TagEvent) {
 		err = a.ExecutePlaybackTarget(ctx, target)
 	}
 	if err == nil {
-		a.rememberCardPlayback(ev.TagUID, target)
+		a.rememberCardPlayback(ev, target)
+		a.watchCardStart(target, ev.Slot)
+	} else {
+		a.cardFailed(target, err)
 	}
 	state.mu.Lock()
 	if err == nil && exists && settings.RFID.OpenNowPlaying {
@@ -681,6 +515,19 @@ func (a *API) resolveRFIDTarget(binding store.RFIDBinding) (PlaybackTarget, erro
 		return PlaybackTarget{Type: binding.TargetType, ID: binding.TargetID}, nil
 	case "navigation-row":
 		return a.resolveNavigationRowTarget(binding.TargetID)
+	case artistTargetType:
+		albums := a.artistAlbums(binding.TargetID)
+		if len(albums) == 0 {
+			return PlaybackTarget{}, errors.New("no album in this folder")
+		}
+		return PlaybackTarget{Type: "local-folder", ID: albums[a.chosenAlbum(binding.TagUID, albums)].ID}, nil
+	case jellyfinTargetType:
+		mediaType, id, err := jellyfinCardTarget(binding.TargetID)
+		if err != nil {
+			return PlaybackTarget{}, err
+		}
+		entry, _ := a.jellyfinItemEntry(binding.TargetID)
+		return PlaybackTarget{Provider: "jellyfin", Type: mediaType, ID: id, Name: entry.Name, Cover: entry.ArtworkURL}, nil
 	default:
 		return PlaybackTarget{}, fmt.Errorf("unknown rfid target_type %q", binding.TargetType)
 	}
@@ -795,6 +642,16 @@ func (a *API) validateRFIDAssignmentTarget(targetType, targetID string) error {
 	if targetType == "reward-daily-time" {
 		return errors.New("create or edit reward cards using the dedicated cards API")
 	}
+	if targetType == artistTargetType {
+		if len(a.artistAlbums(targetID)) < 2 {
+			return errors.New("the folder needs at least two albums")
+		}
+		return nil
+	}
+	if targetType == jellyfinTargetType {
+		_, _, err := jellyfinCardTarget(targetID)
+		return err
+	}
 	if targetType != "navigation-row" {
 		return nil // concrete media types have a strict allowlist in store
 	}
@@ -814,6 +671,11 @@ type rfidBindingView struct {
 	TargetLabel string                `json:"target_label"`
 	Resolvable  bool                  `json:"resolvable"`
 	Reward      *store.RFIDRewardCard `json:"reward,omitempty"`
+	HasImage    bool                  `json:"has_image,omitempty"`
+	HasOLED     bool                  `json:"has_oled_image,omitempty"`
+	Flex        bool                  `json:"flex,omitempty"`
+	Albums      []cardAlbum           `json:"albums,omitempty"`
+	Album       string                `json:"album,omitempty"`
 }
 
 func rfidBindingViews(bindings []store.RFIDBinding, resolve func(store.RFIDBinding) (string, bool)) []rfidBindingView {
@@ -877,6 +739,14 @@ func (a *API) resolveRFIDBindingLabel(b store.RFIDBinding) (label string, resolv
 			return "Audiobookshelf · " + title, true
 		}
 		return "Audiobookshelf · " + b.TargetID, false
+	case artistTargetType:
+		_, folder, _ := strings.Cut(b.TargetID, "|")
+		return "Lokal · " + folder, len(a.artistAlbums(b.TargetID)) > 0
+	case jellyfinTargetType:
+		if entry, ok := a.jellyfinItemEntry(b.TargetID); ok {
+			return "Jellyfin · " + entry.Name, true
+		}
+		return "Jellyfin · " + b.TargetID, false
 	case "radio-station":
 		if a.Store != nil {
 			if station, found, err := a.Store.GetRadioStationByID(b.TargetID); err == nil && found {
@@ -914,6 +784,9 @@ func (a *API) resolveRFIDBindingLabel(b store.RFIDBinding) (label string, resolv
 							if row.Collection {
 								return "Sammlung · " + resolveLabel(row.Labels, a.boxLanguage()), true
 							}
+							if name := resolveLabel(row.Labels, a.boxLanguage()); name != "" {
+								return "Quelle · " + name, true
+							}
 							return "Quelle · " + row.Provider, true
 						}
 					}
@@ -926,41 +799,12 @@ func (a *API) resolveRFIDBindingLabel(b store.RFIDBinding) (label string, resolv
 	}
 }
 
-type rfidStatusResponse struct {
-	Enabled         bool             `json:"enabled"`
-	Reader          *rfid.ReaderInfo `json:"reader,omitempty"`
-	AttemptedReader *rfid.ReaderInfo `json:"attempted_reader,omitempty"`
-	// LastError surfaces the most recent (re)connect failure -- in
-	// particular "multiple devices match" (rfid.ErrAmbiguousReader),
-	// which the admin must resolve by reselecting explicitly rather than
-	// have it silently retried. Never set for the normal "not currently
-	// connected" case (errRFIDReaderNotPresent) -- an absent reader is not
-	// an error, see docs "Reader temporär abwesend -> klarer Status".
-	LastError string `json:"last_error,omitempty"`
-}
-
-func (a *API) rfidStatus() rfidStatusResponse {
-	settings, _, _ := a.currentBoxSettingsOrDefault()
-	resp := rfidStatusResponse{Enabled: settings.RFID.Enabled}
-	state := a.rfidLazyInit()
-	state.mu.Lock()
-	reader := state.reader
-	lastErr := state.lastConnectError
-	attempt := state.lastAttempt
-	state.mu.Unlock()
-	if reader != nil {
-		info := reader.Info()
-		resp.Reader = &info
-	}
-	if lastErr != nil && !errors.Is(lastErr, errRFIDReaderNotPresent) {
-		resp.LastError = lastErr.Error()
-		resp.AttemptedReader = attempt
-	}
-	return resp
-}
-
 func (a *API) registerRFIDRoutes(mux *http.ServeMux) {
 	a.registerRFIDCardRoutes(mux)
+	a.registerRFIDMediaRoutes(mux)
+	a.registerAnnouncementRoutes(mux)
+	a.registerAlbumCardRoutes(mux)
+	a.registerRFIDReaderRoutes(mux)
 	mux.HandleFunc("GET /api/admin/rfid/candidates", func(w http.ResponseWriter, r *http.Request) {
 		candidates := rfid.DetectCandidateReaders(a.rfidSysfsRoot())
 		candidates = append(candidates, rfid.DetectPN532UARTCandidates(a.rfidSerialByIDRoot(), a.rfidDevRoot())...)
@@ -970,75 +814,6 @@ func (a *API) registerRFIDRoutes(mux *http.ServeMux) {
 		candidates = append(candidates, rfid.DetectPN532I2CCandidates(a.rfidDevRoot())...)
 		candidates = append(candidates, rfid.DetectPN5180Candidates(a.rfidDevRoot())...)
 		jsonResponse(w, http.StatusOK, map[string]any{"candidates": candidates})
-	})
-	mux.HandleFunc("GET /api/admin/rfid/status", func(w http.ResponseWriter, r *http.Request) {
-		jsonResponse(w, http.StatusOK, a.rfidStatus())
-	})
-	mux.HandleFunc("POST /api/admin/rfid/reader", func(w http.ResponseWriter, r *http.Request) {
-		var input struct {
-			DevicePath string          `json:"device_path"`
-			Name       string          `json:"name"`
-			ReaderType rfid.ReaderType `json:"reader_type"`
-		}
-		if err := decode(w, r, &input); err != nil {
-			problem(w, http.StatusBadRequest, err)
-			return
-		}
-		if input.DevicePath == "" {
-			problem(w, http.StatusBadRequest, errors.New("device_path is required"))
-			return
-		}
-		readerType := normalizeRFIDReaderType(input.ReaderType)
-		switch readerType {
-		case rfid.ReaderTypeHIDKeyboardWedge:
-			if !validRFIDDevicePath.MatchString(input.DevicePath) {
-				problem(w, http.StatusBadRequest, errors.New("HID reader device_path must be /dev/input/eventN"))
-				return
-			}
-		case rfid.ReaderTypePN532UART:
-			if !validPN532SerialPath.MatchString(input.DevicePath) {
-				problem(w, http.StatusBadRequest, errors.New("PN532 device_path must be /dev/ttyUSBn, /dev/ttyACMn or /dev/serial/by-id/<device>"))
-				return
-			}
-		case rfid.ReaderTypePN532GPIOUART:
-			if !validPN532GPIOUARTPath.MatchString(input.DevicePath) {
-				problem(w, http.StatusBadRequest, errors.New("PN532 GPIO UART must use /dev/serial0, /dev/ttyAMA0 or /dev/ttyS0"))
-				return
-			}
-		case rfid.ReaderTypePN5180SPI:
-			if !validRC522SPIPath.MatchString(input.DevicePath) {
-				problem(w, http.StatusBadRequest, errors.New("PN5180 must use /dev/spidev0.0 or /dev/spidev0.1"))
-				return
-			}
-		case rfid.ReaderTypePN532I2C:
-			if !validPN532I2CPath.MatchString(input.DevicePath) {
-				problem(w, http.StatusBadRequest, errors.New("PN532 I2C must use /dev/i2c-1"))
-				return
-			}
-		case rfid.ReaderTypePN532SPI:
-			if !validRC522SPIPath.MatchString(input.DevicePath) {
-				problem(w, http.StatusBadRequest, errors.New("PN532 SPI must use /dev/spidev0.0 or /dev/spidev0.1"))
-				return
-			}
-		case rfid.ReaderTypeRC522SPI:
-			if !validRC522SPIPath.MatchString(input.DevicePath) {
-				problem(w, http.StatusBadRequest, errors.New("RC522 device_path must be /dev/spidev0.0 or /dev/spidev0.1"))
-				return
-			}
-		default:
-			problem(w, http.StatusBadRequest, errors.New("unsupported reader_type"))
-			return
-		}
-		info, err := a.StartRFIDReaderWithType(readerType, input.DevicePath, input.Name)
-		if err != nil {
-			problem(w, http.StatusBadGateway, err)
-			return
-		}
-		jsonResponse(w, http.StatusOK, info)
-	})
-	mux.HandleFunc("POST /api/admin/rfid/reader/disconnect", func(w http.ResponseWriter, r *http.Request) {
-		a.StopRFIDReader()
-		jsonResponse(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /api/admin/rfid/learn/start", func(w http.ResponseWriter, r *http.Request) {
 		state := a.rfidLazyInit()
@@ -1088,6 +863,7 @@ func (a *API) registerRFIDRoutes(mux *http.ServeMux) {
 				views[i].Resolvable = true
 			}
 		}
+		a.decorateRFIDViews(views)
 		jsonResponse(w, http.StatusOK, map[string]any{"bindings": views})
 	})
 	mux.HandleFunc("POST /api/admin/rfid/bindings", func(w http.ResponseWriter, r *http.Request) {

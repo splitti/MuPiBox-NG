@@ -27,7 +27,32 @@ type MPV struct {
 	decoder    *json.Decoder
 	dir        string
 	seq        int
+	loudness   string
 }
+
+// Loudness levels different recordings to about the same volume. The values
+// are those of the classic MuPiBox: "soft" follows EBU R128 and leaves an
+// audiobook its dynamics, "strong" evens out more. loudnorm works at 192 kHz
+// internally, so its output is brought back to a rate every device takes.
+var loudnessFilters = map[string]string{
+	"":       "",
+	"soft":   "lavfi=[loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000]",
+	"strong": "lavfi=[dynaudnorm=f=250:g=15:p=0.9]",
+}
+
+// SetLoudness applies to the running title and to every later one.
+func (m *MPV) SetLoudness(mode string) error {
+	filter, ok := loudnessFilters[mode]
+	if !ok {
+		return fmt.Errorf("unknown loudness mode %q", mode)
+	}
+	m.loudness = mode
+	if m.conn == nil {
+		return nil
+	}
+	return m.call(nil, "set_property", "af", filter)
+}
+
 type reply struct {
 	ID        int             `json:"request_id"`
 	Error     string          `json:"error"`
@@ -84,6 +109,9 @@ func (m *MPV) Load(ctx context.Context, path string, volume int) (err error) {
 	socket := filepath.Join(m.dir, "ipc")
 	args := []string{"--no-config", "--no-video", "--no-terminal", "--input-default-bindings=no", "--input-vo-keyboard=no", "--idle=yes", "--keep-open=yes", "--pause=yes", "--volume=" + fmt.Sprint(volume), FloatOutput, "--input-ipc-server=" + socket}
 	args = append(args, cacheArgs...)
+	if filter := loudnessFilters[m.loudness]; filter != "" {
+		args = append(args, "--af="+filter)
+	}
 	if debuglog.Enabled() {
 		// mpv's own messages (stream, demuxer, audio output) on stderr, i.e.
 		// in the journal, without the status line and without reading stdin.
@@ -272,7 +300,11 @@ func (m *MPV) Volume(v int) error {
 	}
 	return m.call(nil, "set_property", "volume", v)
 }
-func (m *MPV) Seek(v float64) error { return m.call(nil, "seek", v, "absolute+exact") }
+
+// Speed keeps the pitch (mpv's audio-pitch-correction). Every Load starts a
+// new process at normal speed.
+func (m *MPV) Speed(v float64) error { return m.call(nil, "set_property", "speed", v) }
+func (m *MPV) Seek(v float64) error  { return m.call(nil, "seek", v, "absolute+exact") }
 
 // batchReq is one pending get_property query within a callBatch call: its
 // mpv command, where to decode a successful reply's data.
