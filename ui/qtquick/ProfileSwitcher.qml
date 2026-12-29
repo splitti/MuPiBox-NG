@@ -22,8 +22,11 @@ Item {
     property color accentColor: "#268db3"
     signal submitRequested(string profileId, string code)
     visible: opened
-    function open() { selectedId=""; pin=""; errorText=""; busy=false; opened=true }
-    function close() { opened=false; selectedId=""; pin=""; errorText=""; busy=false }
+    // A child's own button asked for its PIN: the keypad alone, for that child.
+    property bool asked: false
+    function open() { asked=false; selectedId=""; pin=""; errorText=""; busy=false; opened=true }
+    function ask(profileId) { open(); asked=true; selectedId=profileId }
+    function close() { asked=false; opened=false; selectedId=""; pin=""; errorText=""; busy=false }
     function fail(text) { busy=false; pin=""; errorText=text }
     function choose(profile) {
         if (busy) return
@@ -61,7 +64,7 @@ Item {
                     text: dialog.selectedId ? dialog.trUi("profile.enter_pin") : dialog.trUi("profile.who")
                     color: dialog.textColor; font.bold: true; font.pixelSize: 20; verticalAlignment: Text.AlignVCenter
                 }
-                Button { width:70; height:36; text:dialog.trUi("common.back"); enabled:!dialog.busy; onClicked: { if(dialog.selectedId && !dialog.pinOnly){dialog.selectedId="";dialog.pin="";dialog.errorText=""}else dialog.close() } }
+                Button { width:70; height:36; text:dialog.trUi("common.back"); enabled:!dialog.busy; onClicked: { if(dialog.selectedId && !dialog.pinOnly && !dialog.asked){dialog.selectedId="";dialog.pin="";dialog.errorText=""}else dialog.close() } }
             }
             Text {
                 width: parent.width; height: dialog.errorText ? 30 : 0; visible: height>0

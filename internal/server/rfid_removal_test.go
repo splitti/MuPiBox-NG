@@ -191,7 +191,7 @@ func TestRFIDReReadOfAStayingCardIsNoNewScan(t *testing.T) {
 		a, _ := removalTestAPI(t, "pause", false)
 		reader := newFakeReader("chip", "/dev/spidev0.0")
 		reader.info.ReportsRemoval = reports
-		a.rfidLazyInit().reader = reader
+		a.rfidLazyInit().slots[0].reader = reader
 		placeCard(a, "AA11")
 		placeCard(a, "AA11")
 		want := uint64(1)
@@ -219,7 +219,7 @@ func TestRFIDFinishedAlbumStaysStoppedUnderItsCard(t *testing.T) {
 	a, _ := removalTestAPI(t, "pause", false)
 	reader := newFakeReader("chip", "/dev/spidev0.0")
 	reader.info.ReportsRemoval = true
-	a.rfidLazyInit().reader = reader
+	a.rfidLazyInit().slots[0].reader = reader
 	placeCard(a, "AA11")
 	if err := a.Player.Execute(core.Command{Action: "stop"}); err != nil {
 		t.Fatal(err)

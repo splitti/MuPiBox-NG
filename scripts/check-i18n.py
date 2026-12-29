@@ -25,7 +25,7 @@ if match:
     for key in sorted(used):
         check(key in catalog, f"QML: undefined key {key}")
     for key, item in catalog.items():
-        for lang in ("de", "en", "fr", "es", "it", "nl", "sv"):
+        for lang in "de en fr es it nl sv cs da el fi nb pl pt ru tr uk".split():
             check(bool(item.get(lang, "").strip()), f"QML: {key} missing {lang}")
     print(f"Touch: {len(used)} referenced keys, {len(catalog)} translated entries")
 

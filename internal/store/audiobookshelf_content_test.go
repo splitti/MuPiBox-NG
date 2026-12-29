@@ -262,7 +262,7 @@ func TestProfileArchiveCarriesAudiobooks(t *testing.T) {
 		t.Fatalf("export %+v %v", data, err)
 	}
 	state.Profiles["two"] = ParentalProfile{Name: "Two"}
-	if err := s.RestoreProfileData(state, "two", data); err != nil {
+	if err := s.RestoreProfileData(state, "two", data, ChildLibraries{}); err != nil {
 		t.Fatal(err)
 	}
 	two, err := s.AudiobookPositions("two")

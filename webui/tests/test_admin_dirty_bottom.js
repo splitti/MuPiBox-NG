@@ -56,7 +56,7 @@ for(const id of viewOnly){
 // A new credential field has to be sorted in here: either it is a unit of its
 // own, or it sits outside every section with a shared save button.
 const outsideSections=['current-password','new-password','confirm-password','system-password-new','system-password-confirm',
- 'certificate-password','certificate-totp_secret','certificate-token','nas-password','gallery-nextcloud-password',
+ 'certificate-password','certificate-totp_secret','certificate-token','nas-password','gallery-nextcloud-password','gallery-photoprism-password',
  'abs-stream-token','community-ha-token','mqtt-password','telegram-token','parent-touch-pin',
  'abs-import-token','tts2-online-key','login-password','setup-password','setup-password-confirm'];
 for(const [,id] of html.matchAll(/<input id="([A-Za-z0-9_-]+)" type="password"/g))

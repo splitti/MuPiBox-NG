@@ -40,7 +40,7 @@ func TestPN5180PinsAreChecked(t *testing.T) {
 	if err := store.ValidateBoxSettings(check); err != nil {
 		t.Fatalf("default wiring rejected: %v", err)
 	}
-	if _, err := a.openPN5180("r", "/dev/spidev9.9", "x", 0); err == nil {
+	if _, err := a.StartRFIDReaderWithType(rfid.ReaderTypePN5180SPI, "/dev/spidev9.9", "x"); err == nil {
 		t.Fatal("a foreign device path was opened")
 	}
 }

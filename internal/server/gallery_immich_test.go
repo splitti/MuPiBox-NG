@@ -367,7 +367,7 @@ func TestGalleryImmichCountsPhotosWithoutStatisticsPermission(t *testing.T) {
 	api.GalleryDir = t.TempDir()
 	afterFirst := int32(0)
 	for round := 0; round < 2; round++ {
-		albums, err := api.galleryImmichAlbums(context.Background())
+		albums, err := api.galleryImmichAlbums(context.Background(), false)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -4,7 +4,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -22,11 +24,16 @@ type RemoteSettings struct {
 	Name    string `json:"name,omitempty"`
 	// Keys overrides the default actions, keyed by the decimal Linux key code.
 	Keys map[string]string `json:"keys,omitempty"`
+	// NewKeys is only used in the stored form: releases before 1.2.1 refuse
+	// the whole remote if Keys has an action they do not know.
+	NewKeys map[string]string `json:"new_keys,omitempty"`
 }
+
+var firstRemoteActions = []string{"none", "play_pause", "previous", "next", "volume_up", "volume_down", "output_switch"}
 
 // RemoteActions are the actions a key can have. Power actions are deliberately
 // missing: they need a confirmation and the PIN.
-var RemoteActions = []string{"none", "play_pause", "previous", "next", "volume_up", "volume_down", "output_switch"}
+var RemoteActions = append([]string{"none"}, ControlActions...)
 
 var remoteAddress = regexp.MustCompile(`^([0-9A-F]{2}:){5}[0-9A-F]{2}$`)
 
@@ -44,6 +51,12 @@ func (r RemoteSettings) Normalize() (RemoteSettings, error) {
 	if len([]rune(r.Name)) > 100 {
 		r.Name = string([]rune(r.Name)[:100])
 	}
+	keys := maps.Clone(r.Keys)
+	if len(r.NewKeys) > 0 && keys == nil {
+		keys = map[string]string{}
+	}
+	maps.Copy(keys, r.NewKeys)
+	r.Keys, r.NewKeys = keys, nil
 	if len(r.Keys) > remoteMaxKeys {
 		return r, errors.New("too many remote keys")
 	}
@@ -53,11 +66,7 @@ func (r RemoteSettings) Normalize() (RemoteSettings, error) {
 		if err != nil || n <= 0 || n > 0x2ff || strconv.Itoa(n) != code {
 			return r, errors.New("invalid remote key")
 		}
-		known := false
-		for _, a := range RemoteActions {
-			known = known || a == action
-		}
-		if !known {
+		if !slices.Contains(RemoteActions, action) {
 			return r, errors.New("invalid remote action")
 		}
 	}
@@ -85,6 +94,15 @@ func (s *Store) SaveRemoteSettings(v RemoteSettings) error {
 	v, err := v.Normalize()
 	if err != nil {
 		return err
+	}
+	for code, action := range v.Keys {
+		if !slices.Contains(firstRemoteActions, action) {
+			delete(v.Keys, code)
+			if v.NewKeys == nil {
+				v.NewKeys = map[string]string{}
+			}
+			v.NewKeys[code] = action
+		}
 	}
 	return s.saveStructSetting(remoteSettingKey, v)
 }

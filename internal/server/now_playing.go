@@ -22,7 +22,7 @@ import (
 // always box-local URLs because the Admin's CSP allows images from the box
 // only.
 type nowPlayingResponse struct {
-	Source     string `json:"source"` // "local", "spotify", "music-assistant" or ""
+	Source     string `json:"source"` // "local", "spotify", "music-assistant", "phone" or ""
 	State      string `json:"state"`  // "playing", "paused" or "stopped"
 	Provider   string `json:"provider,omitempty"`
 	Title      string `json:"title,omitempty"`
@@ -31,7 +31,7 @@ type nowPlayingResponse struct {
 	Cover      string `json:"cover,omitempty"`
 	PositionMS int64  `json:"position_ms"`
 	DurationMS int64  `json:"duration_ms"`
-	Live       bool   `json:"live,omitempty"` // radio: no length, no seeking
+	Live       bool   `json:"live,omitempty"` // radio, phone: no length, no seeking
 }
 
 func (a *API) registerNowPlayingRoutes(mux *http.ServeMux) {
@@ -331,6 +331,7 @@ func (a *API) nowPlaying() nowPlayingResponse {
 
 	sendspinOut, sendspinLoaded := a.sendspinNowPlaying()
 	sendspinPlaying := sendspinLoaded && sendspinOut.State == "playing"
+	phoneOut, phoneLoaded := a.phoneNowPlaying()
 	a.nowPlayingMu.Lock()
 	defer a.nowPlayingMu.Unlock()
 	switch {
@@ -342,12 +343,16 @@ func (a *API) nowPlaying() nowPlayingResponse {
 		a.nowPlayingLast = "spotify"
 	}
 	switch {
+	case phoneLoaded && phoneOut.State == "playing":
+		return phoneOut
 	case sendspinPlaying:
 		return sendspinOut
 	case localPlaying:
 		return out
 	case spotifyPlaying:
 		return spotifyOut
+	case phoneLoaded: // paused, and nothing else played since
+		return phoneOut
 	case sendspinLoaded: // active MA pause is fenced on explicit local handoff
 		return sendspinOut
 	case localLoaded && spotifyLoaded && a.nowPlayingLast == "spotify":

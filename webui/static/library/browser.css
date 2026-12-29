@@ -225,6 +225,7 @@ button.mupi-library-manager-entry:hover strong{text-decoration:underline}
 .mupi-library-manager-meta small{color:var(--lib-muted);font-size:.76rem;overflow-wrap:anywhere}
 .mupi-library-manager-delete{border:1px solid #c26467;background:#8f3139;color:white;border-radius:8px;padding:8px 11px;cursor:pointer;font-weight:650;font-size:.75rem;flex-shrink:0}
 .mupi-library-manager-delete:hover{background:#ae4148}
+.mupi-library-manager-download{margin-left:auto;border:1px solid var(--lib-line);background:transparent;color:inherit;border-radius:8px;padding:8px 11px;cursor:pointer;font-size:.75rem;flex-shrink:0}
 .mupi-library-manager-delete:disabled{opacity:.4;cursor:not-allowed}
 .mupi-library-manager-back{margin:12px 0;padding:5px 8px;border:1px solid var(--lib-line);background:var(--lib-alt);color:var(--lib-text);border-radius:7px;cursor:pointer;text-align:left}
 @media(max-width:560px){.mupi-library-manager-dialog{padding:14px}.mupi-library-manager-row{gap:6px}.mupi-library-manager-delete{padding:7px 8px}.mupi-library-more{bottom:80px}}

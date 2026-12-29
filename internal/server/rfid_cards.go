@@ -1,32 +1,20 @@
 package server
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"mupibox/internal/store"
 )
 
-var rfidPlayerActions = map[string]TransportCommand{
-	"play_pause":  CommandPlayPause,
-	"next":        CommandNext,
-	"previous":    CommandPrevious,
-	"volume_up":   CommandVolumeUp,
-	"volume_down": CommandVolumeDown,
-}
-
 func validRFIDPlayerAction(action string) bool {
-	if action == "poweroff" {
-		return true
-	}
-	_, ok := rfidPlayerActions[action]
-	return ok
+	return action == "poweroff" || slices.Contains(store.ControlActions, action)
 }
 func rfidPlayerActionLabel(action string) string {
 	switch action {
@@ -42,21 +30,36 @@ func rfidPlayerActionLabel(action string) string {
 		return "Steuerung · Leiser"
 	case "poweroff":
 		return "Steuerung · Ausschalten"
+	case "restart":
+		return "Steuerung · Von vorn beginnen"
+	case "forward":
+		return "Steuerung · 30 Sekunden vor"
+	case "rewind":
+		return "Steuerung · 30 Sekunden zurück"
+	case "shuffle":
+		return "Steuerung · Zufall an/aus"
+	case "repeat":
+		return "Steuerung · Wiederholen"
+	case "stop":
+		return "Steuerung · Stopp"
+	case "output_switch":
+		return "Steuerung · Ausgabe wechseln"
+	case "show_address":
+		return "Steuerung · Adresse anzeigen"
 	default:
 		return "Steuerung · " + action
 	}
 }
 
-func (a *API) executeRFIDPlayerAction(ctx context.Context, action string) error {
+func (a *API) executeRFIDPlayerAction(action string) error {
 	if action == "poweroff" {
 		// Same guarded sound + privileged system-agent path as other power actions.
 		return a.idleShutdown(true)
 	}
-	cmd, ok := rfidPlayerActions[action]
-	if !ok {
+	if !validRFIDPlayerAction(action) {
 		return errors.New("invalid RFID player action")
 	}
-	return a.ExecuteTransport(ctx, cmd)
+	return a.runInputAction(store.InputAction{Do: action}, "card")
 }
 
 // Never replace an on-screen pairing code with an RFID notification.
@@ -93,7 +96,7 @@ func (a *API) redeemRFIDTimeReward(binding store.RFIDBinding, now time.Time) err
 		a.rfidRewardDisplay("RFID", "Bonuskarte während einer Sperrzeit nicht einlösbar.")
 		return fmt.Errorf("RFID reward blocked by %s", status.Reason)
 	}
-	redeemed, err := a.Store.RedeemRFIDReward(binding.TagUID, now)
+	redeemed, err := a.Store.RedeemRFIDReward(binding.TagUID, now, parentalDayKey(now))
 	if err != nil {
 		if errors.Is(err, store.ErrRFIDRewardConsumed) {
 			a.rfidRewardDisplay("RFID", "Diese Belohnungskarte wurde bereits eingelöst.")

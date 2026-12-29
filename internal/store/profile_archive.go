@@ -181,7 +181,7 @@ func (d ProfileArchiveData) Validate() error {
 	}
 	return nil
 }
-func (s *Store) RestoreProfileData(state ParentalRuntimeState, id string, d ProfileArchiveData) error {
+func (s *Store) RestoreProfileData(state ParentalRuntimeState, id string, d ProfileArchiveData, libs ChildLibraries) error {
 	if !ValidParentalProfileID(id) || state.ActiveProfile == id {
 		return errors.New("restore requires a new inactive profile")
 	}
@@ -226,8 +226,39 @@ func (s *Store) RestoreProfileData(state ParentalRuntimeState, id string, d Prof
 	if _, err = tx.Exec("INSERT INTO settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at", parentalRuntimeSettingKey, string(raw), time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 		return err
 	}
+	if err = insertProfileDataTx(tx, id, d); err != nil {
+		return err
+	}
+	if err = saveChildLibrariesTx(tx, libs); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
-	// Reject orphaned data as well as an existing profile namespace.
+// SaveBinnedChild puts a child a restored backup did not know into the bin.
+func (s *Store) SaveBinnedChild(libs ChildLibraries, id string, d ProfileArchiveData) error {
+	if err := d.Validate(); err != nil {
+		return err
+	}
+	s.progressSaveMu.Lock()
+	defer s.progressSaveMu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = insertProfileDataTx(tx, id, d); err != nil {
+		return err
+	}
+	if err = saveChildLibrariesTx(tx, libs); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// insertProfileDataTx rejects orphaned data as well as an existing profile
+// namespace.
+func insertProfileDataTx(tx *sql.Tx, id string, d ProfileArchiveData) error {
 	var count int
 	if err := tx.QueryRow("SELECT count(*) FROM settings WHERE key=?", profileFavoritesKey(id)).Scan(&count); err != nil || count != 0 {
 		return errors.New("destination favorites already exist or unavailable")
@@ -289,5 +320,5 @@ func (s *Store) RestoreProfileData(state ParentalRuntimeState, id string, d Prof
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }

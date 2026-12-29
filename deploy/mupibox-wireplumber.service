@@ -10,6 +10,9 @@ Group=mupibox
 SupplementaryGroups=audio
 Environment=XDG_RUNTIME_DIR=/run/mupibox-pipewire
 Environment=PIPEWIRE_RUNTIME_DIR=/run/mupibox-pipewire
+# The release brings its own rule for phones (deploy/wireplumber); the other
+# two are WirePlumber's own folders.
+Environment=WIREPLUMBER_CONFIG_DIR=/opt/mupibox-release/current/deploy/wireplumber:/etc/wireplumber:/usr/share/wireplumber
 # main-embedded is WirePlumber's system-wide, stateless appliance profile:
 # no desktop session reservation/portal state and no restored volume/routes.
 ExecStart=/usr/bin/wireplumber --profile=main-embedded

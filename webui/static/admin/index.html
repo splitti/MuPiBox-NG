@@ -28,6 +28,17 @@
 <script src="/admin/wireguard.js" defer></script>
 <script src="/admin/certificate.js" defer></script>
 <script src="/admin/remote.js" defer></script>
+<script src="/admin/media-target.js" defer></script>
+<script src="/admin/inputs.js" defer></script>
+<script src="/admin/children.js" defer></script>
+<script src="/admin/phone.js" defer></script>
+<script src="/admin/rfid-extra.js" defer></script>
+<script src="/admin/podcast-rules.js" defer></script>
+<script src="/admin/listening-marks.js" defer></script>
+<script src="/admin/cover-search.js" defer></script>
+<script src="/admin/display-extras.js" defer></script>
+<script src="/admin/oled.js" defer></script>
+<script src="/admin/ble-reader.js" defer></script>
 <script src="/admin/network-control.js" defer></script>
 <script src="/admin/network-status.js" defer></script>
 <script src="/admin/app-updates.js" defer></script>
@@ -60,6 +71,9 @@
 <script src="/admin/audiobookshelf-settings.js" defer></script>
 <script src="/admin/display-output.js" defer></script>
 <script src="/admin/gallery-nextcloud.js" defer></script>
+<script src="/admin/gallery-photoprism.js" defer></script>
+<script src="/admin/gallery-video.js" defer></script>
+<script src="/admin/retro-skin.js" defer></script>
 <script src="/admin/spotify-subscriptions.js" defer></script>
 <script src="/admin/telemetry-reminder.js" defer></script>
 <script src="/admin/system-indicators.js" defer></script>
@@ -229,6 +243,61 @@
   </div>
  </section>
  <div id="password-warning" class="warning"><strong data-i18n="password_warning_title">Noch ohne Passwortschutz.</strong> <span data-i18n="password_warning_text">Nur im vertrauenswürdigen Heimnetz verwenden.</span></div>
+ <fieldset id="display-extras-settings" data-admin-no-dirty><legend data-i18n="display_extras_title">Anzeige auf der Box: Sperrbild und mehr</legend>
+  <p class="hint" data-i18n="display_extras_hint">Eigene Worte für das Sperrbild. Leer lassen für die Vorgabe.</p>
+  <label><span data-i18n="display_extras_limit_title">Überschrift, wenn die Hörzeit vorbei ist</span><input id="extras-limit_title" maxlength="60"></label>
+  <label><span data-i18n="display_extras_limit_text">Text darunter</span><input id="extras-limit_text" maxlength="160"></label>
+  <label><span data-i18n="display_extras_quiet_title">Überschrift in der Ruhezeit</span><input id="extras-quiet_title" maxlength="60"></label>
+  <label><span data-i18n="display_extras_quiet_text">Text darunter</span><input id="extras-quiet_text" maxlength="160"></label>
+  <label class="toggle"><input id="extras-lock_qr" type="checkbox"> <span data-i18n="display_extras_lock_qr">QR-Code für Eltern auf dem Sperrbild</span></label>
+  <p class="hint" data-i18n="display_extras_lock_qr_hint">Die obere linke Ecke gedrückt halten zeigt die Adresse der Verwaltung. Das Passwort bleibt nötig.</p>
+  <label><span data-i18n="display_extras_clock_style">Uhr in der Statusleiste</span><select id="extras-clock_style"><option value="" data-i18n="display_extras_clock_digital">Ziffern</option><option value="analog" data-i18n="display_extras_clock_analog">Zifferblatt</option></select></label>
+  <label><span data-i18n="display_extras_start_category">Startet mit</span><select id="extras-start_category"></select></label>
+  <label><span data-i18n="display_extras_mirror">Bild spiegeln</span><select id="extras-mirror"><option value="" data-i18n="display_extras_mirror_off">Nein</option><option value="x" data-i18n="display_extras_mirror_x">Links und rechts</option><option value="y" data-i18n="display_extras_mirror_y">Oben und unten</option></select></label>
+  <label class="toggle"><input id="extras-hide_power_warning" type="checkbox"> <span data-i18n="display_extras_hide_power">Warnzeichen bei Unterspannung ausblenden</span></label>
+  <label><span data-i18n="display_extras_read_names">Namen vorlesen, wenn ein Cover stehen bleibt</span><select id="extras-read_names"><option value="" data-i18n="display_extras_read_off">Nein</option><option value="pause" data-i18n="display_extras_read_pause">Ja, Musik dabei anhalten</option><option value="keep" data-i18n="display_extras_read_keep">Ja, Musik läuft weiter</option></select></label>
+  <p class="hint" data-i18n="display_extras_read_hint">Beim Wischen im Cover Flow. Braucht die eingeschaltete Sprachausgabe.</p>
+  <label class="toggle"><input id="extras-cover_loop" type="checkbox"> <span data-i18n="display_extras_cover_loop">Cover Flow: über das Ende hinaus am Anfang weiter</span></label>
+  <label class="toggle"><input id="extras-cover_hide_scrollbar" type="checkbox"> <span data-i18n="display_extras_cover_hide_scrollbar">Cover Flow ohne Scrollleiste</span></label>
+  <label class="toggle"><input id="extras-cover_hide_names" type="checkbox"> <span data-i18n="display_extras_cover_hide_names">Cover ohne Namen</span></label>
+  <label class="toggle"><input id="extras-cover_fullscreen" type="checkbox"> <span data-i18n="display_extras_cover_fullscreen">Zwei Finger nach oben: Kopfzeile ausblenden</span></label>
+  <label><span data-i18n="display_extras_round_control">Runder Bedienknopf im Player</span><select id="extras-round_control"><option value="" data-i18n="display_extras_round_off">Aus – normale Tasten</option><option value="classic" data-i18n="display_extras_round_classic">Metall</option><option value="kids" data-i18n="display_extras_round_kids">Bunt</option><option value="neon" data-i18n="display_extras_round_neon">Neon</option></select></label>
+  <p class="hint" data-i18n="display_extras_round_hint">Ersetzt Tasten und Fortschrittsbalken. Tippen: Lautstärke, Titel davor und danach, Start und Pause. Rechte Taste nach außen ziehen: doppeltes Tempo, linke: Sprung zurück. Auf dem Ring einen Punkt antippen. Mitte halten: Zufall und Wiederholen. Nicht zusammen mit dem Retro-Player.</p>
+  <button type="button" id="extras-save" data-i18n="save">Speichern</button>
+ </fieldset>
+ <fieldset id="oled-settings" data-admin-no-dirty><legend data-i18n="oled_title">Kleines OLED-Display</legend>
+  <p class="hint" data-i18n="oled_hint">Ein SSD1306-, SH1106- oder SSD1309-Display am I2C-Anschluss (SDA Pin 3, SCL Pin 5, 3,3 V, Masse) zeigt, was läuft.</p>
+  <p id="oled-problem" class="hint" role="status" hidden></p>
+  <label class="toggle"><input type="checkbox" id="oled-enabled"> <span data-i18n="oled_enabled">Display verwenden</span></label>
+  <label><span data-i18n="oled_controller">Chip</span><select id="oled-controller"><option value="ssd1306">SSD1306</option><option value="sh1106">SH1106</option><option value="ssd1309">SSD1309</option></select></label>
+  <label><span data-i18n="oled_height">Größe</span><select id="oled-height"><option value="64">128 × 64</option><option value="32">128 × 32</option></select></label>
+  <label><span data-i18n="oled_address">I2C-Adresse</span><select id="oled-address"><option value="60">0x3C</option><option value="61">0x3D</option></select></label>
+  <label class="toggle"><input type="checkbox" id="oled-rotate"> <span data-i18n="oled_rotate">Um 180° drehen</span></label>
+  <label><span data-i18n="oled_mode">Anzeige beim Spielen</span><select id="oled-mode"><option value="full" data-i18n="oled_mode_full">Voll</option><option value="mix" data-i18n="oled_mode_mix">Titel und große Zeit</option><option value="lite" data-i18n="oled_mode_lite">Große Titelnummer</option></select></label>
+  <label><span data-i18n="oled_idle">Wenn nichts läuft</span><select id="oled-idle"><option value="clock" data-i18n="oled_idle_clock">Uhrzeit</option><option value="card" data-i18n="oled_idle_card">„Karte auflegen“</option><option value="picture" data-i18n="oled_idle_picture">Eigenes Bild</option></select></label>
+  <label><span data-i18n="oled_broadcast">Bei Radio und Podcasts</span><select id="oled-broadcast"><option value="picture" data-i18n="oled_broadcast_picture">Kartenbild, falls vorhanden</option><option value="clock" data-i18n="oled_broadcast_clock">Titel und Uhrzeit</option></select></label>
+  <label><span data-i18n="oled_scroll">Zu lange Texte</span><select id="oled-scroll"><option value="loop" data-i18n="oled_scroll_loop">Immer wieder durchlaufen</option><option value="once" data-i18n="oled_scroll_once">Einmal durchlaufen</option><option value="off" data-i18n="oled_scroll_off">Abschneiden</option></select></label>
+  <label class="toggle"><input type="checkbox" id="oled-countdown"> <span data-i18n="oled_countdown">Restzeit statt vergangener Zeit</span></label>
+  <label class="toggle"><input type="checkbox" id="oled-volume_overlay"> <span data-i18n="oled_volume_overlay">Beim Ändern der Lautstärke ein eigenes Bild</span></label>
+  <label class="toggle"><input type="checkbox" id="oled-play_overlay"> <span data-i18n="oled_play_overlay">Bei Start und Pause ein eigenes Bild</span></label>
+  <label><span data-i18n="oled_sleep">Display aus nach</span><select id="oled-sleep_minutes"><option value="0" data-i18n="oled_sleep_never">Nie</option><option value="1">1 min</option><option value="5">5 min</option><option value="15">15 min</option><option value="60">60 min</option></select></label>
+  <label><span data-i18n="oled_contrast">Helligkeit (1–255)</span><input type="number" id="oled-contrast" min="1" max="255"></label>
+  <label class="toggle"><input type="checkbox" id="oled-night_dim"> <span data-i18n="oled_night_dim">Nachts dunkler</span></label>
+  <label><span data-i18n="oled_night_contrast">Helligkeit nachts (1–255)</span><input type="number" id="oled-night_contrast" min="1" max="255"></label>
+  <button type="button" id="oled-save" data-i18n="save">Speichern</button>
+  <h3 data-i18n="oled_screens_title">Eigene Bilder für das Display</h3>
+  <p class="hint" data-i18n="oled_screens_hint">128 × 64 Punkte in Schwarz und Weiß sehen am besten aus; Weiß leuchtet. Das Bild wird sofort übernommen.</p>
+  <div class="oled-screen" data-slot="boot"><label><span data-i18n="oled_screen_boot">Bild beim Start</span><input type="file" accept="image/png,image/jpeg"></label><img alt="" hidden><button type="button" data-oled-remove data-i18n="own_screen_remove" hidden>Entfernen</button></div>
+  <div class="oled-screen" data-slot="idle"><label><span data-i18n="oled_screen_idle">Bild, wenn nichts läuft</span><input type="file" accept="image/png,image/jpeg"></label><img alt="" hidden><button type="button" data-oled-remove data-i18n="own_screen_remove" hidden>Entfernen</button></div>
+  <div class="oled-screen" data-slot="update"><label><span data-i18n="oled_screen_update">Bild während eines Updates</span><input type="file" accept="image/png,image/jpeg"></label><img alt="" hidden><button type="button" data-oled-remove data-i18n="own_screen_remove" hidden>Entfernen</button></div>
+  <div class="oled-screen" data-slot="rest"><label><span data-i18n="oled_screen_rest">Bild in der Ruhezeit</span><input type="file" accept="image/png,image/jpeg"></label><img alt="" hidden><button type="button" data-oled-remove data-i18n="own_screen_remove" hidden>Entfernen</button></div>
+ </fieldset>
+ <fieldset id="own-screens-settings" data-admin-no-dirty><legend data-i18n="own_screens_title">Eigene Bilder</legend>
+  <p class="hint" data-i18n="own_screens_hint">Am besten 800 × 480 Punkte. Das Bild wird sofort übernommen.</p>
+  <div class="own-screen" data-slot="update"><label><span data-i18n="own_screen_update">Bild während eines Updates</span><input type="file" accept="image/png,image/jpeg"></label><img alt="" hidden><button type="button" data-own-remove data-i18n="own_screen_remove" hidden>Eigenes Bild entfernen</button></div>
+  <div class="own-screen" data-slot="goodbye"><label><span data-i18n="own_screen_goodbye">Abschiedsbild beim Ausschalten</span><input type="file" accept="image/png,image/jpeg"></label><img alt="" hidden><button type="button" data-own-remove data-i18n="own_screen_remove" hidden>Eigenes Bild entfernen</button></div>
+  <div class="own-screen" data-slot="battery"><label><span data-i18n="own_screen_battery">Bild bei leerem Akku</span><input type="file" accept="image/png,image/jpeg"></label><img alt="" hidden><button type="button" data-own-remove data-i18n="own_screen_remove" hidden>Eigenes Bild entfernen</button></div>
+ </fieldset>
  <fieldset id="clock-format-settings"><legend data-i18n="clock_format_title">Uhrzeitformat</legend><label><span data-i18n="clock_format_label">Anzeige auf der Box</span><select name="clock_format"><option value="24h" data-i18n="admin_clock_24h">24 Stunden (20:00)</option><option value="12h" data-i18n="admin_clock_12h">12 Stunden (8:00 PM)</option></select></label><small class="hint" data-i18n="clock_format_hint">Gilt für die Uhrzeit in der Statusleiste der Box. Die Änderung wird direkt gespeichert.</small></fieldset>
  <fieldset><legend data-i18n="security">Sicherheit</legend><div class="guide recommended"><strong data-i18n="guide_recommended">Empfehlung</strong><span data-i18n="password_guide">Für das Adminportal ein eigenes, langes Passwort setzen.</span></div><p id="password-state" class="hint"></p><label id="current-password-label" hidden><span data-i18n="current_password">Aktuelles Passwort</span><input id="current-password" type="password" autocomplete="current-password" maxlength="128"></label><label><span data-i18n="new_password">Neues Passwort</span><input id="new-password" type="password" autocomplete="new-password" minlength="6" maxlength="128"></label><label><span data-i18n="confirm_password">Passwort wiederholen</span><input id="confirm-password" type="password" autocomplete="new-password" minlength="6" maxlength="128"></label><div class="toolbar"><button id="save-password" class="primary" type="button" data-i18n="save_password">Passwort setzen</button><button id="disable-password" class="danger" type="button" data-i18n="disable_password" hidden>Passwortschutz deaktivieren</button></div><button id="first-run-open" type="button" data-i18n="first_run_open">Einrichtungsassistent öffnen</button></fieldset>
  <fieldset id="community-security-settings" data-admin-no-dirty>
@@ -417,6 +486,13 @@
   </details>
   <p class="hint"><a href="https://github.com/splitti/MuPiBox-NG-Plugins/tree/main/docs/themes" target="_blank" rel="noopener noreferrer" data-i18n="community_themes_reference">Theme-SDK und Elementreferenz</a></p>
  </section>
+ <div class="connectivity-block" id="retro-skin-config" data-admin-no-dirty>
+  <strong data-i18n="retro_skin_title">Retro-Player mit eigenem Skin</strong>
+  <p class="hint" data-i18n="retro_skin_hint">Lädst du einen klassischen Winamp-2-Skin (.wsz) hoch, zeigt das Display den Player in diesem Aussehen. MuPiBox liefert keinen Skin mit. Ohne Skin bleibt der normale Player.</p>
+  <label><span data-i18n="retro_skin_file">Skin-Datei (.wsz, höchstens 8 MB)</span><input type="file" id="retro-skin-file" accept=".wsz,.zip"></label>
+  <p id="retro-skin-status" role="status" aria-live="polite"></p>
+  <button type="button" id="retro-skin-remove" data-i18n="retro_skin_remove" hidden>Skin entfernen</button>
+ </div>
 </fieldset>
  <fieldset><legend data-i18n="splash_title">Splashscreen</legend><p class="hint" data-i18n="splash_hint">Wähle den Theme-Splash, lade ein eigenes Bild hoch oder gestalte deinen Splash direkt im Browser.</p><label><span data-i18n="splash_source">Quelle</span><select name="splash_mode"><option value="theme" data-i18n="splash_theme">Passend zum Theme</option><option value="custom" data-i18n="splash_custom">Eigenes Bild</option><option value="designer" data-i18n="splash_designer_option">Splash gestalten</option></select></label><img id="splash-preview" class="screenshot-frame" alt="Splashscreen preview" data-i18n-alt="theme_splash_preview"><p id="splash-status" class="hint"></p><div id="splash-custom-controls" hidden><label><span data-i18n="splash_upload_label">Eigenes Splash-Bild</span><input id="splash-file" type="file" accept="image/jpeg,image/png"></label><p class="hint" data-i18n="splash_upload_hint">JPEG oder PNG, maximal 8 MB. Empfohlenes Seitenverhältnis: 5:3 (z. B. 800×480).</p><div class="toolbar"><button id="splash-upload" class="primary" type="button" data-i18n="splash_upload">Bild hochladen & verwenden</button><button id="splash-remove" type="button" data-i18n="splash_remove">Eigenes Bild entfernen</button></div></div>
 <div class="splash-designer-divider" id="splash-designer-divider" hidden></div>
@@ -541,8 +617,24 @@
    <select name="language" id="box-language-select">
     <option value="de">Deutsch</option>
     <option value="en">English</option>
+    <option value="es">Español</option>
+    <option value="fr">Français</option>
+    <option value="it">Italiano</option>
+    <option value="nl">Nederlands</option>
+    <option value="sv">Svenska</option>
+    <option value="cs">Čeština</option>
+    <option value="da">Dansk</option>
+    <option value="el">Ελληνικά</option>
+    <option value="fi">Suomi</option>
+    <option value="nb">Norsk bokmål</option>
+    <option value="pl">Polski</option>
+    <option value="pt">Português</option>
+    <option value="ru">Русский</option>
+    <option value="tr">Türkçe</option>
+    <option value="uk">Українська</option>
    </select>
   </label>
+  <p class="hint" data-i18n="box_language_partial_hint">Deutsch und Englisch sind vollständig. In den anderen Sprachen sind die Texte der Touchoberfläche übersetzt; einzelne Meldungen und Inhalte bleiben deutsch oder englisch.</p>
   <p class="hint" data-i18n="box_language_live_hint">Nach dem Speichern übernimmt das laufende Display die Sprache automatisch innerhalb weniger Sekunden. Kein Neustart nötig.</p>
   <div class="toolbar"><button class="primary scoped-settings-save" type="button" data-settings-scope="box-language" data-i18n="box_language_save">Box-Sprache speichern</button><span id="box-language-status" class="hint" role="status" aria-live="polite"></span></div>
  </fieldset>
@@ -550,6 +642,8 @@
  <fieldset><legend data-i18n="audio">Audio</legend>
   <label><span data-i18n="startup_volume_relative_label">Einschaltlautstärke (% der erlaubten Lautstärke)</span><input name="startup_volume" type="number" min="0" max="100" step="1"></label>
   <label><span data-i18n="max_volume">Maximale Lautstärke</span><input name="max_volume" type="number" min="1" max="100"></label>
+  <label><span data-i18n="loudness_label">Lautstärke angleichen</span><select name="loudness"><option value="" data-i18n="loudness_off">Aus</option><option value="soft" data-i18n="loudness_soft">Sanft</option><option value="strong" data-i18n="loudness_strong">Kräftig</option></select></label>
+  <p class="hint" data-i18n="loudness_hint">Gleicht leise und laute Aufnahmen an, die die Box selbst abspielt. Spotify und Handy sind ausgenommen.</p>
   <label><span data-i18n="volume_step_percent">Lautstärkeschritte (+/−)</span><select name="volume_step_percent"><option value="1">1 %</option><option value="2">2 %</option><option value="5">5 %</option><option value="10">10 %</option></select></label>
   <p class="hint" data-i18n="volume_step_percent_hint">Gilt für Touch, Tasten und Fernsteuerung – als Anteil der erlaubten maximalen Lautstärke. Änderungen gelten ohne Neustart.</p>
   <p id="startup-volume-preview" class="hint" role="status" aria-live="polite"></p>
@@ -626,6 +720,19 @@
   <p class="hint" data-i18n="player_source_badges_hint">Zeigt kleine Anbieter-Symbole auf Albumcovern in der Übersicht, im Player und im Miniplayer. In gemischten Sammlungen erhält jede Folge ihr eigenes Symbol.</p>
   <label><span data-i18n="player_listening_badges">Hörstatus-Badges auf Covern anzeigen</span><select name="player_listening_badges"><option value="off" data-i18n="player_listening_badges_off">Aus</option><option value="on" data-i18n="player_listening_badges_on">Ein</option></select></label>
   <p class="hint" data-i18n="player_listening_badges_hint">Zeigt einen grünen Haken für vollständig gehörte Hörbücher und einen orangefarbenen Fortschrittsring für angefangene Titel. Der Hörverlauf bleibt auch bei deaktivierter Anzeige gespeichert.</p>
+
+  <label><span data-i18n="podcast_pick_new">Neue Podcast-Folgen markieren</span><select id="podcast-new-days" data-admin-no-dirty><option value="0" data-i18n="podcast_pick_off">Aus</option><option value="3" data-i18n="podcast_pick_days3">3 Tage</option><option value="7" data-i18n="podcast_pick_days7">7 Tage</option><option value="14" data-i18n="podcast_pick_days14">14 Tage</option></select></label>
+  <label><span data-i18n="podcast_pick_keep">Stelle in Podcast-Folgen merken für</span><select id="podcast-keep-months" data-admin-no-dirty><option value="0" data-i18n="podcast_pick_forever">Unbegrenzt</option><option value="1" data-i18n="podcast_pick_month1">1 Monat</option><option value="3" data-i18n="podcast_pick_month3">3 Monate</option><option value="6" data-i18n="podcast_pick_month6">6 Monate</option><option value="12" data-i18n="podcast_pick_month12">12 Monate</option></select></label>
+  <p class="hint" data-i18n="podcast_pick_marks_hint">Neu ist, was nach dem Einschalten erschienen und noch nicht angespielt ist. Ältere Positionen bleiben gespeichert, werden aber nicht mehr verwendet.</p>
+  <div id="marks-panel" data-admin-no-dirty><details id="marks-open">
+    <summary data-i18n="marks_title">Alben als gehört oder ungehört markieren</summary>
+    <p class="hint" data-i18n="marks_hint">Gilt für Alben von SD-Karte, NAS, USB und Spotify. „Automatisch“ folgt wieder dem, was wirklich gehört wurde.</p>
+    <label><span data-i18n="marks_profile">Für</span><select id="marks-profile"></select></label>
+    <label><span data-i18n="marks_search">Album oder Ordner suchen</span><input id="marks-search" type="search" maxlength="100"></label>
+    <p id="marks-count" class="hint" role="status"></p>
+    <ul id="marks-list" class="marks-list"></ul>
+    <div class="button-row"><button type="button" id="marks-all-heard" data-i18n="marks_all_heard">Alle als gehört</button><button type="button" id="marks-all-unheard" data-i18n="marks_all_unheard">Alle als ungehört</button><button type="button" id="marks-all-auto" data-i18n="marks_all_auto">Alle automatisch</button></div>
+  </details></div>
 
   <details id="listening-history-maintenance" class="listening-history-maintenance">
     <summary data-i18n="listening_history_admin_title">Hörverlauf verwalten / zurücksetzen</summary>
@@ -1100,6 +1207,7 @@
  <p class="hint" id="gallery-autosave-status" role="status" aria-live="polite"></p>
  <p class="hint" data-i18n="gallery_service_hint">Eine Touch-Galerie für Fotoalben aus lokalen Ordnern und eingebundenen NAS-Freigaben. Nach dem Aktivieren unter Inhalte → Medien &amp; Kategorien als Medienquelle hinzufügen.</p>
  <label class="toggle"><input name="gallery_enabled" type="checkbox"> <span data-i18n="gallery_service_enabled">Fotogalerie aktivieren</span></label>
+ <div id="gallery-tile-offer" class="connectivity-block" hidden><p class="hint" data-i18n="gallery_tile_missing">Die Galerie ist eingeschaltet, hat aber noch keine Kachel auf dem Display.</p><button type="button" id="gallery-tile-add" data-i18n="gallery_tile_add">Kachel anlegen</button></div>
  <p class="hint" data-i18n="gallery_service_local">Lokal: Ohne eigene Auswahl werden Unterordner unter /srv/mupibox/music/Fotos als Alben erkannt. Unter Lokale Fotoalben auswählen lassen sich auch andere Verzeichnisse wählen.</p>
  <div class="connectivity-block" id="gallery-local-config">
   <div class="section-head">
@@ -1157,6 +1265,26 @@
   </div>
   <p class="hint" data-i18n="gallery_immich_select_hint">Gewünschte Alben auswählen und anschließend die Galerie-Einstellungen speichern. Nicht markierte Alben erscheinen nicht auf dem Touchdisplay.</p>
   <div id="gallery-immich-albums" class="device-list"></div>
+ </div>
+ <div class="connectivity-block" id="gallery-video-config" data-admin-no-dirty>
+  <strong data-i18n="gallery_video_title">Videos in der Fotogalerie</strong>
+  <p class="hint" data-i18n="gallery_video_hint">Zeigt in der Galerie auch Videos aus Ordnern auf der Box, USB und NAS sowie aus Immich und PhotoPrism, ohne Ton. Beim Einschalten lädt die Box dafür ein Videomodul nach; dabei startet die Oberfläche am Display neu. Der Bildschirmschoner bleibt bei Fotos.</p>
+  <label class="toggle"><input id="gallery-video-enabled" type="checkbox"> <span data-i18n="gallery_video_enabled">Videos anzeigen</span></label>
+  <p class="hint" id="gallery-video-status" role="status"></p>
+  <button type="button" id="gallery-video-retry" data-i18n="gallery_video_retry" hidden>Erneut versuchen</button>
+ </div>
+ <div class="connectivity-block" id="gallery-photoprism-config" data-admin-no-dirty>
+  <strong data-i18n="gallery_photoprism_title">PhotoPrism-Fotos</strong>
+  <p class="hint" data-i18n="gallery_photoprism_hint">Zeigt ausgewählte Alben aus PhotoPrism. Lege dort unter Einstellungen › Konto › Apps und Geräte ein App-Passwort an. Private und archivierte Fotos erscheinen nicht.</p>
+  <label class="toggle"><input id="gallery-photoprism-enabled" type="checkbox"> <span data-i18n="gallery_photoprism_enabled">PhotoPrism-Alben anzeigen</span></label>
+  <label><span data-i18n="gallery_photoprism_url">PhotoPrism-Adresse</span><input id="gallery-photoprism-url" type="url" placeholder="http://192.168.1.20:2342" maxlength="300"></label>
+  <label><span data-i18n="gallery_nextcloud_password">App-Passwort (leer lassen, um es zu behalten)</span><input id="gallery-photoprism-password" type="password" autocomplete="new-password" maxlength="200"></label>
+  <p class="hint" id="gallery-photoprism-status" role="status"></p>
+  <div class="toolbar">
+   <button type="button" id="gallery-photoprism-save" data-i18n="gallery_nextcloud_save">Anmelden und speichern</button>
+   <button type="button" id="gallery-photoprism-remove" data-i18n="gallery_nextcloud_remove">Verbindung trennen</button>
+  </div>
+  <div id="gallery-photoprism-albums" class="device-list"></div>
  </div>
  <div class="connectivity-block" id="gallery-nextcloud-config" data-admin-no-dirty>
   <strong data-i18n="gallery_nextcloud_title">Nextcloud-Fotos</strong>
@@ -1677,7 +1805,16 @@
  </tr></thead><tbody id="gpio-pin-table-body"></tbody></table></div>
  <p id="gpio-inventory-note" class="hint" role="status"></p>
 </details>
-<fieldset><legend data-i18n="rfid_title">RFID</legend><label class="toggle"><input name="rfid_enabled" type="checkbox"> <span data-i18n="rfid_enable">RFID aktivieren</span></label><label><span data-i18n="rfid_debounce">Entprellzeit (ms)</span><input name="rfid_debounce_ms" type="number" min="0" max="60000"></label><label class="toggle"><input name="rfid_double_scan_restart" type="checkbox"> <span data-i18n="rfid_double_scan_restart">Zweiter Scan startet von vorne</span></label><p class="hint" data-i18n="rfid_double_scan_restart_hint">Optional: Erste Karte/Barcode startet an der letzten Position. Dieselbe Karte innerhalb von 10 Sekunden erneut scannen: das Medium beginnt von vorne. Andere Karten oder ein längerer Abstand starten eine neue Folge. Zwischen zwei Scans Karte kurz entfernen.</p><label><span data-i18n="rfid_remove_action">Karte vom Reader nehmen</span><select name="rfid_remove_action"><option value="" data-i18n="rfid_remove_none">Nichts tun</option><option value="pause" data-i18n="rfid_remove_pause">Pause</option><option value="stop" data-i18n="rfid_remove_stop">Stopp</option></select></label><p class="hint" data-i18n="rfid_remove_hint">Gilt nur für das, was die Karte selbst gestartet hat. Nach „Pause“ geht es beim Wiederauflegen an derselben Stelle weiter. Nur mit PN532-, RC522- und PN5180-Readern; USB-Tastatur-Reader melden das Abnehmen nicht. Mit „Pause“ setzt das erneute Auflegen fort; „Zweiter Scan startet von vorne“ greift dann nur, wenn die Karte weniger als eine Sekunde abgehoben war.</p><label><span data-i18n="rfid_player_display">Player beim Auflegen einer Medienkarte</span><select name="rfid_open_now_playing"><option value="mini" data-i18n="rfid_player_mini">Mini-Player (bisheriges Verhalten)</option><option value="full" data-i18n="rfid_player_full">Vollbild-Player („Jetzt spielt“)</option></select></label><label><span data-i18n="rfid_reader_type">Reader-Typ</span><select id="rfid-reader-type"><option value="hid-keyboard-wedge" data-i18n="rfid_reader_type_hid">USB RFID (HID / Neuftech)</option><option value="pn532-uart" data-i18n="rfid_reader_type_pn532">PN532 USB (UART / 13,56 MHz) · Hardware ungetestet</option><option value="pn532-gpio-uart" data-i18n="rfid_reader_type_pn532_gpio_uart">PN532 GPIO UART (GPIO14/15) · Hardware ungetestet</option><option value="pn532-spi" data-i18n="rfid_reader_type_pn532_spi">PN532 SPI0 (GPIO8–11) · Hardware ungetestet</option><option value="pn532-i2c" data-i18n="rfid_reader_type_pn532_i2c">PN532 I²C1 (GPIO2/3) · Hardware ungetestet</option><option value="pn5180-spi" data-i18n="rfid_reader_type_pn5180">PN5180 SPI0 (ISO 14443 A + 15693) · Hardware ungetestet</option><option value="rc522-spi" data-i18n="rfid_reader_type_rc522">RC522 SPI0 (3,3 V) · Hardware ungetestet</option></select></label><div id="rfid-pn5180-pins" hidden><label><span data-i18n="rfid_busy_pin">GPIO für BUSY (BCM)</span><input name="rfid_busy_pin" type="number" min="2" max="27" placeholder="25"></label><label><span data-i18n="rfid_reset_pin">GPIO für RST (BCM)</span><input name="rfid_reset_pin" type="number" min="2" max="27" placeholder="23"></label></div><p id="rfid-reader-type-hint" class="hint" data-i18n="rfid_reader_type_hid_hint">USB-HID-Reader übertragen die Karten-ID wie eine Tastatur.</p><div class="toolbar"><button id="rfid-detect" type="button" data-i18n="rfid_detect">Reader suchen</button><select id="rfid-candidates"></select><button id="rfid-connect" type="button" data-i18n="rfid_connect">Verbinden</button><button id="rfid-disconnect" type="button" data-i18n="rfid_disconnect">Trennen</button></div><div id="rfid-status" class="status-grid"></div><p class="hint"><span data-i18n="rfid_manage_hint">Karten und Aktionen verwalten:</span><button type="button" id="rfid-open-cards" data-i18n="rfid_open_cards">RFID-Karten öffnen</button></p><div class="toolbar"><button class="primary scoped-settings-save" type="button" data-settings-scope="rfid" data-i18n="rfid_save_settings">RFID-Einstellungen speichern</button></div></fieldset>
+<fieldset id="ble-reader-settings" data-admin-no-dirty><legend data-i18n="ble_reader_title">Kartenleser über Funk</legend>
+  <p class="hint" data-i18n="ble_reader_hint">Für den Funk-Leser der MuPiBox Classic (ESP32 mit PN5180), ohne neu zu flashen. Er arbeitet neben einem angeschlossenen Leser. Bluetooth muss eingeschaltet sein.</p>
+  <label class="toggle"><input type="checkbox" id="ble-reader-enabled"> <span data-i18n="ble_reader_enabled">Funk-Leser verwenden</span></label>
+  <label><span data-i18n="ble_reader_key">Gemeinsamer Schlüssel (SHARED_KEY)</span><input type="text" id="ble-reader-key" autocomplete="off" spellcheck="false" maxlength="128"></label>
+  <p class="hint" data-i18n="ble_reader_key_hint">Derselbe Text wie in der config.h des Lesers, mindestens 16 Zeichen. Er wird nach dem Speichern nicht mehr angezeigt.</p>
+  <button type="button" id="ble-reader-new-key" data-i18n="ble_reader_new_key">Neuen Schlüssel erzeugen</button>
+  <button type="button" id="ble-reader-save" data-i18n="save">Speichern</button>
+  <p id="ble-reader-status" class="hint" role="status"></p>
+ </fieldset>
+<fieldset><legend data-i18n="rfid_title">RFID</legend><label class="toggle"><input name="rfid_enabled" type="checkbox"> <span data-i18n="rfid_enable">RFID aktivieren</span></label><label><span data-i18n="rfid_debounce">Entprellzeit (ms)</span><input name="rfid_debounce_ms" type="number" min="0" max="60000"></label><label class="toggle"><input name="rfid_double_scan_restart" type="checkbox"> <span data-i18n="rfid_double_scan_restart">Zweiter Scan startet von vorne</span></label><p class="hint" data-i18n="rfid_double_scan_restart_hint">Optional: Erste Karte/Barcode startet an der letzten Position. Dieselbe Karte innerhalb von 10 Sekunden erneut scannen: das Medium beginnt von vorne. Andere Karten oder ein längerer Abstand starten eine neue Folge. Zwischen zwei Scans Karte kurz entfernen.</p><label><span data-i18n="rfid_remove_action">Karte vom Reader nehmen</span><select name="rfid_remove_action"><option value="" data-i18n="rfid_remove_none">Nichts tun</option><option value="pause" data-i18n="rfid_remove_pause">Pause</option><option value="stop" data-i18n="rfid_remove_stop">Stopp</option></select></label><p class="hint" data-i18n="rfid_remove_hint">Gilt nur für das, was die Karte selbst gestartet hat. Nach „Pause“ geht es beim Wiederauflegen an derselben Stelle weiter. Nur mit PN532-, RC522- und PN5180-Readern; USB-Tastatur-Reader melden das Abnehmen nicht. Mit „Pause“ setzt das erneute Auflegen fort; „Zweiter Scan startet von vorne“ greift dann nur, wenn die Karte weniger als eine Sekunde abgehoben war.</p><label><span data-i18n="rfid_player_display">Player beim Auflegen einer Medienkarte</span><select name="rfid_open_now_playing"><option value="mini" data-i18n="rfid_player_mini">Mini-Player (bisheriges Verhalten)</option><option value="full" data-i18n="rfid_player_full">Vollbild-Player („Jetzt spielt“)</option></select></label><label><span data-i18n="rfid_slot">Leser einrichten</span><select id="rfid-slot"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label><p class="hint" data-i18n="rfid_slot_hint">Bis zu drei Leser gleichzeitig, jeder an einem eigenen Anschluss. Eine Karte zur Zeit je Leser. USB- und Chip-Leser lesen dieselbe Karte mit verschiedenen Nummern: Lerne Karten am Leser an, an dem sie benutzt werden.</p><label><span data-i18n="rfid_reader_type">Reader-Typ</span><select id="rfid-reader-type"><option value="hid-keyboard-wedge" data-i18n="rfid_reader_type_hid">USB RFID (HID / Neuftech)</option><option value="pn532-uart" data-i18n="rfid_reader_type_pn532">PN532 USB (UART / 13,56 MHz) · Hardware ungetestet</option><option value="pn532-gpio-uart" data-i18n="rfid_reader_type_pn532_gpio_uart">PN532 GPIO UART (GPIO14/15) · Hardware ungetestet</option><option value="pn532-spi" data-i18n="rfid_reader_type_pn532_spi">PN532 SPI0 (GPIO8–11) · Hardware ungetestet</option><option value="pn532-i2c" data-i18n="rfid_reader_type_pn532_i2c">PN532 I²C1 (GPIO2/3) · Hardware ungetestet</option><option value="pn5180-spi" data-i18n="rfid_reader_type_pn5180">PN5180 SPI0 (ISO 14443 A + 15693) · Hardware ungetestet</option><option value="rc522-spi" data-i18n="rfid_reader_type_rc522">RC522 SPI0 (3,3 V) · Hardware ungetestet</option></select></label><div id="rfid-pn5180-pins" hidden><label><span data-i18n="rfid_busy_pin">GPIO für BUSY (BCM)</span><input name="rfid_busy_pin" type="number" min="2" max="27" placeholder="25"></label><label><span data-i18n="rfid_reset_pin">GPIO für RST (BCM)</span><input name="rfid_reset_pin" type="number" min="2" max="27" placeholder="23"></label></div><div id="rfid-extra-pins" hidden><label><span data-i18n="rfid_busy_pin">GPIO für BUSY (BCM)</span><input id="rfid-extra-busy" type="number" min="2" max="27"></label><label><span data-i18n="rfid_reset_pin">GPIO für RST (BCM)</span><input id="rfid-extra-reset" type="number" min="2" max="27"></label></div><p id="rfid-reader-type-hint" class="hint" data-i18n="rfid_reader_type_hid_hint">USB-HID-Reader übertragen die Karten-ID wie eine Tastatur.</p><div class="toolbar"><button id="rfid-detect" type="button" data-i18n="rfid_detect">Reader suchen</button><select id="rfid-candidates"></select><button id="rfid-connect" type="button" data-i18n="rfid_connect">Verbinden</button><button id="rfid-disconnect" type="button" data-i18n="rfid_disconnect">Trennen</button></div><div id="rfid-status" class="status-grid"></div><div id="rfid-more"></div><p class="hint"><span data-i18n="rfid_manage_hint">Karten und Aktionen verwalten:</span><button type="button" id="rfid-open-cards" data-i18n="rfid_open_cards">RFID-Karten öffnen</button></p><div class="toolbar"><button class="primary scoped-settings-save" type="button" data-settings-scope="rfid" data-i18n="rfid_save_settings">RFID-Einstellungen speichern</button></div></fieldset>
  <fieldset><legend data-i18n="buttons_title">Hardwaretasten &amp; LEDs</legend><label class="toggle"><input name="buttons_enabled" type="checkbox"> <span data-i18n="buttons_enable">Hardwaretasten aktivieren</span></label><p class="hint" data-i18n="buttons_hint">GPIO-Nummern (BCM), keine feste Hardware vorausgesetzt.</p><div id="buttons-grid" class="profile-grid"></div><p class="hint" data-i18n="buttons_pwm_shared_hint">Tasten-LEDs und Power-LED können über GPIO12/13 mit Hardware-PWM gedimmt werden. Die Power-LED wird unter Hardware → Stromversorgung &amp; Power konfiguriert.</p><p><a href="#hardware/fan" data-i18n="buttons_pwm_open">Hardware-PWM-Einstellungen öffnen</a></p><div class="toolbar"><button class="primary scoped-settings-save" type="button" data-settings-scope="buttons" data-i18n="buttons_save_settings">Hardwaretasten speichern</button></div></fieldset>
  <fieldset><legend data-i18n="rotary_title">Lautstärke-Drehregler</legend>
   <label class="toggle"><input name="rotary_enabled" type="checkbox"> <span data-i18n="rotary_enable">Drehregler aktivieren</span></label>
@@ -1707,6 +1844,12 @@
   <p class="hint" data-i18n="rotary_press_power_hint">Standby kann per Knopfdruck wieder geweckt werden. Nach einem vollständigen Herunterfahren ist Einschalten nur mit geeigneter zusätzlicher Hardware möglich (z. B. MuPiHAT oder OnOffShim).</p>
   <label class="toggle"><input name="rotary_invert_direction" type="checkbox"> <span data-i18n="rotary_invert">Drehrichtung umkehren</span></label>
   <div class="toolbar"><button class="primary scoped-settings-save" type="button" data-settings-scope="rotary" data-i18n="rotary_save">Drehregler speichern</button></div>
+ </fieldset>
+ <fieldset id="inputs-panel" data-admin-no-dirty>
+  <legend data-i18n="inputs_title">Frei belegbare Taster und Drehregler</legend>
+  <p class="hint" data-i18n="inputs_hint">Zusätzlich zu den festen Tasten und dem Lautstärkeregler oben: Jeder Anschluss bekommt eigene Aktionen für kurz und lang. Änderungen gelten sofort, ohne Neustart.</p>
+  <div id="inputs-body"></div>
+  <div class="toolbar"><button id="inputs-save" class="primary" type="button" disabled data-i18n="inputs_save">Taster speichern</button><span id="inputs-message" class="hint" role="status" aria-live="polite"></span></div>
  </fieldset>
  <fieldset><legend data-i18n="fan_title">Lüfter</legend>
   <div class="fan-settings-stack">
@@ -1746,6 +1889,17 @@
   </div>
  </fieldset>
  <fieldset><legend data-i18n="bluetooth">Bluetooth</legend><label class="toggle"><input name="bluetooth_enabled" type="checkbox"> <span data-i18n="bluetooth_enabled">Bluetooth aktiv</span></label><div class="toolbar"><button id="scan-bluetooth" type="button" data-i18n="scan_bluetooth">Geräte suchen</button></div><div id="bluetooth-status" class="bt-status" role="status" aria-live="polite" hidden><span class="bt-spinner" hidden></span><div class="bt-status-content"><span id="bluetooth-status-text"></span><div id="bluetooth-progress" class="bt-progress" hidden><span></span></div></div></div><p id="bluetooth-list-label" class="bt-list-label" data-i18n="bluetooth_paired_devices">Gekoppelte / verbundene Geräte</p><div id="bluetooth-devices" class="device-list"></div><div id="bluetooth-discovery" hidden><p class="bt-list-label" data-i18n="bluetooth_found_devices">Gefundene Geräte</p><div id="bluetooth-discovered-devices" class="device-list"></div></div><p class="hint" data-i18n="bluetooth_controls_hint">Verbundene Bluetooth-Kopfhörer und -Lautsprecher werden automatisch als Audioausgang genutzt, sobald sie in Reichweite sind (gekoppelte, vertraute Geräte verbindet die Box selbst).</p></fieldset>
+ <fieldset id="phone-panel" data-admin-no-dirty>
+  <legend data-i18n="phone_title">Handy-Stream</legend>
+  <p class="hint" data-i18n="phone_hint">Die Box wird zum Bluetooth-Lautsprecher für ein Handy. Lautstärkegrenze, Ruhezeiten und Limits gelten auch dafür. Während der Kopplung kann sich jedes Handy in Reichweite koppeln.</p>
+  <label class="toggle"><input id="phone-enabled" type="checkbox" disabled> <span data-i18n="phone_enabled">Handy-Stream erlauben</span></label>
+  <label><span data-i18n="phone_minutes">Kopplung offen für (Minuten)</span><select id="phone-minutes" disabled><option value="1">1</option><option value="2">2</option><option value="5">5</option></select></label>
+  <p id="phone-state" class="hint" role="status" aria-live="polite"></p>
+  <div class="toolbar"><button id="phone-pair" type="button" disabled data-i18n="phone_pair_start">Handy koppeln</button></div>
+  <div id="phone-list"></div>
+  <p class="hint" data-i18n="phone_rollback_hint">Ein entferntes Handy vergisst die Box nicht von selbst: Lösche sie auch dort. Entferne alle Handys, bevor du auf eine ältere Version zurückgehst.</p>
+  <p id="phone-message" class="hint" role="status" aria-live="polite"></p>
+ </fieldset>
  <fieldset id="remote-panel"><legend data-i18n="remote_title"></legend>
  <p class="hint" data-i18n="remote_hint"></p>
  <p id="remote-status" role="status" aria-live="polite"></p>
@@ -1882,6 +2036,7 @@
  <div class="toolbar"><button type="button" id="parent-profile-save" data-i18n="profile_rename">Rename profile</button><button type="button" id="parent-profile-delete" class="danger" data-i18n="parent_profiles_delete">Delete inactive profile</button></div></div>
  <fieldset><legend data-i18n="profile_create">Create profile</legend>
  <label><span data-i18n="profile_new_name">New profile name</span><input id="parent-profile-new-name" maxlength="40" autocomplete="off"></label>
+ <label><span data-i18n="children_start">Bibliothek zum Start</span><select id="parent-profile-create-library"><option value="" data-i18n="children_start_all">Alles, was auf der Box ist</option><option value="empty" data-i18n="children_start_empty">Eigene: nur die eigenen Dateien</option><option value="box" data-i18n="children_start_box">Eigene: Kopie vom Bestand der Box</option></select></label>
  <button type="button" id="parent-profile-create" class="primary" data-i18n="profile_create">Create profile</button>
  <p id="parent-profile-count" class="hint" role="status"></p></fieldset>
  <div class="row-grid"><label><span data-i18n="parent_profiles_day">Weekday</span><select id="parent-profile-day"><option value="mon">Mon</option><option value="tue">Tue</option><option value="wed">Wed</option><option value="thu">Thu</option><option value="fri">Fri</option><option value="sat">Sat</option><option value="sun">Sun</option></select></label>
@@ -1926,6 +2081,11 @@
  <p class="hint" data-i18n="parent_profile_quiet_hint">Additional quiet times for this profile. Box-wide rules still apply.</p>
  <div id="parent-profile-quiet-windows"></div>
  <div class="toolbar"><button type="button" id="parent-profile-quiet-add" data-i18n="parental_add_quiet">Add quiet time</button><button type="button" id="parent-profile-quiet-save" data-i18n="parent_profile_quiet_save">Save profile quiet times</button></div>
+ </fieldset>
+ <fieldset id="children-panel" data-admin-no-dirty hidden>
+ <legend data-i18n="children_title">Bibliothek dieses Kindes</legend>
+ <div id="children-body"></div>
+ <p id="children-message" class="hint" role="status" aria-live="polite"></p>
  </fieldset>
  <fieldset id="parent-profile-library">
  <legend data-i18n="parent_library_title">Profile media library</legend>
@@ -2023,6 +2183,17 @@
   <legend data-i18n="parental_stop_title">Sperrverhalten</legend>
   <label><span data-i18n="parental_fade_out">Sanft ausblenden vor Sperre (Sekunden)</span><input name="parental_fade_out_seconds" type="number" min="1" max="120" step="1"></label>
   <p class="hint" data-i18n="parental_fade_hint">Kurz vor einer planbaren Sperre wird die Lautstärke langsam abgesenkt. Standard: 20 Sekunden.</p>
+  <div class="row-grid parental-time-grid">
+   <label><span data-i18n="limit_end_label">Wenn die Hörzeit aufgebraucht ist</span><select name="parental_limit_end"><option value="" data-i18n="limit_end_stop">Sofort stoppen</option><option value="track" data-i18n="limit_end_track">Titel zu Ende spielen</option><option value="queue" data-i18n="limit_end_queue">Album zu Ende spielen</option></select></label>
+   <label><span data-i18n="limit_end_max">Höchstens noch (Minuten)</span><input name="parental_limit_end_max" type="number" min="1" max="180" step="1"></label>
+  </div>
+  <div class="row-grid parental-time-grid">
+   <label><span data-i18n="quiet_end_label">Wenn eine Ruhezeit beginnt</span><select name="parental_quiet_end"><option value="" data-i18n="limit_end_stop">Sofort stoppen</option><option value="track" data-i18n="limit_end_track">Titel zu Ende spielen</option><option value="queue" data-i18n="limit_end_queue">Album zu Ende spielen</option></select></label>
+   <label><span data-i18n="limit_end_max">Höchstens noch (Minuten)</span><input name="parental_quiet_end_max" type="number" min="1" max="180" step="1"></label>
+  </div>
+  <p class="hint" data-i18n="limit_end_hint">Radio stoppt immer sofort. „Jetzt Ruhe“ und der Sleep-Timer stoppen sofort.</p>
+  <label><span data-i18n="day_start_label">Ein neuer Tag beginnt um (Uhr)</span><input name="parental_day_start_hour" type="number" min="0" max="23" step="1"></label>
+  <p class="hint" data-i18n="day_start_hint">Zu dieser Stunde beginnen Hörzeit und App-Zeit von vorn. 0 ist Mitternacht.</p>
  </fieldset>
  <fieldset>
   <legend data-i18n="parental_provider_title">Medienquellen sperren</legend>
@@ -2035,6 +2206,7 @@
    <label class="toggle parental-provider-option"><input type="checkbox" data-parental-provider="local-library"><img src="/admin/icons/providers/local-media.svg" alt=""><span data-i18n="source_local">Lokale Medien</span></label>
    <label class="toggle parental-provider-option"><input type="checkbox" data-parental-provider="music-assistant"><img src="/admin/icons/providers/music-assistant.svg" alt=""><span>Music Assistant</span></label>
    <label class="toggle parental-provider-option"><input type="checkbox" data-parental-provider="nas-library"><img src="/admin/icons/providers/nas.svg" alt=""><span>NAS</span></label>
+   <label class="toggle parental-provider-option"><input type="checkbox" data-parental-provider="phone"><img src="/admin/icons/providers/phone.svg" alt=""><span data-i18n="source_phone">Handy-Stream</span></label>
    <label class="toggle parental-provider-option"><input type="checkbox" data-parental-provider="piano"><img src="/admin/icons/providers/piano.svg" alt=""><span data-i18n="source_piano">Piano</span></label>
    <label class="toggle parental-provider-option"><input type="checkbox" data-parental-provider="tonstudio"><img src="/admin/icons/providers/tonstudio.svg" alt=""><span data-i18n="source_tonstudio">Tonstudio</span></label>
    <label class="toggle parental-provider-option"><input type="checkbox" data-parental-provider="games"><img src="/admin/icons/providers/games.svg" alt=""><span data-i18n="source_games">Spiele</span></label>
@@ -2208,6 +2380,7 @@
 <section id="maintenance-view" data-admin-view="maintenance" hidden><h1 data-i18n="maintenance">Wartung</h1>
 <fieldset id="diagnostics-fieldset" data-admin-subview="diagnostics">
  <legend data-i18n="diagnostics_title">Diagnose / Fehler melden</legend>
+   <p id="power-status" role="status" hidden></p>
  <p class="hint" data-i18n="diagnostics_intro">Melde Fehler auf GitHub. Lade die Diagnose-ZIP möglichst vor einem Neustart herunter, prüfe sie auf private Daten und halte sie zur privaten Weitergabe auf Anfrage bereit.</p>
  <div class="row-grid">
   <div>
@@ -2381,6 +2554,8 @@
      <option value="ard-sounds-episode" data-i18n="rfid_target_ard_episode">ARD-Sounds-Folge</option>
      <option value="audible-book" data-i18n="rfid_target_audible_book">Audible-Hörbuch</option>
      <option value="audiobookshelf-book" data-i18n="rfid_target_abs_book">Audiobookshelf-Hörbuch</option>
+     <option value="jellyfin-item">Jellyfin (album:ID, playlist:ID, track:ID)</option>
+     <option value="local-artist" data-i18n="rfid_extra_target_artist">Ordner mit mehreren Alben</option>
     </select></label>
     <label><span data-i18n="rfid_target_id">Ziel-ID</span><input id="rfid-target-id" placeholder="z. B. Ordner- oder Spotify-ID" data-i18n-placeholder="rfid_target_placeholder"></label>
    </div>
@@ -2393,6 +2568,14 @@
       <option value="previous" data-i18n="rfid_action_previous">Vorheriger Titel</option>
       <option value="volume_up" data-i18n="rfid_action_up">Lauter</option>
       <option value="volume_down" data-i18n="rfid_action_down">Leiser</option>
+      <option value="restart" data-i18n="remote_action_restart">Titel von vorn</option>
+      <option value="forward" data-i18n="remote_action_forward">Vorspulen</option>
+      <option value="rewind" data-i18n="remote_action_rewind">Zurückspulen</option>
+      <option value="shuffle" data-i18n="remote_action_shuffle">Zufall ein/aus</option>
+      <option value="repeat" data-i18n="remote_action_repeat">Wiederholen umschalten</option>
+      <option value="stop" data-i18n="remote_action_stop">Stoppen</option>
+      <option value="output_switch" data-i18n="remote_action_output_switch">Audioausgang wechseln</option>
+      <option value="show_address" data-i18n="remote_action_show_address">Adresse der Box anzeigen</option>
       <option value="poweroff" data-i18n="rfid_action_poweroff">Ausschalten</option>
      </select></label>
    </div>
@@ -2422,6 +2605,26 @@
   </div>
   <p id="rfid-card-count" class="hint"></p>
   <div id="rfid-bindings" class="rfid-card-list"></div>
+ </fieldset>
+ <fieldset id="rfid-albums" data-admin-no-dirty>
+  <legend data-i18n="rfid_extra_dial">Alben per Drehregler</legend>
+  <p class="hint" data-i18n="rfid_extra_dial_hint">Eine Karte für einen Ordner mit mehreren Alben spielt das gewählte Album. Ein Drehregler mit den Funktionen „Nächstes Album“, „Voriges Album“ und „Album abspielen“ wählt für dieses Mal ein anderes.</p>
+  <label><span data-i18n="rfid_extra_window">Nach dem Auflegen aktiv (Sekunden, 0 = immer)</span><input id="rfid-album-window" type="number" min="0" max="120" step="1"></label>
+ </fieldset>
+ <fieldset id="rfid-notes" data-admin-no-dirty>
+  <legend data-i18n="rfid_extra_notes">Gesprochene Hinweise</legend>
+  <p class="hint" data-i18n="rfid_extra_notes_hint">Die Box sagt, warum eine Karte nichts abspielt. In Ruhezeiten, nach dem Limit und stumm geschaltet bleibt sie still. Ein leeres Feld spricht den Standardsatz.</p>
+  <p id="rfid-notes-speech" class="hint" hidden data-i18n="rfid_extra_notes_speech">Dafür muss zuerst die Sprachausgabe eingerichtet sein.</p>
+  <div id="rfid-notes-list"></div>
+  <div class="toolbar"><button id="rfid-notes-save" type="button" disabled data-i18n="rfid_extra_notes_save">Hinweise speichern</button></div>
+ </fieldset>
+ <fieldset id="rfid-table" data-admin-no-dirty>
+  <legend data-i18n="rfid_extra_table">Kartenliste als Tabelle</legend>
+  <p class="hint" data-i18n="rfid_extra_table_hint">CSV-Datei für Excel oder LibreOffice. Belohnungskarten sind nicht enthalten. Beim Einlesen siehst du erst eine Vorschau.</p>
+  <input id="rfid-table-file" type="file" accept=".csv,text/csv,text/plain" hidden>
+  <div class="toolbar"><button id="rfid-table-export" type="button" data-i18n="rfid_extra_export">Tabelle speichern</button><button id="rfid-table-import" type="button" data-i18n="rfid_extra_import">Tabelle einlesen</button></div>
+  <p id="rfid-table-result" class="hint" role="status" aria-live="polite"></p>
+  <button id="rfid-table-apply" type="button" hidden data-i18n="rfid_extra_apply">Jetzt übernehmen</button>
  </fieldset>
 </section>
 
@@ -2457,8 +2660,24 @@
  <p id="cd-tags-status" role="status" aria-live="polite"></p>
 </div>
 <label><input id="cd-import-confirm" type="checkbox"> <span data-i18n="cd_import_confirm">Ich bestätige, dass diese CD ungeschützt ist und ich sie kopieren darf.</span></label>
-<div class="toolbar"><button id="cd-import-start" type="button" disabled data-i18n="cd_import_start">CD als WAV importieren</button><button id="cd-import-cancel" type="button" disabled data-i18n="cd_import_cancel">Abbrechen</button></div>
-</details><div id="admin-library-browser"></div></section>
+<label><span data-i18n="cd_import_format">Dateiformat</span><select id="cd-import-format" data-admin-no-dirty><option value="wav">WAV</option></select></label>
+<div class="toolbar"><button id="cd-import-start" type="button" disabled data-i18n="cd_import_start">CD importieren</button><button id="cd-import-cancel" type="button" disabled data-i18n="cd_import_cancel">Abbrechen</button></div>
+</details><div id="coversearch-panel" data-admin-no-dirty><details id="coversearch-open">
+  <summary data-i18n="coversearch_title">Cover online suchen</summary>
+  <p class="hint" data-i18n="coversearch_hint">Für Alben ohne eigenes Bild von SD-Karte oder NAS. Dafür werden die Ordnernamen (Album und übergeordneter Ordner) an Apple (iTunes) und Deezer geschickt, die dabei auch die Internet-Adresse der Box sehen. Übernommen wird nur ein eindeutiger Treffer.</p>
+  <label class="toggle"><input type="checkbox" id="coversearch-enabled"> <span data-i18n="coversearch_enabled">Cover online suchen</span></label>
+  <label class="toggle"><input type="checkbox" id="coversearch-file"> <span data-i18n="coversearch_file">Auch als cover.jpg im Albumordner speichern (nur SD-Karte, nie über vorhandene Dateien)</span></label>
+  <div class="button-row"><button type="button" id="coversearch-now" data-i18n="coversearch_now">Jetzt suchen</button><button type="button" id="coversearch-none" data-i18n="coversearch_retry_none">Ohne Treffer erneut suchen</button><button type="button" id="coversearch-rejected" data-i18n="coversearch_retry_rejected">Verworfene erneut suchen</button></div>
+  <p id="coversearch-status" class="hint" role="status"></p>
+  <ul id="coversearch-list" class="marks-list coversearch-list"></ul>
+  <h3 data-i18n="coversearch_choose">Cover selbst wählen</h3>
+  <p class="hint" data-i18n="coversearch_choose_hint">Sucht mit deinen Suchworten bei iTunes, Deezer und Open Library.</p>
+  <label><span data-i18n="coversearch_album">Album auf der Box</span><input id="coversearch-album" type="search" maxlength="100"></label>
+  <label><span data-i18n="coversearch_target">Gefundenes Album</span><select id="coversearch-target"></select></label>
+  <label><span data-i18n="coversearch_words">Suchworte</span><input id="coversearch-words" type="search" maxlength="200"></label>
+  <div class="button-row"><button type="button" id="coversearch-offers" data-i18n="coversearch_offers">Bilder suchen</button></div>
+  <ul id="coversearch-grid" class="coversearch-grid"></ul>
+</details></div><div id="admin-library-browser"></div></section>
 <section id="navigation-view" data-admin-view="navigation" hidden><div class="section-head"><div><h1 data-i18n="categories_media">Kategorien und Medien</h1><p data-i18n="content_hint">Medienquellen werden direkt einer Kategorie zugeordnet.</p></div><div class="toolbar"><button id="add-media-global" class="primary" type="button" data-i18n="add_media_global">＋ Medienquelle hinzufügen</button><button id="add-category" type="button" data-i18n="add_category">+ Kategorie</button><button id="rescan-library" type="button" data-i18n="rescan_library">Medienordner neu einlesen</button><button id="content-bulk-open" type="button" data-i18n="bulk_open">Tabelleneditor (Expertenmodus)</button></div></div><div id="content-storage" class="content-storage"></div><p id="rfid-content-hint" class="warning-inline" data-i18n="rfid_content_hint" hidden>RFID ist deaktiviert. Unter Hardware → RFID aktivieren; der Schalter wird sofort gespeichert.</p><div id="navigation-save-bar" class="navigation-save-bar" role="group" aria-label="Speicherstatus" data-i18n-aria-label="navigation_save_status_label"><span id="navigation-save-status" role="status" aria-live="polite"></span><button id="save-navigation" class="primary" type="button" disabled data-i18n="save">Speichern</button></div><section id="content-bulk-panel" class="bulk-editor" hidden aria-labelledby="bulk-edit-heading">
  <div class="bulk-editor-header"><div><h2 id="bulk-edit-heading" data-i18n="bulk_title">Tabelleneditor für Inhalte</h2><p data-i18n="bulk_intro">Kategorien und Medien wie in Excel bearbeiten – mit CSV- und JSON-Ansicht.</p></div><button type="button" id="content-bulk-close" data-i18n="bulk_close">Editor schließen</button></div>
  <p class="hint bulk-editor-help" data-i18n="bulk_hint">Änderungen bleiben Entwürfe. Mit ↑/↓ oder ⋮⋮ verschiebst du Medien, mit dem Kategorie-Dropdown auch in andere Kategorien. Dropdowns passen sich dem Provider an. IDs verbinden Inhalte mit RFID und Sammlungen – nur bewusst ändern.</p>

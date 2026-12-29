@@ -16,6 +16,15 @@ Window {
     // DietPi rotates the boot console, not this EGLFS/Qt Quick scene. Rotate
     // the *scene* so visuals and QML touch hit-testing share one transform.
     property int contentRotation: 0
+    // A mirrored panel ("x" or "y"). The whole window content is flipped, so
+    // popups and touch follow the picture.
+    readonly property string mirror: appLoader.item && appLoader.item.extras ? appLoader.item.extras.mirror || "" : ""
+    property Scale mirrorScale: Scale {
+        origin.x: bootRoot.width / 2
+        origin.y: bootRoot.height / 2
+        xScale: bootRoot.mirror === "x" ? -1 : 1
+        yScale: bootRoot.mirror === "y" ? -1 : 1
+    }
     property bool orientationReady: false
     property bool orientationConfirmed: false
     property int orientationAttempt: 0
@@ -72,7 +81,10 @@ Window {
             orientationRetryTimer.restart()
         }
     }
-    Component.onCompleted: loadOrientation()
+    Component.onCompleted: {
+        contentItem.transform = [mirrorScale]
+        loadOrientation()
+    }
     Timer {
         id: orientationRequestTimeout
         interval: 2000

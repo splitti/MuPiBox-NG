@@ -102,7 +102,7 @@ func TestOfflineEmptyLibraryAndParentalSettings(t *testing.T) {
 	var b bytes.Buffer
 	w := zip.NewWriter(&b)
 	for n, v := range map[string]string{
-		configEntry: `{"mupibox":{"maxVolume":"45","startVolume":"70","ttsLanguage":"de"},"timeout":{"idlePiShutdown":"20","idleDisplayOff":"5"},"playtimeLimit":{"enabled":true,"limitsMinutes":{"mon":30,"tue":30,"wed":30,"thu":30,"fri":30,"sat":60,"sun":60}},"quietHours":{"enabled":true,"schedule":{"mon":[{"from":"20:00","to":"07:00","label":"Nacht"}]}}}`,
+		configEntry: `{"mupibox":{"maxVolume":"45","startVolume":"70","ttsLanguage":"de"},"timeout":{"idlePiShutdown":"20","idleDisplayOff":"5"},"playtimeLimit":{"enabled":true,"resetHour":4,"graceMode":"album","graceMaxMinutes":40,"limitsMinutes":{"mon":30,"tue":30,"wed":30,"thu":30,"fri":30,"sat":60,"sun":60}},"quietHours":{"enabled":true,"schedule":{"mon":[{"from":"20:00","to":"07:00","label":"Nacht"}]}}}`,
 		newLibrary:  `[]`,
 	} {
 		f, e := w.Create(n)
@@ -139,6 +139,9 @@ func TestOfflineEmptyLibraryAndParentalSettings(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	if c := got.ParentalControl; c.DayStartHour != 4 || c.LimitEnd != "queue" || c.LimitEndMaxMinutes != 40 || c.QuietEnd != "track" || c.QuietEndMaxMinutes != 15 {
+		t.Fatalf("end of the limits: %+v", c)
+	}
 	if got.Audio.MaxVolume != 45 || got.Audio.StartupVolume != 45 || !got.ParentalControl.DailyLimitsEnabled || got.ParentalControl.DailyLimitsMinutes["mon"] != 30 || len(got.ParentalControl.QuietWindows) != 1 || len(got.Display.IdleStopped) != 2 || got.Display.IdleStopped[1].AfterSeconds != 900 {
 		t.Fatalf("incorrect settings conversion")
 	}
@@ -162,5 +165,21 @@ func TestOfflineNFC(t *testing.T) {
 	bindings, e := s.ListRFIDBindings()
 	if e != nil || len(bindings) != 1 || bindings[0].TargetID != localID("music/Album") {
 		t.Fatalf("incorrect binding: %+v %v", bindings, e)
+	}
+}
+
+func TestLimitEndTakesTheStrictestUser(t *testing.T) {
+	user := func(hour float64, mode string, minutes float64) userPlan {
+		return userPlan{rules: map[string]any{"playtimeLimit": map[string]any{"enabled": true, "resetHour": hour, "graceMode": mode, "graceMaxMinutes": minutes}}}
+	}
+	var c store.ParentalControlSettings
+	Plan{users: []userPlan{user(5, "album", 20), user(5, "track", 60)}}.applyLimitEnd(&c)
+	if c.LimitEnd != "track" || c.LimitEndMaxMinutes != 20 || c.DayStartHour != 5 || c.QuietEnd != "" {
+		t.Fatalf("%+v", c)
+	}
+	c = store.ParentalControlSettings{}
+	Plan{users: []userPlan{user(5, "stop", 20), user(3, "album", 60)}}.applyLimitEnd(&c)
+	if c.LimitEnd != "" || c.DayStartHour != 0 {
+		t.Fatalf("%+v", c)
 	}
 }

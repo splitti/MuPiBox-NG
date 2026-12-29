@@ -7,12 +7,12 @@ import (
 	"maps"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"mupibox/internal/gpio"
 	"mupibox/internal/remote"
 	"mupibox/internal/rfid"
 	"mupibox/internal/store"
@@ -72,19 +72,15 @@ func (a *API) StartRemote() error {
 
 // onRemoteKey treats a key like the hardware button with the same action.
 func (a *API) onRemoteKey(name string, repeat bool) {
-	if action, ok := remoteButton(name, repeat); ok {
-		a.onButtonPress(action)
+	if remoteRuns(name, repeat) {
+		a.inputDone("remote "+name, a.runInputAction(store.InputAction{Do: name}, "remote control"))
 	}
 }
 
 // remoteButton says whether a key event runs an action; a held key only
 // repeats the volume.
-func remoteButton(name string, repeat bool) (gpio.ButtonAction, bool) {
-	action := gpio.ButtonAction(name)
-	if repeat && action != gpio.ActionVolumeUp && action != gpio.ActionVolumeDown {
-		return "", false
-	}
-	return action, action == gpio.ActionOutputSwitch || transportCommandForButtonAction(action) != ""
+func remoteRuns(name string, repeat bool) bool {
+	return slices.Contains(store.ControlActions, name) && (!repeat || name == "volume_up" || name == "volume_down")
 }
 
 func (a *API) remoteListener() *remote.Listener {
@@ -110,25 +106,37 @@ func (a *API) inputOwnedBy(address, devicePath string) bool {
 	return false
 }
 
-// rfidInputPath is where the RFID reader is now: the open reader, else the
+// rfidInputPaths is where the card readers are now: the open reader, else the
 // stored identity resolved again. The stored event number may be stale.
-func (a *API) rfidInputPath(settings store.RFIDSettings) string {
+func (a *API) rfidInputPaths(settings store.RFIDSettings) []string {
+	saved := []store.RFIDExtraReader{savedFirstReader(settings)}
+	if a.Store != nil {
+		readers, err := a.Store.LoadRFIDExtraReaders()
+		if err != nil {
+			log.Printf("further card readers: %v", err)
+		}
+		saved = append(saved, readers...)
+	}
 	state := a.rfidLazyInit()
 	state.mu.Lock()
-	reader := state.reader
+	slots := state.slots
 	state.mu.Unlock()
-	if reader != nil {
-		return reader.Info().DevicePath
+	var paths []string
+	for _, r := range saved {
+		if reader := slots[r.Slot-1].reader; reader != nil {
+			paths = append(paths, reader.Info().DevicePath)
+			continue
+		}
+		identity := rfid.DeviceIdentity(r.Identity)
+		if identity.Empty() {
+			paths = append(paths, r.DevicePath)
+			continue
+		}
+		if path, found, err := rfid.ResolveDeviceIdentity(a.rfidSysfsRoot(), a.rfidByIDRoot(), identity, a.otherReaderPaths(r.Slot-1)...); err == nil && found {
+			paths = append(paths, path)
+		}
 	}
-	identity := rfid.DeviceIdentity(settings.SelectedReaderIdentity)
-	if identity.Empty() {
-		return settings.SelectedReaderDevicePath
-	}
-	path, found, err := rfid.ResolveDeviceIdentity(a.rfidSysfsRoot(), a.rfidByIDRoot(), identity)
-	if err != nil || !found {
-		return ""
-	}
-	return path
+	return paths
 }
 
 func (a *API) registerRemoteRoutes(mux *http.ServeMux) {
@@ -177,7 +185,7 @@ func (a *API) putRemote(w http.ResponseWriter, r *http.Request) {
 		problem(w, 500, err)
 		return
 	}
-	if box.RFID.Enabled && a.inputOwnedBy(v.Address, a.rfidInputPath(box.RFID)) {
+	if box.RFID.Enabled && slices.ContainsFunc(a.rfidInputPaths(box.RFID), func(path string) bool { return a.inputOwnedBy(v.Address, path) }) {
 		problem(w, 409, errors.New("remote_error_rfid"))
 		return
 	}

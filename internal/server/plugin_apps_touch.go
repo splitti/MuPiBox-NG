@@ -463,6 +463,12 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		a.pluginCommunityLinks(w, input.Method, input.Payload)
+	case "football.data":
+		if id != "community.mupi-football" || !allowed("football") || !allowed("storage") {
+			problem(w, 403, errors.New("football permission not granted"))
+			return
+		}
+		a.handlePluginFootball(w, r, manager, id, input.Payload)
 	case "weather.forecast":
 		if id != "community.mupi-weather" || !allowed("weather") || !allowed("storage") {
 			problem(w, 403, errors.New("weather permission not granted"))

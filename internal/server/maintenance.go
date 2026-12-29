@@ -115,6 +115,8 @@ type backupSection struct {
 var userStateFiles = map[string]bool{
 	"custom-splash.jpg": true, "splash-designer.json": true, "splash-designer-background.jpg": true,
 	"app-background-custom.jpg": true, "app-icon.png": true,
+	"own-update.jpg": true, "own-goodbye.jpg": true, "own-battery.jpg": true,
+	"oled-boot.png": true, "oled-idle.png": true, "oled-update.png": true, "oled-rest.png": true,
 }
 
 func (a *API) backupSections() []backupSection {
@@ -844,6 +846,10 @@ func (a *API) restoreBackup(w http.ResponseWriter, r *http.Request) {
 		problem(w, 500, fmt.Errorf("create safety backup: %w", err))
 		return
 	}
+	var children []keptChild
+	if !contentsOnly {
+		children = a.keepChildren(time.Now())
+	}
 	revert := func() {
 		if err := a.swapDatabase(func() error { return a.Store.RestoreSnapshot(safety) }); err != nil {
 			log.Printf("restore: cannot return to the state before: %v", err)
@@ -887,6 +893,7 @@ func (a *API) restoreBackup(w http.ResponseWriter, r *http.Request) {
 		}
 		restored[entry.section.name]++
 	}
+	a.binMissingChildren(children)
 	apps := a.restoreApps(&plan.apps)
 	if includeMedia {
 		if err = a.rescanLibrary(); err != nil {

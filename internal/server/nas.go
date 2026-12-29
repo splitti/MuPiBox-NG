@@ -671,7 +671,7 @@ func (a *API) nasLibraryItems(row HomeRowConfig) []HomeItem {
 
 	items := make([]HomeItem, 0, len(folders))
 	for _, f := range folders {
-		items = append(items, HomeItem{ID: f.ID, Kind: "local-folder", Title: f.Name, Subtitle: trackCountLabel(language, len(f.Tracks)), Cover: f.Cover, ModifiedAt: f.ModifiedAt, ResumePolicy: "position", Provider: "nas-library", OfflineAvailable: false, Command: coreFolderCommand(f.ID), Capabilities: CapabilitiesForKind("local-folder"), SpeechSourceType: "library-folder", SpeechSourceRef: f.ID})
+		items = append(items, HomeItem{ID: f.ID, Kind: "local-folder", Title: f.Name, Subtitle: trackCountLabel(language, len(f.Tracks)), Cover: a.chosenFolderCover(f), ModifiedAt: f.ModifiedAt, ResumePolicy: "position", Provider: "nas-library", OfflineAvailable: false, Command: coreFolderCommand(f.ID), Capabilities: CapabilitiesForKind("local-folder"), SpeechSourceType: "library-folder", SpeechSourceRef: f.ID})
 	}
 	return items
 }
@@ -768,7 +768,7 @@ func (a *API) nasBrowseChildrenSorted(sourceRef, relative, mode string) (nasBrow
 		cmd := coreFolderCommand(direct.ID)
 		resp.Items = append(resp.Items, nasBrowseItem{
 			ProviderType: "local-folder", ProviderID: direct.ID, ProviderURI: sourceRef,
-			Name: direct.Name, Subtitle: trackCountLabel(language, len(direct.Tracks)), Cover: direct.Cover, ModifiedAt: direct.ModifiedAt,
+			Name: direct.Name, Subtitle: trackCountLabel(language, len(direct.Tracks)), Cover: a.chosenFolderCover(direct), ModifiedAt: direct.ModifiedAt,
 			Capabilities: CapabilitiesForKind("local-folder"), Command: &cmd,
 			SpeechSourceType: "library-folder", SpeechSourceRef: direct.ID,
 		})
@@ -802,7 +802,7 @@ func (a *API) nasBrowseChildrenSorted(sourceRef, relative, mode string) (nasBrow
 			cmd := coreFolderCommand(direct.ID)
 			resp.Items = append(resp.Items, nasBrowseItem{
 				ProviderType: "local-folder", ProviderID: direct.ID, ProviderURI: sourceRef,
-				Name: direct.Name, Subtitle: trackCountLabel(language, len(direct.Tracks)), Cover: direct.Cover, ModifiedAt: direct.ModifiedAt,
+				Name: direct.Name, Subtitle: trackCountLabel(language, len(direct.Tracks)), Cover: a.chosenFolderCover(direct), ModifiedAt: direct.ModifiedAt,
 				Capabilities: CapabilitiesForKind("local-folder"), Command: &cmd,
 				SpeechSourceType: "library-folder", SpeechSourceRef: direct.ID,
 			})

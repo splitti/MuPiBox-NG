@@ -54,6 +54,9 @@ var gallerySourceTimeout = 5 * time.Second
 type galleryPhoto struct {
 	Title string `json:"title"`
 	URL   string `json:"url"`
+	// Video marks a clip at URL; Poster is its still, if the source has one.
+	Video  bool   `json:"video,omitempty"`
+	Poster string `json:"poster,omitempty"`
 }
 type galleryAlbum struct {
 	ID         string `json:"id,omitempty"`
@@ -75,6 +78,8 @@ type gallerySource struct {
 	Direct    bool
 	AlbumKey  string
 	AlbumName string
+	// Videos lists clips too.
+	Videos bool
 }
 
 type galleryFallbackPhoto struct {
@@ -96,7 +101,7 @@ type galleryNestedPhoto struct {
 
 // Do not follow links or mount escape paths. .nomedia hides its subtree.
 // A bounded scan prevents an enormous NAS tree from stalling the UI.
-func galleryNestedPhotos(root string) []galleryNestedPhoto {
+func galleryNestedPhotos(root string, videos bool) []galleryNestedPhoto {
 	out := make([]galleryNestedPhoto, 0)
 	visited := 0
 	var walk func(string, string, int)
@@ -123,7 +128,7 @@ func galleryNestedPhotos(root string) []galleryNestedPhoto {
 			if !gallerySafeName(name) || library.IsStorageSystemDirectory(name) || entry.Type()&os.ModeSymlink != 0 {
 				continue
 			}
-			if entry.Type().IsRegular() && gallerySupported(name) {
+			if entry.Type().IsRegular() && galleryShows(name, videos) {
 				out = append(out, galleryNestedPhoto{subdir: rel, name: name})
 			}
 		}
@@ -207,6 +212,8 @@ type galleryRuntime struct {
 	nasClaims     map[string]map[uint64]time.Time // running resolutions per share
 	nasClaimSeq   uint64
 	immich        immichRuntime
+	video         galleryVideoRuntime
+	photoprism    photoprismRuntime
 	nextcloud     nextcloudRuntime
 }
 
@@ -529,7 +536,7 @@ func (a *API) galleryReleaseNAS(id string, token uint64) {
 // the background and returns a function that collects the results until ctx
 // ends. Shares that are not mounted or do not answer in time are reported
 // unavailable; a warning names them when they hold selected photo folders.
-func (a *API) galleryStartNAS(nasFolder string, scan bool) func(context.Context) []galleryNASResult {
+func (a *API) galleryStartNAS(nasFolder string, scan, videos bool) func(context.Context) []galleryNASResult {
 	mounts, err := a.Store.LoadNASMounts()
 	if err != nil {
 		return func(context.Context) []galleryNASResult { return nil }
@@ -571,6 +578,7 @@ func (a *API) galleryStartNAS(nasFolder string, scan bool) func(context.Context)
 			result := galleryNASResult{sources: galleryNASSources(mount, nasFolder)}
 			if scan {
 				for _, source := range result.sources {
+					source.Videos = videos
 					result.albums = append(result.albums, galleryScanWithSubdirs(source, a.galleryIncludeSubdirs())...)
 				}
 			}
@@ -661,7 +669,7 @@ func (a *API) gallerySources(nasFolder string) []gallerySource {
 	if a == nil || a.Store == nil {
 		return []gallerySource{}
 	}
-	collect := a.galleryStartNAS(nasFolder, false)
+	collect := a.galleryStartNAS(nasFolder, false, false)
 	list, _ := a.galleryLocalSources()
 	list = append(list, a.galleryPluginSources()...)
 	ctx, cancel := context.WithTimeout(context.Background(), gallerySourceTimeout)
@@ -715,7 +723,7 @@ func (a *API) galleryForgetSources() {
 // galleryImageNames lists a folder's photos by name: regular files with a
 // supported extension, no hidden files or symlinks, sorted, capped. It does
 // not stat every file, which matters on SMB shares.
-func galleryImageNames(dir string) ([]string, error) {
+func galleryImageNames(dir string, videos bool) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -723,7 +731,7 @@ func galleryImageNames(dir string) ([]string, error) {
 	names := make([]string, 0)
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.Type().IsRegular() && gallerySafeName(name) && gallerySupported(name) {
+		if entry.Type().IsRegular() && gallerySafeName(name) && galleryShows(name, videos) {
 			names = append(names, name)
 		}
 	}
@@ -734,14 +742,18 @@ func galleryImageNames(dir string) ([]string, error) {
 	return names, nil
 }
 
-func (a *API) galleryImageNamesCached(dir string) ([]string, error) {
+func (a *API) galleryImageNamesCached(dir string, videos bool) ([]string, error) {
+	key := dir
+	if videos {
+		key += "\x00videos"
+	}
 	a.gallery.mu.Lock()
-	if listing, ok := a.gallery.listings[dir]; ok && time.Since(listing.at) < galleryCacheTTL {
+	if listing, ok := a.gallery.listings[key]; ok && time.Since(listing.at) < galleryCacheTTL {
 		a.gallery.mu.Unlock()
 		return listing.names, nil
 	}
 	a.gallery.mu.Unlock()
-	names, err := galleryImageNames(dir)
+	names, err := galleryImageNames(dir, videos)
 	if err != nil {
 		return nil, err
 	}
@@ -749,7 +761,7 @@ func (a *API) galleryImageNamesCached(dir string) ([]string, error) {
 	if a.gallery.listings == nil || len(a.gallery.listings) >= 64 {
 		a.gallery.listings = map[string]galleryListing{}
 	}
-	a.gallery.listings[dir] = galleryListing{names: names, at: time.Now()}
+	a.gallery.listings[key] = galleryListing{names: names, at: time.Now()}
 	a.gallery.mu.Unlock()
 	return names, nil
 }
@@ -762,7 +774,7 @@ func galleryPhotosURL(sourceID, albumKey string) string {
 // carries a version marker, so a replaced photo is fetched afresh rather
 // than shown from Qt's cache indefinitely.
 func galleryImageURL(sourceID, albumKey, dir, name string) (string, bool) {
-	if !gallerySafeName(name) || !gallerySupported(name) {
+	if !gallerySafeName(name) || !galleryShows(name, true) {
 		return "", false
 	}
 	root, err := os.OpenRoot(dir)
@@ -771,11 +783,23 @@ func galleryImageURL(sourceID, albumKey, dir, name string) (string, bool) {
 	}
 	defer root.Close()
 	info, err := root.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > galleryMaxPhotoBytes {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > galleryFileLimit(name) {
 		return "", false
 	}
 	return "/api/gallery/image/" + url.PathEscape(sourceID) + "/" + url.PathEscape(albumKey) + "/" +
 		url.PathEscape(name) + "?v=" + strconv.FormatInt(info.ModTime().Unix(), 10), true
+}
+
+func galleryFileLimit(name string) int64 {
+	if galleryVideoName(name) {
+		return galleryMaxVideo
+	}
+	return galleryMaxPhotoBytes
+}
+
+// galleryFolderItem is a photo or a clip of a folder.
+func galleryFolderItem(name, uri string) galleryPhoto {
+	return galleryPhoto{Title: galleryTitle(name), URL: uri, Video: galleryVideoName(name)}
 }
 
 func galleryTitle(name string) string { return strings.TrimSuffix(name, filepath.Ext(name)) }
@@ -783,7 +807,11 @@ func galleryTitle(name string) string { return strings.TrimSuffix(name, filepath
 // galleryCover is the first usable photo (a few tries, so one oversized or
 // vanished file does not leave the album without cover).
 func galleryCover(sourceID, albumKey, dir string, names []string) string {
-	for i := 0; i < len(names) && i < 5; i++ {
+	for tried, i := 0, 0; i < len(names) && tried < 5; i++ {
+		if galleryVideoName(names[i]) {
+			continue
+		}
+		tried++
 		if uri, ok := galleryImageURL(sourceID, albumKey, dir, names[i]); ok {
 			return uri
 		}
@@ -797,12 +825,16 @@ func galleryFolderAlbum(source gallerySource, albumKey, name, dir string) (galle
 
 func galleryFolderAlbumWithSubdirs(source gallerySource, albumKey, name, dir string, recursive bool) (galleryAlbum, bool) {
 	if recursive {
-		photos := galleryNestedPhotos(dir)
+		photos := galleryNestedPhotos(dir, source.Videos)
 		if len(photos) == 0 {
 			return galleryAlbum{}, false
 		}
 		cover := ""
-		for i := 0; i < len(photos) && i < 5; i++ {
+		for tried, i := 0, 0; i < len(photos) && tried < 5; i++ {
+			if galleryVideoName(photos[i].name) {
+				continue
+			}
+			tried++
 			if u, ok := galleryNestedURL(source.ID, albumKey, dir, photos[i]); ok {
 				cover = u
 				break
@@ -812,7 +844,7 @@ func galleryFolderAlbumWithSubdirs(source gallerySource, albumKey, name, dir str
 			Source: source.ID, SourceName: source.Name, Name: name, Count: len(photos),
 			Cover: cover, Photos: []galleryPhoto{}}, true
 	}
-	names, err := galleryImageNames(dir)
+	names, err := galleryImageNames(dir, source.Videos)
 	if err != nil || len(names) == 0 {
 		return galleryAlbum{}, false
 	}
@@ -1037,7 +1069,7 @@ func (a *API) galleryIncludeSubdirs() bool {
 	return err == nil && settings.Services.Gallery.SlideshowIncludeSubdirs
 }
 
-func (a *API) galleryPhotoPage(sourceID, album, nasFolder string, page, size int) (map[string]any, bool) {
+func (a *API) galleryPhotoPage(sourceID, album, nasFolder string, page, size int, videos bool) (map[string]any, bool) {
 	photos := []galleryPhoto{}
 	if sourceID == galleryFallbackSource {
 		if album != galleryFallbackAlbumKey {
@@ -1058,23 +1090,23 @@ func (a *API) galleryPhotoPage(sourceID, album, nasFolder string, page, size int
 		return nil, false
 	}
 	if a.galleryIncludeSubdirs() {
-		all := galleryNestedPhotos(dir)
+		all := galleryNestedPhotos(dir, videos)
 		start, end := galleryPageBounds(page, size, len(all))
 		for _, photo := range all[start:end] {
 			if imageURL, ok := galleryNestedURL(sourceID, album, dir, photo); ok {
-				photos = append(photos, galleryPhoto{Title: galleryTitle(photo.name), URL: imageURL})
+				photos = append(photos, galleryFolderItem(photo.name, imageURL))
 			}
 		}
 		return map[string]any{"photos": photos, "page": page, "total": len(all), "has_more": end < len(all)}, true
 	}
-	names, err := a.galleryImageNamesCached(dir)
+	names, err := a.galleryImageNamesCached(dir, videos)
 	if err != nil {
 		return nil, false
 	}
 	start, end := galleryPageBounds(page, size, len(names))
 	for _, name := range names[start:end] {
 		if uri, ok := galleryImageURL(sourceID, album, dir, name); ok {
-			photos = append(photos, galleryPhoto{Title: galleryTitle(name), URL: uri})
+			photos = append(photos, galleryFolderItem(name, uri))
 		}
 	}
 	return map[string]any{"photos": photos, "page": page, "total": len(names), "has_more": end < len(names)}, true
@@ -1102,6 +1134,8 @@ type galleryImmichResult struct {
 func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 	a.registerGalleryImmichRoutes(mux)
 	a.registerGalleryNextcloudRoutes(mux)
+	a.registerGalleryPhotoprismRoutes(mux)
+	a.registerGalleryVideoRoutes(mux)
 	a.registerGalleryLocalRoutes(mux)
 	mux.HandleFunc("GET /api/gallery/albums", func(w http.ResponseWriter, r *http.Request) {
 		enabled, nasFolder := a.gallerySettings()
@@ -1118,11 +1152,12 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 		// gallerySourceTimeout long; the local folders are read meanwhile.
 		ctx, cancel := context.WithTimeout(r.Context(), gallerySourceTimeout)
 		defer cancel()
+		videos := a.galleryWantsVideos(r)
 		var immich chan galleryImmichResult
 		if settings.Services.Gallery.ImmichEnabled {
 			immich = make(chan galleryImmichResult, 1)
 			go func() {
-				albums, err := a.galleryImmichAlbums(ctx)
+				albums, err := a.galleryImmichAlbums(ctx, videos)
 				immich <- galleryImmichResult{albums: albums, err: err}
 			}()
 		}
@@ -1134,8 +1169,19 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 				nextcloud <- galleryImmichResult{albums: albums, err: err}
 			}()
 		}
-		collectNAS := a.galleryStartNAS(nasFolder, true)
+		var photoprism chan galleryImmichResult
+		if cfg, active := a.photoprismActive(); active {
+			photoprism = make(chan galleryImmichResult, 1)
+			go func() {
+				albums, err := a.galleryPhotoprismAlbums(ctx, cfg)
+				photoprism <- galleryImmichResult{albums: albums, err: err}
+			}()
+		}
+		collectNAS := a.galleryStartNAS(nasFolder, true, videos)
 		local, localExplicit := a.galleryLocalSources()
+		for i := range local {
+			local[i].Videos = videos
+		}
 		pluginSources := a.galleryPluginSources()
 		sources := append([]gallerySource{}, local...)
 		sources = append(sources, pluginSources...)
@@ -1177,6 +1223,14 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 				albums = append(albums, result.albums...)
 			}
 		}
+		if photoprism != nil {
+			if result := <-photoprism; result.err != nil {
+				unavailable = true
+				warnings = append(warnings, result.err.Error())
+			} else {
+				albums = append(albums, result.albums...)
+			}
+		}
 		// The fallback joins the list when a source is unavailable (or there
 		// is nothing at all, unless local photos were deliberately
 		// deselected) and the box's own photos are not listed anyway. The
@@ -1205,7 +1259,7 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 			problem(w, http.StatusBadRequest, fmt.Errorf("page too large"))
 			return
 		}
-		result, found := a.galleryPhotoPage(sourceID, album, nasFolder, page, size)
+		result, found := a.galleryPhotoPage(sourceID, album, nasFolder, page, size, a.galleryWantsVideos(r))
 		if !found {
 			http.NotFound(w, r)
 			return
@@ -1219,7 +1273,7 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 			return
 		}
 		sourceID, album, name := r.PathValue("source"), r.PathValue("album"), r.PathValue("file")
-		if !galleryPluginAllowed(sourceID, album) || !gallerySafeName(sourceID) || !gallerySafeName(album) || !gallerySafeName(name) || !gallerySupported(name) {
+		if !galleryPluginAllowed(sourceID, album) || !gallerySafeName(sourceID) || !gallerySafeName(album) || !gallerySafeName(name) || !galleryShows(name, a.galleryVideos()) {
 			http.NotFound(w, r)
 			return
 		}
@@ -1265,11 +1319,11 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 			relative = filepath.Join(filepath.FromSlash(subdir), name)
 		}
 		info, err := root.Lstat(relative)
-		if err == nil && info.Mode().IsRegular() && info.Size() <= galleryMaxPhotoBytes {
+		if err == nil && info.Mode().IsRegular() && info.Size() <= galleryFileLimit(name) {
 			f, err := root.Open(relative)
 			if err == nil {
 				defer f.Close()
-				if actual, err := f.Stat(); err == nil && actual.Mode().IsRegular() && os.SameFile(info, actual) && actual.Size() <= galleryMaxPhotoBytes {
+				if actual, err := f.Stat(); err == nil && actual.Mode().IsRegular() && os.SameFile(info, actual) && actual.Size() <= galleryFileLimit(name) {
 					w.Header().Set("Cache-Control", "private, max-age=300")
 					w.Header().Set("X-Content-Type-Options", "nosniff")
 					http.ServeContent(w, r, name, actual.ModTime(), f)
@@ -1283,9 +1337,9 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 
 var galleryLauncherTitles = map[string]string{"de": "Fotogalerie", "en": "Photo gallery", "es": "Galería de fotos",
 	"fr": "Galerie photo", "it": "Galleria foto", "nl": "Fotogalerij", "sv": "Fotogalleri"}
-var galleryLauncherSubtitles = map[string]string{"de": "Fotos · Box, NAS & Immich", "en": "Photos · box, NAS & Immich",
-	"es": "Fotos · caja, NAS e Immich", "fr": "Photos · box, NAS et Immich", "it": "Foto · box, NAS e Immich",
-	"nl": "Foto's · box, NAS & Immich", "sv": "Foton · box, NAS & Immich"}
+var galleryLauncherSubtitles = map[string]string{"de": "Fotoalben", "en": "Photo albums",
+	"es": "Álbumes de fotos", "fr": "Albums photo", "it": "Album fotografici",
+	"nl": "Fotoalbums", "sv": "Fotoalbum"}
 
 func (a *API) galleryItemsForRow(row HomeRowConfig) []HomeItem {
 	enabled, _ := a.gallerySettings()

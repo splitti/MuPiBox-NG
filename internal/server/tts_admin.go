@@ -717,6 +717,8 @@ func (a *API) registerTTSRoutes(mux *http.ServeMux) {
 			SourceType string `json:"source_type"`
 			SourceRef  string `json:"source_ref"`
 			Text       string `json:"text"`
+			// KeepMusic speaks over the music instead of pausing it.
+			KeepMusic bool `json:"keep_music"`
 		}
 		if err := decode(w, r, &input); err != nil {
 			problem(w, http.StatusBadRequest, err)
@@ -746,7 +748,7 @@ func (a *API) registerTTSRoutes(mux *http.ServeMux) {
 		// source (Admin, companion app) get the notification chime and boost.
 		play := a.playNotificationSpeech
 		if strings.TrimSpace(input.SourceType) != "" {
-			play = a.playTestClip
+			play = func(path string, _ func()) error { return a.playNameClip(path, input.KeepMusic) }
 		}
 		if err := play(path, func() {}); err != nil {
 			problem(w, http.StatusBadGateway, err)
@@ -778,6 +780,7 @@ type ttsPlaybackInterruption struct {
 	resumePlayer    bool
 	playerIdentity  string
 	resumeSpotify   bool
+	resumePhone     bool
 	spotifyTrackURI string
 }
 
@@ -802,6 +805,10 @@ func (a *API) interruptPlaybackForTTS() ttsPlaybackInterruption {
 				interruption.playerIdentity = corePlaybackIdentity(status)
 			}
 		}
+	}
+	// Only a phone that takes the keys of the box can be started again.
+	if status := a.phoneStream().Status(); status.State == "playing" && status.Controls {
+		interruption.resumePhone = a.phoneStream().Command(context.Background(), "pause") == nil
 	}
 	if a.Spotify != nil {
 		status := a.Spotify.Status()
@@ -832,6 +839,11 @@ func (i ttsPlaybackInterruption) resumeAfter(delay time.Duration) {
 	// Bedtime or a sleep timer may have begun during the announcement.
 	if i.api == nil || i.api.parentalPlaybackAllowed("") != nil {
 		return
+	}
+	if i.resumePhone && i.api.phoneStream().Status().State == "paused" {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_ = i.api.phoneStream().Command(ctx, "play")
+		cancel()
 	}
 	if i.resumePlayer && i.api.Player != nil {
 		current := i.api.Player.Status()
@@ -949,6 +961,10 @@ func (a *API) playNotificationSegment(path string, volume int) error {
 // TTS clip itself uses a dedicated one-shot backend and never enters the
 // user's media queue.
 func (a *API) playTestClip(path string, cleanup func()) error {
+	return a.playClip(path, cleanup, a.interruptPlaybackForTTS)
+}
+
+func (a *API) playClip(path string, cleanup func(), interrupt func() ttsPlaybackInterruption) error {
 	if a.NewAudioBackend == nil {
 		return errors.New("audio backend unavailable")
 	}
@@ -956,7 +972,7 @@ func (a *API) playTestClip(path string, cleanup func()) error {
 	// TTS shares the exact same provider-neutral box-volume policy as media
 	// and system sounds. This includes mute (0) and the configured MaxVolume.
 	volume := a.currentBoxVolume()
-	interruption := a.interruptPlaybackForTTS()
+	interruption := interrupt()
 	// TTS clips are a short, one-shot, dedicated backend instance (never the
 	// shared player Controller), so there is nothing to supersede/cancel
 	// here -- context.Background() is deliberate, not a placeholder; the

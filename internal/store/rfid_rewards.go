@@ -115,7 +115,7 @@ func (s *Store) RearmRFIDRewardCard(id string) (RFIDRewardCard, error) {
 // RedeemRFIDReward commits the immutable, single-use award before returning
 // success. A unique ledger entry prevents retries (including other processes)
 // from awarding an issuance twice. No parental runtime JSON is mutated.
-func (s *Store) RedeemRFIDReward(rawUID string, at time.Time) (RFIDRewardCard, error) {
+func (s *Store) RedeemRFIDReward(rawUID string, at time.Time, day string) (RFIDRewardCard, error) {
 	uid, ok := normalizeTagUID(rawUID)
 	if !ok {
 		return RFIDRewardCard{}, ErrRFIDRewardUnavailable
@@ -148,7 +148,6 @@ func (s *Store) RedeemRFIDReward(rawUID string, at time.Time) (RFIDRewardCard, e
 	if !errors.Is(err, sql.ErrNoRows) {
 		return RFIDRewardCard{}, err
 	}
-	day := at.Format("2006-01-02")
 	utc := at.UTC().Format(time.RFC3339Nano)
 	_, err = tx.Exec(`INSERT INTO rfid_reward_redemptions(id,reward_id,tag_uid,issuance,day_key,minutes,redeemed_at_utc)
  VALUES(?,?,?,?,?,?,?)`, fmt.Sprintf("%s-%d", card.BindingID, card.Issuance), card.BindingID, uid, card.Issuance, day, card.Minutes, utc)

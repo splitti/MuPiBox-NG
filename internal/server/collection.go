@@ -110,7 +110,7 @@ func (a *API) collectionHomeItem(row HomeRowConfig, children []HomeItem) HomeIte
 		title = "Sammlung"
 	}
 	cover := a.userMediaArtworkURL("collection", row.ID)
-	offline := false
+	offline, fresh := false, false
 	requires := ""
 	for _, child := range children {
 		if cover == "" && strings.TrimSpace(child.Cover) != "" {
@@ -119,6 +119,8 @@ func (a *API) collectionHomeItem(row HomeRowConfig, children []HomeItem) HomeIte
 		if child.OfflineAvailable {
 			offline = true
 		}
+		// The dot for new episodes also shows on the card that holds them.
+		fresh = fresh || child.Fresh
 		setHomeItemRequirement(&child)
 		requires = weakerRequirement(requires, child.Requires)
 	}
@@ -144,6 +146,7 @@ func (a *API) collectionHomeItem(row HomeRowConfig, children []HomeItem) HomeIte
 		Cover:            cover,
 		Provider:         row.Provider,
 		OfflineAvailable: offline,
+		Fresh:            fresh,
 		Requires:         requires,
 		Capabilities:     CapabilitiesForKind("media-collection"),
 		SpeechSourceType: "media",

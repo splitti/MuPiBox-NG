@@ -74,7 +74,7 @@ type HomeCategoryConfig struct {
 	FlattenChildren bool              `json:"flatten_children,omitempty"`
 }
 type HomeRowConfig struct {
-	profileSpotifyItems map[string]bool   // nil means inherit shared catalog
+	view                *childView        // nil shows everything
 	ID                  string            `json:"id"`
 	Labels              map[string]string `json:"labels"`
 	Provider            string            `json:"provider"`
@@ -113,6 +113,7 @@ type HomeRow struct {
 }
 type HomeItem struct {
 	TileQuotaID      string       `json:"tile_quota_id,omitempty"`
+	Fresh            bool         `json:"fresh,omitempty"`
 	ID               string       `json:"id"`
 	Kind             string       `json:"kind"`
 	Title            string       `json:"title"`
@@ -306,7 +307,14 @@ type API struct {
 	linksBlockedMu              sync.Mutex
 	linksBlocked                map[string]map[string]int // address, refused host, attempts
 	smartListening              smartListeningReport
+	inputs                      inputRuntime // freely assigned buttons and dials
+	phones                      phoneRuntime
+	announcements               announcer
+	albumDial                   albumDial
+	childLibs                   childLibraryState
 	smartAlbumStop              smartAlbumStopState
+	limitEnd                    limitEnd // daily limit and quiet times
+	tileEnd                     limitEnd // limit of a single tile
 	smartCaptureEpoch           atomic.Uint64
 	smartScreenshots            smartScreenshotCache
 	smartTelegram               telegramRuntime
@@ -342,6 +350,13 @@ type API struct {
 	Connectivity                *connectivity.Manager
 	Discovery                   *discovery.Manager
 	System                      func() SystemStatus
+	power                       powerWatch
+	poweringOff                 atomic.Bool
+	nameClipMu                  sync.Mutex
+	nameClipRunning             *nameClip
+	ble                         bleService
+	oled                        oledService
+	oledQRUntil                 atomic.Int64 // unix nanoseconds
 	InternetProbe               func(context.Context) bool // nil: probeInternet
 	internet                    atomic.Int32               // internetState, see StartInternetMonitor
 	internetStandby             atomic.Bool                // standby as the internet monitor sees it, without the standby lock
@@ -539,6 +554,9 @@ type API struct {
 	AllowInsecureArtworkURLs bool
 	DeviceRoot               string
 	libraryMu                sync.RWMutex
+	downloadBusy             atomic.Bool
+	coverSearch              coverSearchState
+	cdFormats                cdFormatCache
 	libraryPublishMu         sync.Mutex // serialize library + Player.SetLibrary publication
 	embeddedCovers           embeddedCoverState
 	usb                      usbMediaState
@@ -739,6 +757,7 @@ func (a *API) runBackground(fn func(ctx context.Context)) {
 // Shutdown cancels and waits for every tracked runBackground task. Call
 // this once during graceful server shutdown, before closing the store.
 func (a *API) Shutdown() {
+	a.stopOLED()
 	a.wledShutdown()
 	a.standby.mu.Lock()
 	started := a.standby.started
@@ -766,12 +785,15 @@ func (a *API) Shutdown() {
 	}
 	a.stopPiano()
 	a.studioStop()
-	a.StopRFIDReader()
+	a.phoneStream().Stop()
+	a.StopRFIDReaders()
+	a.stopBLEReader()
 	a.StopFanManager()
 	a.StopLEDManager()
 	a.StopRotaryManager()
 	a.StopHeadphoneDetector()
 	a.StopButtonManager()
+	a.StopInputs()
 }
 
 func (a *API) librarySnapshot() *library.Library {
@@ -930,7 +952,7 @@ func sortRenderedCategoryRows(rows []HomeRow, mode, language string) {
 func (a *API) Home() Home {
 	rawCfg := a.currentHomeConfig()
 	profileRuntime := a.parentalRuntimeSnapshot()
-	cfg := profileHomeConfig(rawCfg, profileRuntime)
+	cfg := profileHomeConfig(rawCfg, a.childView(profileRuntime, profileRuntime.ActiveProfile))
 	parental := a.parentalSettings()
 	if len(rawCfg.Categories) == 0 && len(cfg.Categories) == 0 && !profileLibraryRestricted(profileRuntime) {
 		cfg.Categories = []HomeCategoryConfig{{ID: "music", Labels: map[string]string{"de": "Musik", "en": "Music"}, Rows: []HomeRowConfig{{ID: "local-library", Labels: map[string]string{"de": "Lokale Musik", "en": "Local music"}, Provider: "local-library"}}}}
@@ -1460,6 +1482,7 @@ func (a *API) Handler() http.Handler {
 	a.registerNetworkStatusRoutes(mux)
 	a.registerNetworkControlRoutes(mux)
 	a.registerTelemetryRoutes(mux)
+	a.registerRetroSkinRoutes(mux)
 	a.registerMaintenanceRoutes(mux)
 	a.registerAdminDashboardRoutes(mux)
 	a.registerFirstRunRoutes(mux)
@@ -1513,6 +1536,12 @@ func (a *API) Handler() http.Handler {
 	a.registerOutputTargetRoutes(mux)
 	a.registerHeadphoneRoutes(mux)
 	a.registerPodcastRoutes(mux)
+	a.registerPodcastRuleRoutes(mux)
+	a.registerDisplayExtrasRoutes(mux)
+	a.registerOwnScreenRoutes(mux)
+	a.registerOLEDRoutes(mux)
+	a.registerBLEReaderRoutes(mux)
+	a.registerOLEDPictureRoutes(mux)
 	a.registerApplePodcastsRoutes(mux)
 	a.registerPodcastOfflineRoutes(mux)
 	a.registerARDSoundsRoutes(mux)
@@ -1531,6 +1560,10 @@ func (a *API) Handler() http.Handler {
 	a.registerCollectionRoutes(mux)
 	a.registerFavoriteRoutes(mux)
 	a.registerListeningStatusRoutes(mux)
+	a.registerListeningAdminRoutes(mux)
+	a.registerLibraryDownloadRoutes(mux)
+	a.registerCoverSearchRoutes(mux)
+	a.registerCoverChoiceRoutes(mux)
 	a.registerProviderContentRoutes(mux)
 	a.registerMuPiHATStatusRoutes(mux)
 	a.registerBatteryHistoryRoutes(mux)
@@ -1538,8 +1571,10 @@ func (a *API) Handler() http.Handler {
 	a.registerMuPiHATCoreRoutes(mux)
 	a.registerOnOffShimRoutes(mux)
 	a.registerRFIDRoutes(mux)
+	a.registerPhoneRoutes(mux)
 	a.registerGPIOHardwareRoutes(mux)
 	a.registerGPIOInventoryRoutes(mux)
+	a.registerInputRoutes(mux)
 	a.registerFanPWMRoutes(mux)
 	a.registerUISystemIndicatorsRoutes(mux)
 	a.registerHeadlessStatusRoutes(mux)
@@ -2300,6 +2335,9 @@ func (a *API) Handler() http.Handler {
 			if touchRequestIsLocal(r) && r.Header.Get("Origin") == "" && r.Header.Get("Sec-Fetch-Site") == "" {
 				profile := a.touchProfileState()
 				state.TouchProfiles = &profile
+				if status := a.phoneStream().Status(); status.Connected || status.PairingSeconds > 0 {
+					state.Phone = &status
+				}
 				state.RFIDAppPending = a.hasRFIDAppLaunch()
 				state.CommunityTimerPending = !state.Standby && a.hasPluginTimerLaunch()
 				state.RFIDPlayerGeneration = a.rfidPlayerRequest()
@@ -2389,7 +2427,7 @@ func (a *API) Handler() http.Handler {
 			}
 		}
 		settings.Display.EffectsBirthdays = nil
-		jsonResponse(w, 200, map[string]any{"effects_birthday_today": birthdayEffectDate, "version": a.Version, "simulation": a.Inputs.Simulate, "backend": a.Player.Status().Backend, "language": settings.Language, "tts": settings.TTS, "power": settings.Power, "display": settings.Display, "display_policy": map[string]any{"brightness": effectiveDisplayBrightness, "night_active": displayNightActive}, "illumination": settings.Illumination, "content_display": settings.ContentDisplay, "theme": settings.Theme, "custom_theme": settings.CustomTheme, "theme_night_overrides": settings.ThemeNightOverrides, "player": settings.Player, "bluetooth": settings.Bluetooth, "parental_control": a.parentalStatusAt(now), "games_startup_volume": settings.Audio.StartupVolume, "volume_step_percent": settings.Audio.VolumeStepPercent, "games": store.GamesServiceSettings{Enabled: false, AllowedGames: []string{}}, "system_sounds": map[string]any{"button_enabled": settings.Audio.ButtonSoundEnabled}, "mupihat": map[string]any{"enabled": settings.MuPiHAT.Enabled, "battery_icon_style": settings.MuPiHAT.BatteryIconStyle, "battery_image_percent": settings.MuPiHAT.BatteryImagePercent, "battery_shutdown_percent": settings.MuPiHAT.BatteryShutdownPercent}, "app_background_revision": a.appBackgroundRevision(), "settings_persistent": a.Store != nil, "box_id": boxID})
+		jsonResponse(w, 200, map[string]any{"effects_birthday_today": birthdayEffectDate, "version": a.Version, "simulation": a.Inputs.Simulate, "backend": a.Player.Status().Backend, "language": settings.Language, "tts": settings.TTS, "power": settings.Power, "display": settings.Display, "display_policy": map[string]any{"brightness": effectiveDisplayBrightness, "night_active": displayNightActive}, "illumination": settings.Illumination, "content_display": settings.ContentDisplay, "theme": settings.Theme, "custom_theme": settings.CustomTheme, "theme_night_overrides": settings.ThemeNightOverrides, "player": settings.Player, "bluetooth": settings.Bluetooth, "parental_control": a.parentalStatusAt(now), "games_startup_volume": settings.Audio.StartupVolume, "volume_step_percent": settings.Audio.VolumeStepPercent, "games": store.GamesServiceSettings{Enabled: false, AllowedGames: []string{}}, "system_sounds": map[string]any{"button_enabled": settings.Audio.ButtonSoundEnabled}, "mupihat": map[string]any{"enabled": settings.MuPiHAT.Enabled, "battery_icon_style": settings.MuPiHAT.BatteryIconStyle, "battery_image_percent": settings.MuPiHAT.BatteryImagePercent, "battery_shutdown_percent": settings.MuPiHAT.BatteryShutdownPercent}, "app_background_revision": a.appBackgroundRevision(), "extras": a.displayExtras(), "own_screens": a.ownScreens(), "settings_persistent": a.Store != nil, "box_id": boxID})
 	})
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, 200, map[string]string{"status": "ok", "version": a.Version})
@@ -2751,7 +2789,13 @@ func (a *API) Handler() http.Handler {
 			problem(w, 400, err)
 			return
 		}
-		if err = validateHeadphoneDetectorInventory(v); err != nil {
+		if err = a.checkInputPins(current, v); err != nil {
+			problem(w, 400, err)
+			return
+		}
+		// A conflict that was there before must not block other settings.
+		if err = a.checkHeadphoneContact(v); err != nil &&
+			(v.Buttons.HeadphoneDetect != current.Buttons.HeadphoneDetect || a.checkHeadphoneContact(current) == nil) {
 			problem(w, 400, err)
 			return
 		}
@@ -2994,6 +3038,11 @@ func (a *API) Handler() http.Handler {
 			} else {
 				log.Printf("audio policy: applied max=%d immediately, current volume=%d", store.EffectiveOutputMaxVolume(saved), a.Player.Status().Volume)
 				a.pushBoxVolumeToSpotify("admin max volume changed")
+			}
+		}
+		if a.Player != nil && saved.Audio.Loudness != current.Audio.Loudness {
+			if err := a.Player.SetLoudness(saved.Audio.Loudness); err != nil {
+				hardwareWarnings = append(hardwareWarnings, "audio.loudness: "+err.Error())
 			}
 		}
 		if saved.Power.StandbyEnabled != current.Power.StandbyEnabled {
@@ -3407,7 +3456,7 @@ func (a *API) Handler() http.Handler {
 // play over each other, even though the shared dmix device would technically
 // allow it -- see docs/spotify.md and the Phase 3A architecture report.
 var localPlaybackActions = map[string]bool{
-	"folder": true, "resume": true, "play": true, "toggle": true,
+	"folder": true, "single": true, "resume": true, "play": true, "toggle": true,
 	"next": true, "previous": true, "select_track": true, "radio": true, "podcast": true, "ard-sounds": true, "audible": true, "jellyfin": true, "audiobookshelf": true, "tidal": true, "optical": true,
 }
 

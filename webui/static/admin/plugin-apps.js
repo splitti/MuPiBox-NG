@@ -332,7 +332,7 @@
   const permissionFriendlyNames={
     de:{storage:'App-Datenspeicher',controller:'Gamepad / Controller',audio:'Audio und Sprachausgabe',
       camera:'Kamera', 'photo-save':'Fotos speichern', 'photo-import':'Fotoalbum lesen und Fotos importieren', 'shared-assets':'Freigegebene Medienordner',
-      timers:'Zeitgesteuerter App-Start (kann Wiedergabe unterbrechen)',weather:'Lokale Wettervorhersage (Open-Meteo)',links:'Externe Links',homeassistant:'Home Assistant',wled:'WLED-Licht steuern',audiobookshelf:'Audiobookshelf-Hörbücher abspielen',tidal:'TIDAL abspielen (inoffiziell, eigenes Konto)','device-status':'Gerätestatus',
+      timers:'Zeitgesteuerter App-Start (kann Wiedergabe unterbrechen)',weather:'Lokale Wettervorhersage (Open-Meteo)',football:'Fußballergebnisse aus dem Internet (OpenLigaDB)',links:'Externe Links',homeassistant:'Home Assistant',wled:'WLED-Licht steuern',audiobookshelf:'Audiobookshelf-Hörbücher abspielen',tidal:'TIDAL abspielen (inoffiziell, eigenes Konto)','device-status':'Gerätestatus',
       playback:'Player-Informationen','playback-control':'Wiedergabe steuern', 'media-library':'Lokale und NAS-Medienbibliothek lesen', 'media-library-control':'Lokale und NAS-Medien starten',
       'optical-media':'USB-CD-Laufwerk', 'cover-art':'Lokale Mediencover (Vorschaubilder)', 'coloring-pages':'Lokale Ausmalbilder',
       'admin.settings.read':'Admin · Einstellungen lesen',
@@ -345,7 +345,7 @@
       'admin.files.trash':'Admin · Dateien in den Papierkorb verschieben'},
     en:{storage:'Application storage',controller:'Game controller',audio:'Audio & speech',
       camera:'Camera','photo-save':'Save photos','photo-import':'Read and import gallery photos','shared-assets':'Shared media folders',
-      timers:'Scheduled app launch (may interrupt playback)',weather:'Local weather forecast (Open-Meteo)',links:'External links',homeassistant:'Home Assistant',wled:'Control WLED lights',audiobookshelf:'Play Audiobookshelf books',tidal:'Play TIDAL (unofficial, own account)','device-status':'Device status',
+      timers:'Scheduled app launch (may interrupt playback)',weather:'Local weather forecast (Open-Meteo)',football:'Football results from the internet (OpenLigaDB)',links:'External links',homeassistant:'Home Assistant',wled:'Control WLED lights',audiobookshelf:'Play Audiobookshelf books',tidal:'Play TIDAL (unofficial, own account)','device-status':'Device status',
       playback:'Now playing data','playback-control':'Playback control', 'media-library':'Read local and NAS media library', 'media-library-control':'Start local and NAS media',
       'optical-media':'USB CD drive', 'cover-art':'Local media cover thumbnails', 'coloring-pages':'Local coloring pages',
       'admin.settings.read':'Admin · Read settings',

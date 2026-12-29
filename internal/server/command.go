@@ -275,9 +275,9 @@ func (a *API) executePlaybackTarget(ctx context.Context, target PlaybackTarget, 
 			if len(cached) == 0 {
 				return err
 			}
-			return a.playPodcastEpisodeWithRestart(ctx, target.ID, cached[0].MediaID, target.Restart)
+			return a.playPodcastEpisodeWithRestart(ctx, target.ID, a.pickCachedEpisode(cached), target.Restart)
 		}
-		episode, err := latestPodcastEpisode(feed)
+		episode, err := a.pickPodcastEpisode(a.chosenEpisodes(feed))
 		if err != nil {
 			return err
 		}
@@ -372,6 +372,9 @@ func (a *API) executePlaybackTarget(ctx context.Context, target PlaybackTarget, 
 		if a.Player == nil {
 			return errors.New("player unavailable")
 		}
+		if target.Type == "album" || target.Type == "playlist" {
+			return a.playJellyfinCollection(ctx, target)
+		}
 		if err := a.pauseSpotifyIfPlaying("jellyfin"); err != nil {
 			return err
 		}
@@ -384,8 +387,7 @@ func (a *API) executePlaybackTarget(ctx context.Context, target PlaybackTarget, 
 // TransportCommand is the shared play/pause/next/previous/volume
 // vocabulary used identically by QML, REST, RFID and GPIO buttons (Phase 6
 // "gemeinsame Command-Schicht": no separate control path per input
-// module). CommandStop is reserved for a later phase (see docs), not
-// wired to any input yet.
+// module).
 type TransportCommand string
 
 const (
@@ -394,8 +396,18 @@ const (
 	CommandPrevious   TransportCommand = "previous"
 	CommandVolumeUp   TransportCommand = "volume_up"
 	CommandVolumeDown TransportCommand = "volume_down"
-	CommandStop       TransportCommand = "stop" // reserved, not dispatched by any input yet
+	CommandStop       TransportCommand = "stop"
+	CommandRestart    TransportCommand = "restart" // album or playlist from the first title
+	CommandForward    TransportCommand = "forward"
+	CommandRewind     TransportCommand = "rewind"
+	CommandShuffle    TransportCommand = "shuffle"
+	CommandRepeat     TransportCommand = "repeat" // off, all, one, off
 )
+
+var transportCommands = []TransportCommand{
+	CommandPlayPause, CommandNext, CommandPrevious, CommandVolumeUp, CommandVolumeDown,
+	CommandStop, CommandShuffle, CommandRepeat, CommandRestart, CommandForward, CommandRewind,
+}
 
 // Five percent is the safe default for old settings. The selected step
 // always refers to the permitted maximum, not the physical 100% range.
@@ -410,6 +422,11 @@ func (a *API) transportVolumeStep() int {
 			}
 		}
 	}
+	return a.volumeStep(percent)
+}
+
+// volumeStep turns a percentage of the permitted volume into player steps.
+func (a *API) volumeStep(percent int) int {
 	maxVolume := 100
 	if a.Player != nil {
 		maxVolume = a.Player.Status().MaxVolume
@@ -456,6 +473,11 @@ func (a *API) clampBoxVolume(v int) int {
 // active backend by construction (see the arbitration rules above), so no
 // separate "which input sent this" branching is needed here at all.
 func (a *API) ExecuteTransport(ctx context.Context, cmd TransportCommand) error {
+	return a.executeTransport(ctx, cmd, 0)
+}
+
+// executeTransport takes a volume step in percent, 0 for the step of the box.
+func (a *API) executeTransport(ctx context.Context, cmd TransportCommand, stepPercent int) error {
 	if cmd != CommandVolumeUp && cmd != CommandVolumeDown {
 		if _, err := a.awaitMusicAssistantStart(ctx); err != nil {
 			return err
@@ -465,7 +487,8 @@ func (a *API) ExecuteTransport(ctx context.Context, cmd TransportCommand) error 
 	// paused Spotify/mpv session cannot steal controls from Sendspin.
 	now := a.nowPlaying()
 	sendspinTarget := now.Source == "music-assistant"
-	spotifyTarget := a.spotifyActive() && !sendspinTarget && now.Source != "local"
+	phoneTarget := now.Source == phoneProvider
+	spotifyTarget := a.spotifyActive() && !sendspinTarget && !phoneTarget && now.Source != "local"
 	settings := a.parentalSettings()
 	if settings.Enabled {
 		provider := a.currentLocalProvider()
@@ -476,10 +499,13 @@ func (a *API) ExecuteTransport(ctx context.Context, cmd TransportCommand) error 
 		} else if sendspinTarget {
 			provider = "music-assistant"
 			playing = now.State == "playing"
+		} else if phoneTarget {
+			provider = phoneProvider
+			playing = now.State == "playing"
 		}
 		if parentalProviderBlocked(settings, provider) {
 			switch cmd {
-			case CommandVolumeUp, CommandVolumeDown:
+			case CommandVolumeUp, CommandVolumeDown, CommandStop:
 				// Volume may always be reduced or adjusted; it never starts playback.
 			case CommandPlayPause:
 				if !playing {
@@ -491,7 +517,7 @@ func (a *API) ExecuteTransport(ctx context.Context, cmd TransportCommand) error 
 		}
 		if a.parentalStatusAt(time.Now()).Locked {
 			switch cmd {
-			case CommandVolumeUp, CommandVolumeDown:
+			case CommandVolumeUp, CommandVolumeDown, CommandStop:
 				// Volume remains adjustable even while playback is locked.
 			case CommandPlayPause:
 				if !playing {
@@ -502,12 +528,15 @@ func (a *API) ExecuteTransport(ctx context.Context, cmd TransportCommand) error 
 			}
 		}
 	}
-	if (cmd == CommandPlayPause && !a.parentalPlaybackActive()) || cmd == CommandNext || cmd == CommandPrevious {
+	if (cmd == CommandPlayPause && !a.parentalPlaybackActive()) || cmd == CommandNext || cmd == CommandPrevious || cmd == CommandRepeat || cmd == CommandShuffle || cmd == CommandRestart {
 		if err := a.checkCurrentTiles(); err != nil {
 			return err
 		}
 	}
 	step := a.transportVolumeStep()
+	if stepPercent > 0 {
+		step = a.volumeStep(stepPercent)
+	}
 	// All transports, including hardware buttons, follow the same local
 	// Sendspin state. Relative volume changes also update the box volume.
 	if (cmd == CommandVolumeUp || cmd == CommandVolumeDown) && a.volumeFollowsMusicAssistant() {
@@ -525,6 +554,9 @@ func (a *API) ExecuteTransport(ctx context.Context, cmd TransportCommand) error 
 	// feedback sound as the touch/API controls. The sound uses a separate
 	// PipeWire stream and never changes the active player state.
 	_ = a.PlayConfiguredSystemSound("button")
+	if phoneTarget && cmd != CommandVolumeUp && cmd != CommandVolumeDown {
+		return a.controlPhone(ctx, cmd)
+	}
 	if spotifyTarget {
 		client := a.Spotify.Client()
 		status := a.Spotify.Status()
@@ -551,6 +583,18 @@ func (a *API) ExecuteTransport(ctx context.Context, cmd TransportCommand) error 
 			target = a.clampBoxVolume(target)
 			a.spotifyVolumeHandoff.noteLocalVolume(target)
 			return client.SetVolume(ctx, target)
+		case CommandStop:
+			return client.Pause(ctx) // Spotify has no stop
+		case CommandRestart:
+			return a.restartPlayback(ctx, true, status)
+		case CommandForward:
+			return a.seekBy(ctx, inputSeekSeconds)
+		case CommandRewind:
+			return a.seekBy(ctx, -inputSeekSeconds)
+		case CommandShuffle:
+			return setSpotifyShuffle(ctx, client, status, !status.ShuffleContext)
+		case CommandRepeat:
+			return setSpotifyRepeat(ctx, client, status, nextRepeat(status.RepeatMode()))
 		}
 		return fmt.Errorf("unknown transport command %q", cmd)
 	}
@@ -568,6 +612,22 @@ func (a *API) ExecuteTransport(ctx context.Context, cmd TransportCommand) error 
 		return a.Player.Execute(core.Command{Action: "volume_delta", Value: float64(step)})
 	case CommandVolumeDown:
 		return a.Player.Execute(core.Command{Action: "volume_delta", Value: -float64(step)})
+	case CommandStop:
+		return a.Player.Execute(core.Command{Action: "stop"})
+	case CommandRestart:
+		return a.restartPlayback(ctx, false, spotify.Status{})
+	case CommandForward:
+		return a.seekBy(ctx, inputSeekSeconds)
+	case CommandRewind:
+		return a.seekBy(ctx, -inputSeekSeconds)
+	case CommandShuffle:
+		value := 1.0
+		if a.Player.Status().Shuffle {
+			value = 0
+		}
+		return a.Player.Execute(core.Command{Action: "shuffle", Value: value})
+	case CommandRepeat:
+		return a.Player.Execute(core.Command{Action: "repeat", Mode: nextRepeat(a.Player.Status().Repeat)})
 	}
 	return fmt.Errorf("unknown transport command %q", cmd)
 }

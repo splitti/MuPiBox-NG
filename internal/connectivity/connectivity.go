@@ -69,6 +69,8 @@ type Manager struct {
 	btCache []BluetoothDevice
 	btAt    time.Time
 	btGen   uint64
+	// noOutputs are phones and notebooks that play to the box.
+	noOutputs map[string]bool
 }
 
 // knownBluetoothTTL bounds how long a known-devices answer is reused. Every
@@ -2353,7 +2355,7 @@ func (m *Manager) listBluetooth(ctx context.Context, discover bool) ([]Bluetooth
 			device.Paired = parseBluetoothBool(info, "Paired")
 			device.Trusted = parseBluetoothBool(info, "Trusted")
 			device.Connected = parseBluetoothBool(info, "Connected")
-			device.AudioSink = isAudioSink(info)
+			device.AudioSink = m.audioOutput(device.Address, info)
 			if device.Connected && device.AudioSink {
 				device.BatteryPercent = bluetoothBatteryPercent(listCtx, r, device.Address, info)
 			}

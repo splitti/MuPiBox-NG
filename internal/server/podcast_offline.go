@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"net/url"
@@ -148,6 +149,9 @@ func (a *API) podcastPolicy(feedURL string) (mode string, childManage bool) {
 	if err != nil {
 		return
 	}
+	// The files are there once for everybody, so the largest wish counts,
+	// also of a child who is not listening now.
+	wishes := a.podcastWishes()
 	rank := map[string]int{"off": 0, "1": 1, "3": 3, "5": 5, "10": 10, "all": 1000000}
 	for _, category := range nav.Categories {
 		for _, row := range category.Rows {
@@ -158,8 +162,17 @@ func (a *API) podcastPolicy(feedURL string) (mode string, childManage bool) {
 			if candidate == "" {
 				candidate = "off"
 			}
-			if rank[candidate] > rank[mode] {
-				mode = candidate
+			wanted := wishes[row.ID]
+			if len(wanted) == 0 {
+				wanted = []string{""}
+			}
+			for _, wish := range wanted {
+				if wish == "" {
+					wish = candidate
+				}
+				if rank[wish] > rank[mode] {
+					mode = wish
+				}
 			}
 			childManage = childManage || row.ChildOfflineDownloads
 		}
@@ -590,6 +603,7 @@ func orderedPodcastEpisodes(feed podcastprovider.Feed) []podcastprovider.Episode
 }
 
 func (a *API) schedulePodcastAutoCache(feed podcastprovider.Feed, mode string) {
+	feed = a.chosenEpisodes(feed)
 	count := podcastCacheCount(mode, len(feed.Episodes))
 	if count == 0 {
 		return
@@ -640,14 +654,43 @@ func (a *API) schedulePodcastAutoCache(feed podcastprovider.Feed, mode string) {
 				continue
 			}
 			if a.Store != nil {
-				position, _, completed, found, progressErr := a.Store.GetProgress("podcast", "", meta.MediaID)
-				if progressErr == nil && found && position > 0 && !completed {
+				if used, err := a.Store.PodcastInUse(meta.MediaID); err != nil || used {
 					continue
 				}
 			}
 			_ = a.deletePodcastOffline(meta.MediaID, feed.URL, false)
 		}
 	})
+}
+
+// podcastWishes lists per media row how many episodes the children want to
+// keep who have this podcast. "" stands for the setting of the row.
+func (a *API) podcastWishes() map[string][]string {
+	out := map[string][]string{}
+	libs, err := a.childLibraries()
+	if err != nil {
+		log.Printf("podcasts of the children: %v", err)
+		return out
+	}
+	r := a.parentalRuntimeSnapshot()
+	own := map[string]bool{}
+	for _, lib := range libs.Children {
+		for row := range lib.Podcasts {
+			own[row] = true
+		}
+	}
+	for id := range r.Profiles {
+		if len(own) == 0 {
+			break
+		}
+		view := a.childView(r, id)
+		for row := range own {
+			if view.row(row) {
+				out[row] = append(out[row], libs.Children[id].Podcasts[row])
+			}
+		}
+	}
+	return out
 }
 
 func (a *API) refreshConfiguredPodcastCaches() {
@@ -658,13 +701,18 @@ func (a *API) refreshConfiguredPodcastCaches() {
 	if err != nil {
 		return
 	}
+	seen := map[string]bool{}
 	for _, category := range nav.Categories {
 		for _, row := range category.Rows {
-			mode := row.OfflineCacheMode
-			if row.Provider != "podcast" || mode == "" || mode == "off" {
+			feedURL := strings.TrimSpace(row.SourceRef)
+			if row.Provider != "podcast" || seen[feedURL] {
 				continue
 			}
-			feedURL := strings.TrimSpace(row.SourceRef)
+			seen[feedURL] = true
+			mode, _ := a.podcastPolicy(feedURL)
+			if mode == "off" {
+				continue
+			}
 			a.runBackground(func(ctx context.Context) {
 				fetchCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 				defer cancel()

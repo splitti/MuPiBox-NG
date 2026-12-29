@@ -373,6 +373,10 @@ func (a *API) smartHomeState(w http.ResponseWriter, r *http.Request) {
 			v := haVolumePercent(volume, a.maMaxVolume())
 			st.Volume = &v
 		}
+	} else if now.Source == phoneProvider {
+		st.State, st.Provider = now.State, now.Provider
+		st.MediaID, st.CoverURL, st.Duration, st.Position = nil, nil, nil, nil
+		st.Title, st.Artist, st.Album = &now.Title, &now.Artist, &now.Album
 	} else if now.Source == "spotify" && a.spotifyActive() {
 		spotifyStatus := a.Spotify.Status()
 		st.Provider = "spotify"
@@ -561,6 +565,26 @@ func (a *API) smartHomeControl(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			haV1Error(w, 409, "provider_unavailable", "Music Assistant could not execute command")
+			return
+		}
+		jsonResponse(w, 200, map[string]any{"success": true})
+		return
+	}
+	if source == phoneProvider && request.Command != "set_volume" {
+		var err error
+		switch request.Command {
+		case "play", "pause", "stop", "next", "previous":
+			if err = a.parentalPlaybackAllowed(phoneProvider); err != nil && request.Command != "pause" && request.Command != "stop" {
+				haV1Error(w, 403, "insufficient_scope", "Playback blocked by parental controls")
+				return
+			}
+			err = a.phoneStream().Command(r.Context(), request.Command)
+		default:
+			haV1Error(w, 422, "unsupported_command", "Command is not available for a phone")
+			return
+		}
+		if err != nil {
+			haV1Error(w, 409, "provider_unavailable", "The phone could not execute the command")
 			return
 		}
 		jsonResponse(w, 200, map[string]any{"success": true})

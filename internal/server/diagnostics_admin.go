@@ -33,7 +33,8 @@ var diagnosticPatterns = []struct {
 	{regexp.MustCompile(`(?i)\blogged in as\s+.*$`), "logged in as [IDENTITY]"},
 	{regexp.MustCompile(`(?i)\bssid\s+["'][^"']+["']`), "SSID [REDACTED]"},
 	{regexp.MustCompile(`(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b`), "[EMAIL]"},
-	{regexp.MustCompile(`(?i)\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b`), "[MAC]"},
+	// BlueZ writes the address of a device with underscores: dev_AA_BB_...
+	{regexp.MustCompile(`(?i)(?:dev_|\b)(?:[0-9a-f]{2}[:_-]){5}[0-9a-f]{2}\b`), "[MAC]"},
 	{regexp.MustCompile(`\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b`), "[IP]"},
 	{regexp.MustCompile(`(?i)(?:\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,}\b|::[0-9a-f]{1,4}\b)`), "[IPv6]"},
 	{regexp.MustCompile(`(?i)/(?:home|root)/[^\s"']+`), "[PRIVATE-PATH]"},
@@ -155,6 +156,13 @@ func (a *API) diagnosticSystemInfo(start, now time.Time, minutes int) string {
 				settings.MuPiHAT.Enabled, settings.MuPiHAT.AudioEnabled, redactDiagnosticText(settings.MuPiHAT.Revision),
 				settings.OnOffShim.Enabled, settings.RFID.Enabled, redactDiagnosticText(settings.RFID.SelectedReaderType),
 				settings.Bluetooth.Enabled, settings.Fan.Enabled, settings.Display.NativeUIRotation, redactDiagnosticText(settings.Update.Channel))
+		}
+	}
+	if a.Store != nil {
+		if readers, err := a.Store.LoadRFIDExtraReaders(); err == nil {
+			for _, r := range readers {
+				fmt.Fprintf(&b, "RFID-Leser %d: %s\n", r.Slot, redactDiagnosticText(r.Type))
+			}
 		}
 	}
 	b.WriteString(diagnosticBluetoothStatus())

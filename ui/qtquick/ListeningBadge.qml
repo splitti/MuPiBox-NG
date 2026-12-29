@@ -10,15 +10,18 @@ Item {
     property int percent: 0
     property int badgeSize: 24
     property bool editMode: false
+    // A podcast or episode that is new and not started: a plain blue dot.
+    property bool fresh: false
+    readonly property bool showsFresh: fresh && listeningState !== "completed" && listeningState !== "started"
     signal activated()
     width: badgeSize
     height: badgeSize
-    visible: enabledBySettings && (listeningState === "completed" || listeningState === "started" || listeningState === "unknown" || editMode)
+    visible: enabledBySettings && (listeningState === "completed" || listeningState === "started" || listeningState === "unknown" || editMode) || showsFresh
 
     Rectangle {
         anchors.fill: parent
         radius: width / 2
-        color: badge.listeningState === "completed" ? "#168b47" : (badge.listeningState === "started" ? "#7b491d" : "#344556")
+        color: badge.showsFresh ? "#2f80ed" : badge.listeningState === "completed" ? "#168b47" : (badge.listeningState === "started" ? "#7b491d" : "#344556")
         border.color: "#f7fafc"
         border.width: Math.max(1, width * 0.065)
     }
@@ -46,7 +49,7 @@ Item {
     }
     Text {
         anchors.centerIn: parent
-        visible: badge.editMode && badge.listeningState === "unheard"
+        visible: !badge.showsFresh && badge.editMode && badge.listeningState === "unheard"
         text: "···"
         color: "white"
         font.bold: true
@@ -54,7 +57,7 @@ Item {
     }
     Text {
         anchors.centerIn: parent
-        visible: badge.listeningState === "unknown"
+        visible: !badge.showsFresh && badge.listeningState === "unknown"
         text: "?"
         color: "white"
         font.bold: true
@@ -70,6 +73,7 @@ Item {
     }
     MouseArea {
         anchors.fill: parent
+        enabled: badge.enabledBySettings
         onClicked: badge.activated()
     }
 }

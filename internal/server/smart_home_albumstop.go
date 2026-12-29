@@ -36,6 +36,7 @@ func (a *API) smartHomeFinishAlbum(w http.ResponseWriter, r *http.Request) {
 		s.armed = false
 		s.ma = nil
 		s.mu.Unlock()
+		a.applyEndAfter()
 		jsonResponse(w, 200, map[string]bool{"active": false})
 		return
 	}
@@ -86,6 +87,7 @@ func (a *API) smartHomeFinishAlbum(w http.ResponseWriter, r *http.Request) {
 	s.session = session
 	s.stopRevision = stopRevision
 	s.mu.Unlock()
+	a.applyEndAfter() // repeat would never let the album end
 	jsonResponse(w, 200, map[string]bool{"active": true})
 }
 

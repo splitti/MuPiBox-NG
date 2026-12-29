@@ -241,14 +241,17 @@ func TestWLEDRepeatsTheLatestEvent(t *testing.T) {
 	defer func() { wledPoll = poll }()
 	var mu sync.Mutex
 	var got []string
-	up := time.Now().Add(150 * time.Millisecond)
+	// The first two requests fail, however long the setup takes: the start
+	// event and the first try of the quiet one.
+	asked := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		if time.Now().Before(up) {
+		mu.Lock()
+		if asked++; asked <= 2 {
+			mu.Unlock()
 			w.WriteHeader(503)
 			return
 		}
-		mu.Lock()
 		got = append(got, string(body))
 		mu.Unlock()
 	}))

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -381,6 +382,10 @@ func (a *API) applySmartSync(account string, cfg store.SpotifySmartSyncConfig, r
 			keep[id] = true
 		}
 	}
+	owned, e := a.Store.SpotifySyncOwned()
+	if e != nil {
+		return result, e
+	}
 	// Nothing is removed by itself, also with the older prune_managed switch:
 	// parents are asked.
 	counts, e := a.Store.ReconcileSpotifySyncItemsKeeping(scope, false, items, keep, cfg.RowID, cfg.AudiobookRowID)
@@ -393,11 +398,15 @@ func (a *API) applySmartSync(account string, cfg store.SpotifySmartSyncConfig, r
 	pins, _ := store.ParseSmartSyncAlbumIDs(cfg.PinnedAlbums)
 	artists, _ := store.ParseSmartSyncArtists(cfg.ArtistSubscriptions)
 	result.Subscriptions = len(pins) + len(artists)
+	before := maps.Clone(plan) // the entries are replaced, never changed in place
 	remembered := rememberSubscriptions(plan, sources, result.LastRun)
 	for key := range remembered {
 		if !slices.Contains(subscriptionIDs(cfg), key) {
 			delete(remembered, key)
 		}
+	}
+	if e = a.keepDropped(before, remembered, owned); e != nil {
+		return result, e
 	}
 	if e = a.Store.SaveSpotifySubscriptions(remembered); e != nil {
 		return result, e

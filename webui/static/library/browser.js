@@ -20,6 +20,8 @@ const LIBRARY_EN = {
   "Lokale Medien verwalten": "Manage local media",
   "Ordner löschen": "Delete folder",
   "Datei löschen": "Delete file",
+  "Herunterladen": "Download",
+  "Der Download ist {size} groß. Jetzt herunterladen?": "The download is {size}. Download it now?",
   "Verzeichnisinhalt wird geladen …": "Loading folder contents …",
   "Keine lokalen Dateien oder Ordner gefunden.": "No local files or folders found.",
   "Zurück": "Back",
@@ -135,6 +137,14 @@ window.MupiLibraryI18n=MupiLibraryI18n;
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.error||'HTTP '+response.status);
   return data;
+ };
+ // The browser saves the file itself; large folders are asked about first.
+ const download=async path=>{
+  const url='/api/admin/library/download?path='+encodeURIComponent(path);
+  const info=await api(url+'&info=1');
+  const size=(info.bytes/1073741824).toLocaleString(locale(),{maximumFractionDigits:1})+' GB';
+  if(info.bytes>=1073741824&&!window.confirm(LIB_T("Der Download ist {size} groß. Jetzt herunterladen?").replace('{size}',size)))return;
+  const link=document.createElement('a');link.href=url;link.download=info.name;document.body.append(link);link.click();link.remove();
  };
  function node(tag,cls,content){
   const el=document.createElement(tag);if(cls)el.className=cls;
@@ -284,7 +294,9 @@ window.MupiLibraryI18n=MupiLibraryI18n;
     del.type='button';del.disabled=!!entry.protected;
     del.title=entry.protection_reason||del.textContent;
     del.onclick=()=>this.confirmManagedDelete(entry);
-    row.append(del);view.list.append(row);
+    const get=node('button','mupi-library-manager-download',LIB_T("Herunterladen"));get.type='button';
+    get.onclick=()=>download(entry.path).catch(err=>this.error(err));
+    row.append(get,del);view.list.append(row);
    }
    if(path){
     // A parent can contain a protected NAS subtree. The server checks
@@ -745,7 +757,12 @@ window.MupiLibraryI18n=MupiLibraryI18n;
      this.confirmManagedDelete({path,name:title,kind:'folder'});
     }catch(err){this.error(err)}
    };
-   choices.append(manage,remove);menu.append(toggle,choices);card.append(menu);
+   const get=node('button','',LIB_T("Herunterladen"));get.type='button';
+   get.onclick=async()=>{
+    menu.open=false;
+    try{await download(await this.managedItemPath(item,target,play))}catch(err){this.error(err)}
+   };
+   choices.append(manage,get,remove);menu.append(toggle,choices);card.append(menu);
   }
   return card;
  };

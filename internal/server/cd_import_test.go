@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -51,7 +52,7 @@ func TestCDImportAtomicAndCleanup(t *testing.T) {
 		_, _ = w.Write([]byte("RIFF0000WAVE"))
 		return errors.New("read error")
 	}
-	if _, err = a.importCD(context.Background(), d, defaultCDImportTags(d.Tracks)); err == nil {
+	if _, err = a.importCD(context.Background(), d, defaultCDImportTags(d.Tracks), ""); err == nil {
 		t.Fatal("incomplete rip accepted")
 	}
 	entries, err := os.ReadDir(filepath.Join(a.MusicDir, "CD-Import"))
@@ -82,7 +83,22 @@ func TestCDImportAtomicAndCleanup(t *testing.T) {
 	tags.Genre = "Rock"
 	tags.DiscNumber = 2
 	tags.Tracks[0].Artist = "Gast"
-	folder, err := a.importCD(context.Background(), d, tags)
+	oldEncode := encodeCDTrack
+	encodeCDTrack = func(_ context.Context, args []string) error {
+		return os.WriteFile(args[len(args)-1], []byte("fLaC"), 0600)
+	}
+	encoded, err := a.importCD(context.Background(), d, tags, "flac")
+	encodeCDTrack = oldEncode
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names, _ := filepath.Glob(filepath.Join(a.MusicDir, encoded, "*")); len(names) != 1 || filepath.Ext(names[0]) != ".flac" {
+		t.Fatal(names)
+	}
+	if err := os.RemoveAll(filepath.Join(a.MusicDir, encoded)); err != nil {
+		t.Fatal(err)
+	}
+	folder, err := a.importCD(context.Background(), d, tags, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,5 +172,46 @@ func TestCDImportTagsValidationAndSafeNames(t *testing.T) {
 	}
 	if err := validateCDImportTags(defaultCDImportTags(1), 2); err == nil {
 		t.Fatal("mismatched tracks accepted")
+	}
+}
+
+func TestCDImportFormats(t *testing.T) {
+	oldList, oldEncode := cdImportEncoders, encodeCDTrack
+	defer func() { cdImportEncoders, encodeCDTrack = oldList, oldEncode }()
+	cdImportEncoders = func(context.Context) []byte {
+		return []byte("Encoders:\n A..... = Audio\n ------\n A....D aac   AAC\n A....D flac  FLAC\n V....D mp3png  x\n")
+	}
+	if got := cdImportFormats(context.Background()); !slices.Equal(got, []string{"wav", "aac", "flac"}) {
+		t.Fatal(got)
+	}
+	var cache cdFormatCache
+	if cache.valid(context.Background(), "mp3") || cache.valid(context.Background(), "ogg") || !cache.valid(context.Background(), "") {
+		t.Fatal("validation")
+	}
+	tags := defaultCDImportTags(1)
+	tags.AlbumArtist, tags.Tracks[0].Title = "Band", "Song = 1"
+	base := filepath.Join(t.TempDir(), "01")
+	if err := os.WriteFile(base+".wav", []byte("RIFF"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var args []string
+	encodeCDTrack = func(_ context.Context, a []string) error {
+		args = a
+		return os.WriteFile(a[len(a)-1], []byte("fLaC"), 0600)
+	}
+	if err := convertCDTrack(context.Background(), base, "flac", tags, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(base + ".wav"); !os.IsNotExist(err) {
+		t.Fatal("WAV left behind")
+	}
+	for _, want := range []string{"title=Song = 1", "artist=Band", "track=1/1"} {
+		if !slices.Contains(args, want) {
+			t.Errorf("%s missing in %v", want, args)
+		}
+	}
+	encodeCDTrack = func(context.Context, []string) error { return nil }
+	if convertCDTrack(context.Background(), base+"x", "flac", tags, 0) == nil {
+		t.Fatal("missing result accepted")
 	}
 }

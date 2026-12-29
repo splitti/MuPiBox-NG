@@ -28,6 +28,7 @@ import (
 )
 
 type Store struct {
+	phoneMu sync.Mutex // changes of the phone stream
 	db               *sql.DB
 	path             string
 	ttsGenerationMu  sync.Mutex
@@ -128,7 +129,9 @@ type AudioSettings struct {
 	MaxVolume             int  `json:"max_volume"`
 	// Percentage of the permitted volume changed by one +/- press.
 	// Zero in older backups is normalized to 5%.
-	VolumeStepPercent    int    `json:"volume_step_percent,omitempty"`
+	VolumeStepPercent int `json:"volume_step_percent,omitempty"`
+	// Loudness levels recordings of the box's own player: "", soft or strong.
+	Loudness             string `json:"loudness,omitempty"`
 	StartSoundEnabled    bool   `json:"start_sound_enabled"`
 	StartSoundID         string `json:"start_sound_id,omitempty"`
 	ShutdownSoundEnabled bool   `json:"shutdown_sound_enabled"`
@@ -568,6 +571,16 @@ type ParentalControlSettings struct {
 	BlockOutputSelection     bool                  `json:"block_output_selection"`
 	BlockChildOfflineChanges bool                  `json:"block_child_offline_changes"`
 
+	// DayStartHour: a new day of all time budgets begins at this hour (0..23).
+	DayStartHour int `json:"day_start_hour,omitempty"`
+	// What may finish when the time is up: "" (stop at once), "track" or
+	// "queue", for at most the given minutes (1..180, 0 means 30). QuietEnd is
+	// the same for quiet times and allowed hours.
+	LimitEnd           string `json:"limit_end,omitempty"`
+	LimitEndMaxMinutes int    `json:"limit_end_max_minutes,omitempty"`
+	QuietEnd           string `json:"quiet_end,omitempty"`
+	QuietEndMaxMinutes int    `json:"quiet_end_max_minutes,omitempty"`
+
 	// BlockedProvidersExtra exists only in the database: see
 	// splitBlockedProviders. In memory every known provider is in
 	// BlockedProviders.
@@ -581,7 +594,7 @@ var ValidParentalWeekdays = map[string]bool{
 var ValidParentalProviders = map[string]bool{
 	"ard-sounds": true, "audible": true, "coloring-book": true, "games": true, "gallery": true, "jellyfin": true, "local-library": true,
 	"music-assistant": true, "nas-library": true, "piano": true, "podcast": true, "radio": true, "tonstudio": true,
-	"resume-list": true, "spotify": true, "tidal": true, "audiobookshelf": true,
+	"resume-list": true, "spotify": true, "tidal": true, "audiobookshelf": true, "phone": true,
 }
 
 var parentalTimeRE = regexp.MustCompile(`^(?:[01][0-9]|2[0-3]):[0-5][0-9]$`)
@@ -1171,6 +1184,8 @@ var restoreTables = []restoreTable{
 	{name: "audiobookshelf_content_items"},
 	{name: "rfid_bindings"},
 	{name: "rfid_bindings_extra"},
+	{name: "rfid_images"},
+	{name: "rfid_oled_images"},
 	{name: "rfid_reward_cards"},
 	{name: "battery_samples"}, // local battery history travels with database backup
 }
@@ -1223,7 +1238,7 @@ var portableContentTables = map[string]bool{
 	"spotify_content_items": true, "spotify_artist_album_exclusions": true,
 	"radio_stations": true, "external_content_items": true,
 	"audiobookshelf_content_items": true,
-	"media_favorites": true,
+	"media_favorites":              true,
 	// Keep fetched Spotify album/artist listings so another box can render
 	// selected releases without immediately crawling the Spotify Web API.
 	"spotify_metadata_cache": true,
@@ -2474,7 +2489,7 @@ SELECT id,row_id,provider_type,provider_id,provider_uri,provider_name,display_na
 	// Audiobookshelf tiles and cards, outside the numbered chain for another
 	// reason: a higher schema number would keep every older version from
 	// starting, and 1.1.3 must stay a way back. Purely additive as well.
-	for _, q := range append(audiobookshelfContentSchema, rfidExtraSchema) {
+	for _, q := range append(audiobookshelfContentSchema, rfidExtraSchema, rfidImageSchema, rfidOLEDSchema) {
 		if _, err := s.db.Exec(q); err != nil {
 			return fmt.Errorf("audiobookshelf tables: %w", err)
 		}
@@ -2639,6 +2654,9 @@ func ValidateBoxSettings(v BoxSettings) error {
 	if v.Audio.KnisterschutzMode != "off" && v.Audio.KnisterschutzMode != "auto" && v.Audio.KnisterschutzMode != "always" {
 		return errors.New("audio.knisterschutz_mode must be off, auto or always")
 	}
+	if v.Audio.Loudness != "" && v.Audio.Loudness != "soft" && v.Audio.Loudness != "strong" {
+		return errors.New("audio.loudness must be empty, soft or strong")
+	}
 	if v.Audio.VolumeStepPercent != 1 && v.Audio.VolumeStepPercent != 2 && v.Audio.VolumeStepPercent != 5 && v.Audio.VolumeStepPercent != 10 {
 		return errors.New("audio.volume_step_percent must be 1, 2, 5 or 10")
 	}
@@ -2710,6 +2728,20 @@ func ValidateBoxSettings(v BoxSettings) error {
 	}
 	if err := v.ParentalControl.SleepRelease.Validate(); err != nil {
 		return err
+	}
+	if hour := v.ParentalControl.DayStartHour; hour < 0 || hour > 23 {
+		return errors.New("parental_control.day_start_hour must be 0..23")
+	}
+	for _, end := range []struct {
+		mode    string
+		minutes int
+	}{{v.ParentalControl.LimitEnd, v.ParentalControl.LimitEndMaxMinutes}, {v.ParentalControl.QuietEnd, v.ParentalControl.QuietEndMaxMinutes}} {
+		if end.mode != "" && end.mode != "track" && end.mode != "queue" {
+			return errors.New("parental_control: end of a limit must be empty, track or queue")
+		}
+		if end.minutes < 0 || end.minutes > 180 {
+			return errors.New("parental_control: playing on must be 1..180 minutes")
+		}
 	}
 	if v.ParentalControl.FadeOutSeconds < 0 || v.ParentalControl.FadeOutSeconds > 120 {
 		return errors.New("parental_control.fade_out_seconds must be 0..120")

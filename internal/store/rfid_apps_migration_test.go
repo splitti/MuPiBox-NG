@@ -16,7 +16,7 @@ func TestRFIDAppMigrationPreservesRewards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.RedeemRFIDReward("CAFE01", time.Now()); err != nil {
+	if _, err = s.RedeemRFIDReward("CAFE01", time.Now(), time.Now().Format(time.DateOnly)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.CreateRFIDBinding("", "CAFE02", "player-action", "next"); err != nil {

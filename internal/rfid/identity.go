@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -138,11 +139,17 @@ func IdentityForDevicePath(sysfsRoot, byIDRoot, devicePath string) (identity Dev
 // this feature existed) gets found=false and is expected to fall back to
 // whatever raw device_path it has on record, exactly once, for migration
 // -- see internal/server's StartRFIDReaderFromSettings.
-func ResolveDeviceIdentity(sysfsRoot, byIDRoot string, want DeviceIdentity) (devicePath string, found bool, err error) {
+//
+// Two readers of the same model share one by-id link. taken names devices
+// another reader of the box has open: they are out of the question. Of what
+// is left, the one at the USB port used last wins.
+func ResolveDeviceIdentity(sysfsRoot, byIDRoot string, want DeviceIdentity, taken ...string) (devicePath string, found bool, err error) {
 	if want.Empty() {
 		return "", false, nil
 	}
-	devices := enumerateDevices(sysfsRoot, byIDRoot)
+	devices := slices.DeleteFunc(enumerateDevices(sysfsRoot, byIDRoot), func(d enumeratedDevice) bool {
+		return slices.Contains(taken, d.DevicePath)
+	})
 
 	if want.ByID != "" {
 		if path, ambiguous := matchOne(devices, func(id DeviceIdentity) bool { return id.ByID == want.ByID }); ambiguous {
@@ -156,6 +163,10 @@ func ResolveDeviceIdentity(sysfsRoot, byIDRoot string, want DeviceIdentity) (dev
 	}
 
 	path, ambiguous := matchOne(devices, func(id DeviceIdentity) bool { return identityMatches(id, want) })
+	if ambiguous && want.Phys != "" {
+		path, ambiguous = matchOne(devices, func(id DeviceIdentity) bool { return identityMatches(id, want) && id.Phys == want.Phys })
+		ambiguous = ambiguous || path == ""
+	}
 	if ambiguous {
 		return "", false, ErrAmbiguousReader
 	}

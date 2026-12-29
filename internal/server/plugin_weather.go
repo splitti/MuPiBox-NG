@@ -43,6 +43,17 @@ type weatherDay struct {
 	Sunrise string   `json:"sunrise"`
 	Sunset  string   `json:"sunset"`
 }
+
+// weatherNow holds the measured-like values for the app's gauges. A value the
+// provider did not send or that is implausible stays empty.
+type weatherNow struct {
+	Temperature   *float64 `json:"temperature"`
+	Humidity      *float64 `json:"humidity"`
+	Wind          *float64 `json:"wind"`
+	WindDirection *float64 `json:"wind_direction"`
+	Pressure      *float64 `json:"pressure"`
+	Rain          *float64 `json:"rain"`
+}
 type weatherResult struct {
 	Place      string       `json:"place"`
 	Timezone   string       `json:"timezone"`
@@ -50,6 +61,7 @@ type weatherResult struct {
 	Updated    time.Time    `json:"updated"`
 	Stale      bool         `json:"stale"`
 	Days       []weatherDay `json:"days"`
+	Current    *weatherNow  `json:"current,omitempty"`
 }
 
 var weatherPlacePattern = regexp.MustCompile(`^[\p{L}\p{M}\p{N} ,.'’()-]{2,80}$`)
@@ -156,7 +168,15 @@ func weatherLookup(ctx context.Context, client *http.Client, s weatherSettings) 
 func weatherFetch(ctx context.Context, client *http.Client, l weatherLocation) (weatherResult, error) {
 	var res struct {
 		Timezone string `json:"timezone"`
-		Daily    struct {
+		Current  *struct {
+			Temperature   *float64 `json:"temperature_2m"`
+			Humidity      *float64 `json:"relative_humidity_2m"`
+			Wind          *float64 `json:"wind_speed_10m"`
+			WindDirection *float64 `json:"wind_direction_10m"`
+			Pressure      *float64 `json:"pressure_msl"`
+			Rain          *float64 `json:"precipitation"`
+		} `json:"current"`
+		Daily struct {
 			Time    []string   `json:"time"`
 			Code    []*int     `json:"weather_code"`
 			Min     []*float64 `json:"temperature_2m_min"`
@@ -170,7 +190,8 @@ func weatherFetch(ctx context.Context, client *http.Client, l weatherLocation) (
 	}
 	q := url.Values{"latitude": {strconv.FormatFloat(l.Latitude, 'f', 2, 64)}, "longitude": {strconv.FormatFloat(l.Longitude, 'f', 2, 64)},
 		"timezone": {"auto"}, "forecast_days": {"3"}, "temperature_unit": {"celsius"}, "wind_speed_unit": {"kmh"},
-		"daily": {"weather_code,temperature_2m_min,temperature_2m_max,precipitation_probability_max,wind_speed_10m_max,uv_index_max,sunrise,sunset"}}
+		"current": {"temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,pressure_msl,precipitation"},
+		"daily":   {"weather_code,temperature_2m_min,temperature_2m_max,precipitation_probability_max,wind_speed_10m_max,uv_index_max,sunrise,sunset"}}
 	if err := weatherJSON(ctx, client, "https://api.open-meteo.com/v1/forecast", q, &res); err != nil {
 		return weatherResult{}, err
 	}
@@ -193,6 +214,17 @@ func weatherFetch(ctx context.Context, client *http.Client, l weatherLocation) (
 			return weatherResult{}, errors.New("forecast date mismatch")
 		}
 		out.Days = append(out.Days, weatherDay{date, d.Code[i], d.Min[i], d.Max[i], d.Rain[i], d.Wind[i], d.UV[i], d.Sunrise[i], d.Sunset[i]})
+	}
+	if c := res.Current; c != nil {
+		within := func(v *float64, low, high float64) *float64 {
+			if v == nil || *v < low || *v > high {
+				return nil
+			}
+			return v
+		}
+		out.Current = &weatherNow{Temperature: within(c.Temperature, -90, 65), Humidity: within(c.Humidity, 0, 100),
+			Wind: within(c.Wind, 0, 450), WindDirection: within(c.WindDirection, 0, 360),
+			Pressure: within(c.Pressure, 850, 1100), Rain: within(c.Rain, 0, 500)}
 	}
 	return out, nil
 }

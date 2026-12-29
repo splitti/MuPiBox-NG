@@ -845,6 +845,9 @@ func (a *API) buildResumeItems(limit int) []HomeItem {
 			}
 			item, ok = a.audibleResumeItem(progress)
 		case "podcast":
+			if positionExpired(a.podcastMarks(), progress, time.Now()) {
+				continue
+			}
 			item, ok = a.podcastResumeItem(progress)
 		case "ard-sounds":
 			item, ok = a.ardSoundsResumeItem(progress)

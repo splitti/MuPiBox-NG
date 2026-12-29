@@ -25,6 +25,22 @@ func isAudioSink(info string) bool {
 	return strings.Contains(info, "Audio Sink") || strings.Contains(strings.ToLower(info), "0000110b-")
 }
 
+// SetNoOutputs names the devices that play to the box. Many notebooks could
+// also play what the box sends; they are never chosen as its loudspeaker.
+func (m *Manager) SetNoOutputs(addresses map[string]bool) {
+	m.btMu.Lock()
+	m.noOutputs = addresses
+	m.btMu.Unlock()
+	m.invalidateBluetoothCache()
+}
+
+// audioOutput reports whether the box can play to this device.
+func (m *Manager) audioOutput(address, info string) bool {
+	m.btMu.Lock()
+	defer m.btMu.Unlock()
+	return isAudioSink(info) && !m.noOutputs[address]
+}
+
 // ConnectedBluetoothAudio returns the address of a connected A2DP headset or speaker, or "" if there is none.
 func (m *Manager) ConnectedBluetoothAudio(ctx context.Context) (string, error) {
 	r := m.runner()
@@ -39,7 +55,7 @@ func (m *Manager) ConnectedBluetoothAudio(ctx context.Context) (string, error) {
 	}
 	for _, address := range bluetoothDeviceAddresses(devices) {
 		info, infoErr := r.Run(runCtx, "", "bluetoothctl", "info", address)
-		if infoErr == nil && isAudioSink(info) {
+		if infoErr == nil && m.audioOutput(address, info) {
 			return address, nil
 		}
 	}
@@ -100,7 +116,7 @@ func (m *Manager) ConnectTrustedBluetoothAudio(ctx context.Context) error {
 		infoCtx, infoCancel := context.WithTimeout(ctx, 5*time.Second)
 		info, infoErr := r.Run(infoCtx, "", "bluetoothctl", "info", address)
 		infoCancel()
-		if infoErr != nil || !isAudioSink(info) || !parseBluetoothBool(info, "Trusted") || parseBluetoothBool(info, "Connected") {
+		if infoErr != nil || !m.audioOutput(address, info) || !parseBluetoothBool(info, "Trusted") || parseBluetoothBool(info, "Connected") {
 			continue
 		}
 		connectCtx, connectCancel := context.WithTimeout(ctx, 12*time.Second)

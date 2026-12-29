@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-const MaxParentalProfiles = 8
+const MaxParentalProfiles = 9
 
 var parentalProfileID = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,31}$")
 

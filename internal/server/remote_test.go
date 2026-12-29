@@ -96,9 +96,10 @@ func TestRemoteButton(t *testing.T) {
 	}{
 		{"play_pause", false, true}, {"play_pause", true, false}, {"next", true, false},
 		{"volume_up", true, true}, {"volume_down", true, true}, {"output_switch", false, true},
-		{"none", false, false}, {"", false, false}, {"poweroff", false, false},
+		{"none", false, false}, {"", false, false}, {"poweroff", false, false}, {"play", false, false},
+		{"restart", false, true}, {"shuffle", true, false}, {"show_address", false, true},
 	} {
-		if _, ok := remoteButton(c.name, c.repeat); ok != c.runs {
+		if remoteRuns(c.name, c.repeat) != c.runs {
 			t.Fatal(c)
 		}
 	}

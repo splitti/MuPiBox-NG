@@ -865,3 +865,71 @@ func TestNotificationChimeVolumeBoostAndMute(t *testing.T) {
 		}
 	}
 }
+
+// Reading names over the music: the spoken clip plays, nothing is paused.
+func TestSpeakKeepMusicDoesNotPause(t *testing.T) {
+	api, player, rec := newSpeakTestPlayer(t)
+	w := ttsRequest(t, api.Handler(), http.MethodPost, "/api/speak", `{"source_type":"category","source_ref":"music","text":"Musik","keep_music":true}`)
+	if w.Code != 200 {
+		t.Fatalf("speak status=%d body=%s", w.Code, w.Body.String())
+	}
+	if player.Status().State != "playing" {
+		t.Fatalf("music must keep playing, got %q", player.Status().State)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if loads, closed := rec.state(); len(loads) == 1 && !closed.IsZero() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the clip was not played to its end")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if player.Status().State != "playing" {
+		t.Fatalf("music changed after the clip: %q", player.Status().State)
+	}
+}
+
+// A second name replaces the first; the music comes back once, after the last.
+func TestSpokenNamesReplaceEachOther(t *testing.T) {
+	for _, keep := range []string{"false", "true"} {
+		api, player, _ := newSpeakTestPlayer(t)
+		handler := api.Handler()
+		say := func(text string) {
+			w := ttsRequest(t, handler, http.MethodPost, "/api/speak", `{"source_type":"category","source_ref":"`+text+`","text":"`+text+`","keep_music":`+keep+`}`)
+			if w.Code != 200 {
+				t.Fatalf("speak status=%d body=%s", w.Code, w.Body.String())
+			}
+		}
+		say("eins")
+		api.nameClipMu.Lock()
+		first := api.nameClipRunning
+		api.nameClipMu.Unlock()
+		say("zwei")
+		select {
+		case <-first.stop:
+		default:
+			t.Fatal("the first name still runs")
+		}
+		if keep == "false" && player.Status().State != "paused" {
+			t.Fatalf("music plays under the second name: %q", player.Status().State)
+		}
+		deadline := time.Now().Add(8 * time.Second)
+		for {
+			api.nameClipMu.Lock()
+			done := api.nameClipRunning == nil
+			api.nameClipMu.Unlock()
+			if done {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the second name never ended")
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if player.Status().State != "playing" {
+			t.Fatalf("keep=%s: music did not come back: %q", keep, player.Status().State)
+		}
+	}
+}

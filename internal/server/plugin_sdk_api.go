@@ -69,6 +69,7 @@ var pluginSDKCapabilities = []pluginSDKCapability{
 	{Method: "coloring.get", Permission: "coloring-pages", TouchOnly: true},
 	{Method: "links.list", Permission: "links"}, {Method: "links.open", Permission: "links"},
 	{Method: "weather.forecast", Permission: "weather"},
+	{Method: "football.data", Permission: "football"},
 	{Method: "homeassistant.list", Permission: "homeassistant"},
 	{Method: "homeassistant.command", Permission: "homeassistant"},
 	{Method: "wled.list", Permission: "wled"},
@@ -291,6 +292,8 @@ func (a *API) handlePluginSDKPlayback(w http.ResponseWriter, r *http.Request, me
 		switch now.Source {
 		case "music-assistant":
 			err = a.controlLocalMusicAssistant(ctx, input.Action)
+		case phoneProvider:
+			err = a.phoneStream().Command(ctx, input.Action)
 		case "spotify":
 			if a.Spotify == nil {
 				err = errors.New("Spotify unavailable")

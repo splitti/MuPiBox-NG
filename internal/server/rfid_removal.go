@@ -18,6 +18,7 @@ import (
 // tells whether something else took over, however it was started.
 type rfidCardPlayback struct {
 	uid, targetType, targetID string
+	slot                      int // the reader the card lies on
 	session                   uint64
 	spotifyURI                string
 	// anyContext: a sorted playlist is started as a list of titles, so
@@ -42,8 +43,8 @@ func (a *API) localPlaybackSession() uint64 {
 	return a.Player.Status().PlaybackSession
 }
 
-func (a *API) rememberCardPlayback(uid string, target PlaybackTarget) {
-	owned := rfidCardPlayback{uid: uid, targetType: target.Type, targetID: target.ID, session: a.localPlaybackSession()}
+func (a *API) rememberCardPlayback(ev rfid.TagEvent, target PlaybackTarget) {
+	owned := rfidCardPlayback{uid: ev.TagUID, slot: ev.Slot, targetType: target.Type, targetID: target.ID, session: a.localPlaybackSession()}
 	if uri, ok := spotifyURIForTarget(target); ok {
 		owned.spotifyURI = uri
 		if id, playlist := strings.CutPrefix(uri, "spotify:playlist:"); playlist {
@@ -69,36 +70,43 @@ func (a *API) spotifyStillFromCard(owned rfidCardPlayback) bool {
 
 // cardStillPlaying answers for readers that report removals: the card never
 // left, so reading it again (a missed poll, a reconnected reader) is no new
-// scan and must not start the album over.
-func (a *API) cardStillPlaying(uid string, target PlaybackTarget) bool {
+// scan and must not start the album over. Moved to another reader of this
+// kind it goes on as well, and now belongs to that one.
+func (a *API) cardStillPlaying(ev rfid.TagEvent, target PlaybackTarget) bool {
 	if a.rfidRemoveAction() == "" {
 		return false
 	}
 	state := a.rfidLazyInit()
 	state.mu.Lock()
-	owned, reader := state.cardPlayback, state.reader
+	owned, reader := state.cardPlayback, state.slots[ev.Slot].reader
 	state.mu.Unlock()
-	if owned.lifted || owned.uid != uid || owned.targetType != target.Type || owned.targetID != target.ID {
+	if owned.lifted || owned.uid != ev.TagUID || owned.targetType != target.Type || owned.targetID != target.ID {
 		return false
 	}
 	if reader == nil || !reader.Info().ReportsRemoval {
 		return false
 	}
+	still := false
 	if owned.spotifyURI != "" {
-		return a.spotifyStillFromCard(owned)
+		still = a.spotifyStillFromCard(owned)
+	} else if a.Player != nil {
+		status := a.Player.Status()
+		// Also once it has ended or was stopped on screen: only lifting the card
+		// or a failed start makes the next read a new scan.
+		still = status.PlaybackSession == owned.session && status.State != "error"
 	}
-	if a.Player == nil {
-		return false
+	if still {
+		state.mu.Lock()
+		state.cardPlayback.slot = ev.Slot
+		state.mu.Unlock()
 	}
-	status := a.Player.Status()
-	// Also once it has ended or was stopped on screen: only lifting the card
-	// or a failed start makes the next read a new scan.
-	return status.PlaybackSession == owned.session && status.State != "error"
+	return still
 }
 
 // handleRFIDRemoval runs under scanMu. It only ever pauses or stops, which
 // parental rules always allow. The lifted UID need not be the owner: an
 // action card may have been swapped in meanwhile, and now the reader is empty.
+// What happens on another reader is none of its business.
 func (a *API) handleRFIDRemoval(ev rfid.TagEvent) {
 	action := a.rfidRemoveAction()
 	state := a.rfidLazyInit()
@@ -106,7 +114,7 @@ func (a *API) handleRFIDRemoval(ev rfid.TagEvent) {
 	owned := state.cardPlayback
 	state.mu.Unlock()
 	// lifted: this card is long gone; what is on the reader now is another.
-	if action == "" || owned.uid == "" || owned.lifted {
+	if action == "" || owned.uid == "" || owned.lifted || owned.slot != ev.Slot {
 		return
 	}
 	// From here on the card is gone, whether or not pausing works.
@@ -147,15 +155,15 @@ func (a *API) handleRFIDRemoval(ev rfid.TagEvent) {
 
 // continueLiftedCard handles the card coming back after a removal pause: go
 // on where it was instead of starting over. Runs under scanMu.
-func (a *API) continueLiftedCard(ctx context.Context, uid string, target PlaybackTarget) bool {
+func (a *API) continueLiftedCard(ctx context.Context, ev rfid.TagEvent, target PlaybackTarget) bool {
 	state := a.rfidLazyInit()
 	state.mu.Lock()
 	owned := state.cardPlayback
-	if owned.uid == uid {
-		state.cardPlayback.lifted = false
+	if owned.uid == ev.TagUID {
+		state.cardPlayback.lifted, state.cardPlayback.slot = false, ev.Slot
 	}
 	state.mu.Unlock()
-	if !owned.lifted || owned.uid != uid || owned.targetType != target.Type || owned.targetID != target.ID {
+	if !owned.lifted || owned.uid != ev.TagUID || owned.targetType != target.Type || owned.targetID != target.ID {
 		return false
 	}
 	spotify := owned.spotifyURI != ""

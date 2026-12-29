@@ -17,7 +17,7 @@ function showGalleryNextcloud(data){
  $('gallery-nextcloud-account').value=config.account||'';
  $('gallery-nextcloud-password').value='';
  $('gallery-nextcloud-status').textContent=data.password_configured
-  ?t('gallery_nextcloud_connected','Angemeldet. Das App-Passwort ist gespeichert.')
+  ?t('gallery_nextcloud_connected','Angemeldet. Das App-Passwort ist gespeichert.')+(config.cert_sha256?' '+t('gallery_cert_trusted','Eigenes Zertifikat bestätigt.'):'')
   :t('gallery_nextcloud_not_connected','Noch nicht angemeldet.')
 }
 async function loadGalleryNextcloudAlbums(){
@@ -41,10 +41,25 @@ async function loadGalleryNextcloud(){
   if(data.password_configured)await loadGalleryNextcloudAlbums()
  }catch(e){$('gallery-nextcloud-status').textContent=e.message}
 }
+// A server with a certificate of its own: the parent compares and confirms.
+function galleryTrustCertificate(error){
+ const fingerprint=error.data?.fingerprint;
+ if(!fingerprint)return '';
+ return window.confirm(t('gallery_cert_confirm','Dieser Server hat ein eigenes Zertifikat. Vergleiche seinen Fingerabdruck (SHA-256) mit dem, den dein Browser beim Schloss-Symbol zeigt. Nur bei Übereinstimmung bestätigen.')+'\n\n'+fingerprint)?fingerprint:''
+}
 async function saveGalleryNextcloud(){
  const status=$('gallery-nextcloud-status');
+ const body=galleryNextcloudValues(galleryNextcloudChosen());
+ const send=()=>request('/api/admin/gallery/nextcloud',{method:'PUT',body:JSON.stringify(body)});
  try{
-  showGalleryNextcloud(await request('/api/admin/gallery/nextcloud',{method:'PUT',body:JSON.stringify(galleryNextcloudValues(galleryNextcloudChosen()))}));
+  let data;
+  try{data=await send()}
+  catch(e){
+   body.cert_sha256=galleryTrustCertificate(e);
+   if(!body.cert_sha256)throw e;
+   data=await send()
+  }
+  showGalleryNextcloud(data);
   await loadGalleryNextcloudAlbums()
  }catch(e){status.textContent=e.message}
 }

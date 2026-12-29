@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"mupibox/internal/phone"
 	"net/http"
 	"os"
 	"strings"
@@ -23,6 +24,9 @@ type uiMessageState struct {
 	Message     string `json:"message"`
 	DurationMS  int    `json:"duration_ms"`
 	ExpiresAtMS int64  `json:"expires_at_ms"`
+	// Kind "address": Message is the address of the administration, which the
+	// display also shows as a QR code.
+	Kind string `json:"kind,omitempty"`
 }
 
 type uiStateResponse struct {
@@ -65,6 +69,8 @@ type uiStateResponse struct {
 	// "waiting") for the local QML process only, so the UI needs no second
 	// 500 ms poll for it. Never set for network peers or remote app calls.
 	HAPairing *uiMessageState `json:"ha_pairing,omitempty"`
+	// Phone: what a phone plays on the box, for the local QML process only.
+	Phone *phone.Status `json:"phone,omitempty"`
 }
 
 func clampUIMessageDuration(value int) int {
@@ -90,12 +96,17 @@ func truncateRunes(value string, limit int) string {
 }
 
 func (a *API) setUIMessage(title, message string, durationMS int) uiMessageState {
+	return a.publishUIMessage(title, message, durationMS, "")
+}
+
+func (a *API) publishUIMessage(title, message string, durationMS int, kind string) uiMessageState {
 	durationMS = clampUIMessageDuration(durationMS)
 	state := uiMessageState{
 		ID:          a.uiMessageID.Add(1),
 		Title:       truncateRunes(title, maxUIMessageTitleRunes),
 		Message:     truncateRunes(message, maxUIMessageRunes),
 		DurationMS:  durationMS,
+		Kind:        kind,
 		ExpiresAtMS: time.Now().Add(time.Duration(durationMS) * time.Millisecond).UnixMilli(),
 	}
 	a.uiMessageMu.Lock()

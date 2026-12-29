@@ -67,6 +67,9 @@ type ParentalControlStatus struct {
 	SleepTimerAction                 string           `json:"sleep_timer_action,omitempty"`
 	PoweroffTimerRemaining           int64            `json:"poweroff_timer_remaining_seconds,omitempty"`
 	FadeOutSeconds                   int              `json:"fade_out_seconds"`
+	// Finishing is "track" or "queue" while the running title or album may
+	// still end although the box is locked.
+	Finishing string `json:"finishing,omitempty"`
 }
 
 type ParentalHistoryDay struct {
@@ -90,12 +93,17 @@ type ParentalParentStatus struct {
 
 var parentalWeekdayKeys = []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}
 
-func parentalWeekdayKey(value time.Time) string {
+func calendarWeekdayKey(value time.Time) string {
 	return parentalWeekdayKeys[int(value.Weekday())]
 }
 
+// The day of all time budgets, which may begin later than midnight.
+func parentalWeekdayKey(value time.Time) string {
+	return calendarWeekdayKey(budgetDay(value))
+}
+
 func parentalDayKey(value time.Time) string {
-	return value.Format("2006-01-02")
+	return budgetDay(value).Format(time.DateOnly)
 }
 
 func parentalClockMinutes(value string) (int, bool) {
@@ -189,8 +197,8 @@ func parentalDaySelected(days []string, key string) bool {
 
 func parentalQuietWindowAt(settings store.ParentalControlSettings, now time.Time) string {
 	minute := now.Hour()*60 + now.Minute()
-	today := parentalWeekdayKey(now)
-	yesterday := parentalWeekdayKey(now.AddDate(0, 0, -1))
+	today := calendarWeekdayKey(now)
+	yesterday := calendarWeekdayKey(now.AddDate(0, 0, -1))
 	for _, window := range settings.QuietWindows {
 		if !window.Enabled {
 			continue
@@ -230,7 +238,7 @@ func parentalSleepReleaseAt(settings store.SleepReleaseSettings, ends time.Time)
 		day := ends.AddDate(0, 0, offset)
 		clock := settings.Clock
 		if settings.Mode == "weekday" {
-			clock = settings.Weekdays[parentalWeekdayKey(day)]
+			clock = settings.Weekdays[calendarWeekdayKey(day)]
 		}
 		target, ok := parentalClockMinutes(clock)
 		if !ok {
@@ -239,7 +247,7 @@ func parentalSleepReleaseAt(settings store.SleepReleaseSettings, ends time.Time)
 		noon := time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, day.Location())
 		var exact, following time.Time
 		for cursor := noon.Add(-16 * time.Hour); !cursor.After(noon.Add(16 * time.Hour)); cursor = cursor.Add(time.Minute) {
-			if parentalDayKey(cursor) != parentalDayKey(day) {
+			if cursor.Format(time.DateOnly) != day.Format(time.DateOnly) {
 				continue
 			}
 			minute := cursor.Hour()*60 + cursor.Minute()
@@ -282,8 +290,7 @@ func parentalBaseLockReason(settings store.ParentalControlSettings, runtime stor
 			return "daily_limit", ""
 		}
 	}
-	limit, used, ext := profileListeningLimit(runtime, now)
-	if limit > 0 && used >= int64(limit+ext)*60 {
+	if profileDailyLimitReached(runtime, now) {
 		return "daily_limit", ""
 	}
 	return "", ""
@@ -320,17 +327,22 @@ func parentalGlobalLockReason(settings store.ParentalControlSettings, runtime st
 	if name := effectiveParentalQuietWindow(settings, runtime, now); name != "" {
 		return "quiet_window", name
 	}
-	if settings.DailyLimitsEnabled {
-		day := parentalDayKey(now)
-		limitMinutes := settings.DailyLimitsMinutes[parentalWeekdayKey(now)]
-		if limitMinutes > 0 {
-			limitSeconds := int64((limitMinutes + runtime.DailyExtensionMinutes[day]) * 60)
-			if runtime.ListeningSeconds[day] >= limitSeconds {
-				return "daily_limit", ""
-			}
-		}
+	if boxDailyLimitReached(settings, runtime, now) {
+		return "daily_limit", ""
 	}
 	return "", ""
+}
+
+func boxDailyLimitReached(settings store.ParentalControlSettings, runtime store.ParentalRuntimeState, now time.Time) bool {
+	day := parentalDayKey(now)
+	minutes := settings.DailyLimitsMinutes[parentalWeekdayKey(now)]
+	return settings.DailyLimitsEnabled && minutes > 0 &&
+		runtime.ListeningSeconds[day] >= int64(minutes+runtime.DailyExtensionMinutes[day])*60
+}
+
+func profileDailyLimitReached(runtime store.ParentalRuntimeState, now time.Time) bool {
+	limit, used, ext := profileListeningLimit(runtime, now)
+	return limit > 0 && used >= int64(limit+ext)*60
 }
 
 func parentalRuntimeClone(value store.ParentalRuntimeState) store.ParentalRuntimeState {
@@ -476,6 +488,7 @@ func (a *API) parentalSettings() store.ParentalControlSettings {
 	if err != nil || !ok {
 		return store.ParentalControlSettings{}
 	}
+	budgetDayStart.Store(int32(settings.ParentalControl.DayStartHour))
 	return settings.ParentalControl
 }
 
@@ -580,7 +593,11 @@ func parentalPolicyStatus(settings store.ParentalControlSettings, runtime store.
 }
 
 func (a *API) parentalStatusAt(now time.Time) ParentalControlStatus {
-	return a.touchSleepStatus(parentalPolicyStatus(a.parentalSettings(), a.parentalRuntimeSnapshot(), now), now)
+	status := a.touchSleepStatus(parentalPolicyStatus(a.parentalSettings(), a.parentalRuntimeSnapshot(), now), now)
+	if status.Locked {
+		status.Finishing = a.limitEnd.current()
+	}
+	return status
 }
 
 func (a *API) parentalParentStatusAt(now time.Time) ParentalParentStatus {
@@ -709,12 +726,14 @@ func parentalProviderForTarget(target PlaybackTarget) string {
 
 func parentalProviderForCommand(cmd core.Command) string {
 	switch cmd.Action {
-	case "folder", "play", "resume":
+	case "folder", "single", "play", "resume", "optical":
 		return "local-library"
 	case "radio":
 		return "radio"
 	case "podcast":
 		return "podcast"
+	case "ard-sounds":
+		return "ard-sounds"
 	case "audible":
 		return "audible"
 	case "jellyfin":
@@ -749,7 +768,8 @@ func (a *API) parentalCommandAllowed(cmd core.Command) error {
 		if err := a.checkTileKeys(a.mediaTileKeys("radio", "", cmd.TrackID), time.Now()); err != nil {
 			return err
 		}
-	case "play", "next", "previous":
+	case "play", "next", "previous", "select_track", "shuffle", "repeat":
+		// A new order would put titles that already played behind the last one.
 		if err := a.checkCurrentTiles(); err != nil {
 			return err
 		}
@@ -764,11 +784,13 @@ func (a *API) parentalCommandAllowed(cmd core.Command) error {
 	if !a.parentalStatusAt(time.Now()).Locked {
 		return nil
 	}
-	if cmd.Action == "pause" || cmd.Action == "volume" || cmd.Action == "volume_delta" || cmd.Action == "seek" {
+	// Only what cannot start anything stays possible: an action added later is
+	// refused until it is listed here.
+	switch cmd.Action {
+	case "pause", "stop", "volume", "volume_delta", "seek", "fast", "optical_stop", "optical_seek":
 		return nil
-	}
-	if cmd.Action == "toggle" {
-		if a.spotifyActive() {
+	case "toggle", "optical_toggle":
+		if cmd.Action == "toggle" && a.spotifyActive() {
 			if a.Spotify.Status().Playing() {
 				return nil
 			}
@@ -776,10 +798,7 @@ func (a *API) parentalCommandAllowed(cmd core.Command) error {
 			return nil
 		}
 	}
-	if localPlaybackActions[cmd.Action] || cmd.Action == "toggle" {
-		return errParentalPlaybackLocked
-	}
-	return nil
+	return errParentalPlaybackLocked
 }
 
 func parentalProviderForPath(path string) string {
@@ -814,7 +833,8 @@ func parentalProviderForPath(path string) string {
 }
 
 func parentalPathStartsPlayback(path string) bool {
-	if path == "/api/spotify/command" || path == "/api/audible/play" || path == "/api/podcast/play" || path == "/api/ard-sounds/play" || path == "/api/piano/note" || path == "/api/games/note" {
+	// /api/spotify/command checks the lock itself: pause stays possible.
+	if path == "/api/audible/play" || path == "/api/podcast/play" || path == "/api/ard-sounds/play" || path == "/api/piano/note" || path == "/api/games/note" {
 		return true
 	}
 	return strings.HasPrefix(path, "/api/external/") && strings.HasSuffix(path, "/play")
@@ -893,6 +913,9 @@ func (a *API) parentalPlaybackActive() bool {
 	if a.Player != nil && a.Player.Status().State == "playing" {
 		return true
 	}
+	if a.phoneStream().Playing() {
+		return true
+	}
 	state, _, active := a.sendspinPlaybackSnapshot()
 	return active && (state == "playing" || state == "buffering")
 }
@@ -900,9 +923,18 @@ func (a *API) parentalPlaybackActive() bool {
 func (a *API) enforceParentalControl(ctx context.Context) {
 	settings := a.parentalSettings()
 	if !settings.Enabled {
+		a.stopFinishing(&a.limitEnd)
 		return
 	}
-	locked := a.parentalStatusAt(time.Now()).Locked
+	now := time.Now()
+	status := a.parentalStatusAt(now)
+	locked := status.Locked
+	if locked {
+		mode, maximum := limitEndNow(settings, a.parentalRuntimeSnapshot(), status.Reason, now)
+		locked = !a.mayFinish(ctx, &a.limitEnd, mode, maximum, now)
+	} else {
+		a.stopFinishing(&a.limitEnd)
+	}
 	if a.Spotify != nil && a.Spotify.Status().Playing() && (locked || parentalProviderBlocked(settings, "spotify")) {
 		pauseCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		_ = a.Spotify.Client().Pause(pauseCtx)
@@ -913,6 +945,9 @@ func (a *API) enforceParentalControl(ctx context.Context) {
 		if locked || parentalProviderBlocked(settings, provider) {
 			_ = a.Player.Execute(core.Command{Action: "pause"})
 		}
+	}
+	if a.phoneStream().Playing() && (locked || parentalProviderBlocked(settings, phoneProvider)) {
+		a.phoneStream().Yield()
 	}
 	if state, _, active := a.sendspinPlaybackSnapshot(); active && (state == "playing" || state == "buffering") && (locked || parentalProviderBlocked(settings, "music-assistant")) {
 		pauseCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -931,6 +966,15 @@ func (a *API) parentalSetFadeVolume(ctx context.Context, volume int) {
 		_ = a.Spotify.Client().SetVolume(volumeCtx, volume)
 		cancel()
 	}
+}
+
+// nextLockReason names the rule behind parentalSecondsUntilLock.
+func (a *API) nextLockReason(status ParentalControlStatus, settings store.ParentalControlSettings, runtime store.ParentalRuntimeState, now time.Time, remaining int64) string {
+	if status.DailyLimitsEnabled && status.DailyLimitMinutes > 0 && remaining == status.RemainingSecondsToday {
+		return "daily_limit"
+	}
+	reason, _ := parentalBaseLockReason(settings, runtime, now.Add(time.Duration(remaining+1)*time.Second))
+	return reason
 }
 
 func parentalSecondsUntilLock(status ParentalControlStatus, settings store.ParentalControlSettings, runtime store.ParentalRuntimeState, now time.Time) int64 {
@@ -1018,6 +1062,7 @@ func (a *API) StartParentalControlMonitor(ctx context.Context) {
 		defer ticker.Stop()
 		lastTick := time.Now()
 		lastPersist := lastTick
+		var lastBinCheck time.Time
 		fadeActive := false
 		fadeOriginalVolume := 0
 
@@ -1048,6 +1093,10 @@ func (a *API) StartParentalControlMonitor(ctx context.Context) {
 				a.flushSmartListening(now)
 				lastPersist = now
 			}
+			if now.Sub(lastBinCheck).Abs() >= time.Hour {
+				a.purgeChildBin(now)
+				lastBinCheck = now
+			}
 
 			runtime := a.parentalRuntimeSnapshot()
 			status := parentalPolicyStatus(settings, runtime, now)
@@ -1061,6 +1110,11 @@ func (a *API) StartParentalControlMonitor(ctx context.Context) {
 				}
 				return
 			}
+			a.stopFinishing(&a.limitEnd)
+			if active {
+				id, _ := a.playbackIdentity()
+				a.limitEnd.sawPlaying(id, now)
+			}
 			if !active {
 				if fadeActive {
 					a.parentalSetFadeVolume(ctx, fadeOriginalVolume)
@@ -1072,6 +1126,8 @@ func (a *API) StartParentalControlMonitor(ctx context.Context) {
 			fadeSeconds := int64(settings.FadeOutSeconds)
 			if status.SleepTimerRemaining > 0 && remaining == status.SleepTimerRemaining {
 				fadeSeconds = a.sleepTimerFade()
+			} else if mode, _ := limitEndRule(settings, a.nextLockReason(status, settings, runtime, now, remaining)); mode != "" && !a.nowPlaying().Live {
+				fadeSeconds = 0 // the title goes on at its volume
 			}
 			if fadeSeconds <= 0 || remaining < 0 || remaining > fadeSeconds {
 				if fadeActive {

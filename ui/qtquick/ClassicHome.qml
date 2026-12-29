@@ -30,7 +30,8 @@ Item {
         const filtered = Object.keys(symbols).length > 0
         return categories.filter(c => !filtered || Object.prototype.hasOwnProperty.call(symbols, c.id))
     }
-    readonly property var currentCategory: tabs.find(c => c.id === selectedId) || tabs[0] || null
+    readonly property var currentCategory: tabs.find(c => c.id === selectedId)
+        || tabs.find(c => host.extras && c.id === host.extras.start_category) || tabs[0] || null
     readonly property var items: currentCategory ? host.categoryItems(currentCategory) : []
     onCurrentCategoryChanged: Qt.callLater(resetCoverPosition)
     function resetCoverPosition() {
@@ -122,6 +123,8 @@ Item {
     ListView {
         id: strip
         objectName: "classic-cover-strip"
+        onMovementStarted: if (home.layout === "stage") home.host.coverMoving()
+        onMovementEnded: if (home.layout === "stage") home.host.coverRested(strip)
         anchors.fill: covers
         visible: home.layout !== "grid"
         clip: true
@@ -132,14 +135,15 @@ Item {
             ? Math.max(1, Math.min(width * 0.56, tileHeight - home.titleSpace + home.coverInset)) : width / 3
         model: visible ? home.items : null
         delegate: card
-        boundsBehavior: Flickable.StopAtBounds
+        boundsBehavior: home.host.extras?.cover_loop ? Flickable.DragOverBounds : Flickable.StopAtBounds
+        onDragEnded: home.host.coverDragEnded?.(strip)
         snapMode: ListView.SnapToItem
         highlightRangeMode: home.layout === "stage" ? ListView.StrictlyEnforceRange : ListView.NoHighlightRange
         preferredHighlightBegin: (width - cardWidth) / 2
         preferredHighlightEnd: preferredHighlightBegin + cardWidth
         highlightMoveDuration: 160
         ScrollBar.horizontal: ScrollBar {
-            policy: strip.count > (home.layout === "stage" ? 1 : 3) ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+            policy: home.host.extras?.cover_hide_scrollbar !== true && strip.count > (home.layout === "stage" ? 1 : 3) ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
             interactive: true
         }
     }
@@ -159,6 +163,7 @@ Item {
             function activate() {
                 if (home.layout === "stage" && strip.currentIndex !== index) {
                     strip.currentIndex = index
+                    home.host.coverRested(strip)
                     return
                 }
                 if (!home.host.backendOnline || home.host.pending) return
@@ -184,6 +189,7 @@ Item {
                 id: title
                 anchors { left: parent.left; right: parent.right; top: art.bottom; margins: 2 }
                 text: tile.modelData.title || home.host.trUi("media.untitled")
+                visible: home.host.extras?.cover_hide_names !== true
                 color: home.host.textColor
                 font.pixelSize: 15
                 horizontalAlignment: Text.AlignHCenter

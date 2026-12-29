@@ -37,12 +37,14 @@ type Command struct {
 	ExpectedSession *uint64 `json:"-"`
 	OnlyIfUnstarted bool    `json:"-"` // one-shot startup restore, never accepted over JSON
 	Value           float64 `json:"value,omitempty"`
-	StreamURL       string  `json:"stream_url,omitempty"`
-	Title           string  `json:"title,omitempty"`
-	TrackID         string  `json:"track_id,omitempty"`
-	Cover           string  `json:"cover,omitempty"`
-	ContextID       string  `json:"context_id,omitempty"`
-	ContextTitle    string  `json:"context_title,omitempty"`
+	// Mode is the repeat mode of "repeat": off, all or one.
+	Mode         string `json:"mode,omitempty"`
+	StreamURL    string `json:"stream_url,omitempty"`
+	Title        string `json:"title,omitempty"`
+	TrackID      string `json:"track_id,omitempty"`
+	Cover        string `json:"cover,omitempty"`
+	ContextID    string `json:"context_id,omitempty"`
+	ContextTitle string `json:"context_title,omitempty"`
 	// Restart skips saved checkpoints for this specific playback only.
 	Restart bool `json:"restart,omitempty"`
 	// ResumeFolder is an internal UI launch policy; raw clients cannot set it.
@@ -94,6 +96,12 @@ type Status struct {
 	// for a station that sends no ICY metadata -- the QML client falls
 	// back to an honest "Live" label rather than an invented value.
 	NowPlaying string `json:"now_playing,omitempty"`
+	// PlayModes: shuffle and repeat apply to this queue (music, not spoken
+	// word or live streams). Repeat is empty, "all" or "one".
+	PlayModes bool   `json:"play_modes,omitempty"`
+	Shuffle   bool   `json:"shuffle,omitempty"`
+	Repeat    string `json:"repeat,omitempty"`
+	Fast      bool   `json:"fast,omitempty"`
 }
 type ProgressRepository interface {
 	PutProgress(provider, accountID, mediaID string, positionMS, durationMS int64, contextID string, itemIndex int, completed bool) error
@@ -146,6 +154,7 @@ type ContextProgressRepository interface {
 //     backendMu, so it can never run concurrently with -- or be mistaken
 //     for -- whatever a superseding command loads next.
 type Controller struct {
+	folderCover       func(folderID string) string
 	naturalEndSession uint64
 	naturalEndValid   bool
 	queueInterrupted  bool
@@ -164,12 +173,14 @@ type Controller struct {
 	// At most one outstanding kernel filesystem probe per kind of medium:
 	// a hanging NAS does not block a stick.
 	nasValidation, usbValidation chan struct{}
-	desiredPaused     bool
-	resumeAt          func(string) int64
-	streamTrouble     func()
+	desiredPaused                bool
+	resumeAt                     func(string) int64
+	streamTrouble                func()
 	// guard keeps unsteered playback from overwriting or burying an older
 	// checkpoint; see progress_policy.go. Protected by mu.
 	guard progressGuard
+	// mode holds shuffle, repeat and speed; see playmode.go. Protected by mu.
+	mode playMode
 }
 
 // SetResumePosition supplies the position for tracks whose provider keeps it
@@ -185,6 +196,14 @@ func (c *Controller) SetResumePosition(fn func(trackID string) int64) {
 // podcast, Audible, ARD Sounds, Jellyfin) fails to load or stalls waiting for
 // data. fn must return at once and must not call back into the Controller;
 // the server uses it to check the internet right away.
+// SetFolderCover sets where a chosen picture of a folder is looked up. It is
+// called with the player locked and must not call back into the player.
+func (c *Controller) SetFolderCover(fn func(folderID string) string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.folderCover = fn
+}
+
 func (c *Controller) SetStreamTroubleHandler(fn func()) {
 	c.mu.Lock()
 	c.streamTrouble = fn
@@ -687,6 +706,8 @@ func (c *Controller) load(index int, mode loadMode) error {
 	// linger on screen after switching tracks/stations -- Tick() repopulates
 	// it from the fresh stream on the next poll if the new one sends any.
 	c.st.NowPlaying = ""
+	c.mode.fast = false // the player process of the new title starts at 1x
+	c.publishPlayMode()
 	volume := c.st.Volume
 	path := t.Path
 
@@ -758,6 +779,8 @@ func (c *Controller) load(index int, mode loadMode) error {
 			resumeMS = existingMS
 			if mode.startMS >= minResumePositionMS {
 				resumeMS = mode.startMS
+			} else if resumeMS == minResumePositionMS {
+				resumeMS = 0 // only a place in the queue, see leaveAtNextTrack
 			}
 		}
 	} else if !mode.restart && t.Provider == "audiobookshelf" {
@@ -869,6 +892,11 @@ func (c *Controller) Tick() {
 	radio = track.Provider == "radio"
 	remote = remoteProvider(track.Provider)
 	trouble := c.streamTrouble
+	if c.mode.fast && time.Now().After(c.mode.speedUntil) {
+		if err := c.setFast(false); err != nil {
+			log.Printf("player: back to normal speed: %v", err)
+		}
+	}
 	c.mu.Unlock()
 
 	c.backendMu.Lock()
@@ -909,17 +937,25 @@ func (c *Controller) Tick() {
 		}
 		// The end of a part of a long stream is not the end of the media.
 		_ = c.saveProgressLocked(track.Part == nil || c.st.Index+1 >= len(c.st.Queue))
-		if c.st.Index+1 < len(c.st.Queue) {
-			log.Printf("player: chapter ended; advancing from %d to %d of %d", c.st.Index+1, c.st.Index+2, len(c.st.Queue))
-			if err := c.load(c.st.Index+1, loadMode{}); err != nil {
+		next := -1
+		if !c.spinning(c.st.Position-partOffset(track), s.Duration) {
+			next = c.following(true)
+		}
+		if next >= 0 {
+			log.Printf("player: chapter ended; advancing from %d to %d of %d", c.st.Index+1, next+1, len(c.st.Queue))
+			if err := c.load(next, loadMode{}); err != nil {
 				log.Printf("player: chapter auto-advance failed: %s", err)
 			}
 		} else {
-			log.Printf("player: final chapter ended; queue stopped (%d chapters)", len(c.st.Queue))
+			whole := c.adjacent(1) < 0
+			log.Printf("player: chapter %d of %d ended; queue stopped", c.st.Index+1, len(c.st.Queue))
 			if err := c.runBackend(func() error { return c.backend.Stop() }); err == nil && c.loadGeneration.Load() == gen {
+				if !whole {
+					c.leaveAtNextTrack()
+				}
 				c.st.State = "stopped"
 				c.naturalEndSession = c.st.PlaybackSession
-				c.naturalEndValid = c.commandEpoch == commandEpoch && !c.queueInterrupted
+				c.naturalEndValid = whole && c.commandEpoch == commandEpoch && !c.queueInterrupted
 			}
 		}
 	} else {
@@ -971,6 +1007,7 @@ func validateStreamURL(raw string) error {
 // startSession records only explicit new selections, not automatic
 // next-track changes inside load(). Called with c.mu held, like Execute().
 func (c *Controller) startSession(index int, mode loadMode) error {
+	c.resetPlayMode()
 	if err := c.load(index, mode); err != nil {
 		return err
 	}
@@ -987,7 +1024,9 @@ func (c *Controller) Execute(cmd Command) (err error) {
 	if c.profileSwitching {
 		return errors.New("profile switch in progress")
 	}
-	if cmd.Action != "volume" {
+	switch cmd.Action {
+	case "volume", "shuffle", "repeat", "fast":
+	default:
 		c.commandEpoch++
 		c.naturalEndValid = false
 	}
@@ -1085,6 +1124,9 @@ func (c *Controller) Execute(cmd Command) (err error) {
 		}}
 		return c.startSession(0, loadMode{restart: cmd.Restart, fresh: true, startMS: cmd.StartMS})
 	case "jellyfin":
+		if len(cmd.Queue) > 0 {
+			return c.loadServerQueue(cmd)
+		}
 		if err := validateStreamURL(cmd.StreamURL); err != nil {
 			return err
 		}
@@ -1104,21 +1146,7 @@ func (c *Controller) Execute(cmd Command) (err error) {
 		}}
 		return c.startSession(0, loadMode{restart: cmd.Restart, fresh: true, startMS: cmd.StartMS})
 	case "audiobookshelf", "tidal":
-		// Only the server can build this queue: it is not part of the JSON.
-		if cmd.ItemIndex < 0 || cmd.ItemIndex >= len(cmd.Queue) {
-			return errors.New(cmd.Action + " queue is required")
-		}
-		for _, t := range cmd.Queue {
-			if err := validateStreamURL(t.Path); err != nil {
-				return err
-			}
-		}
-		_ = c.saveProgressLocked(false)
-		c.st.FolderID = strings.TrimSpace(cmd.ContextID)
-		c.st.Folder = strings.TrimSpace(cmd.ContextTitle)
-		c.st.Cover = cmd.Cover
-		c.st.Queue = append([]library.Track(nil), cmd.Queue...)
-		return c.startSession(cmd.ItemIndex, loadMode{restart: cmd.Restart, fresh: true, startMS: cmd.StartMS})
+		return c.loadServerQueue(cmd)
 	case "ard-sounds":
 		if err := validateStreamURL(cmd.StreamURL); err != nil {
 			return err
@@ -1225,6 +1253,13 @@ func (c *Controller) Execute(cmd Command) (err error) {
 		if c.st.Cover == "" {
 			c.st.Cover = f.Cover
 		}
+		// A picture chosen or found for the folder replaces the folder's own,
+		// also where the caller passed that one.
+		if c.folderCover != nil && (c.st.Cover == f.Cover || cmd.Cover == "") {
+			if chosen := c.folderCover(f.ID); chosen != "" {
+				c.st.Cover = chosen
+			}
+		}
 		c.st.Queue = append([]library.Track{}, f.Tracks...)
 		if cmd.Action == "single" {
 			c.st.Queue = []library.Track{f.Tracks[index]}
@@ -1294,6 +1329,12 @@ func (c *Controller) Execute(cmd Command) (err error) {
 			return errors.New("playback session changed before stop")
 		}
 		return c.stopAndSettle()
+	case "shuffle":
+		return c.setShuffle(cmd.Value != 0)
+	case "repeat":
+		return c.setRepeat(cmd.Mode)
+	case "fast":
+		return c.setFast(cmd.Value != 0)
 	case "play", "pause", "toggle", "next", "previous", "seek":
 		if len(c.st.Queue) == 0 {
 			return errors.New("queue is empty")
@@ -1304,16 +1345,20 @@ func (c *Controller) Execute(cmd Command) (err error) {
 	switch cmd.Action {
 	case "next":
 		_ = c.saveProgressLocked(false)
-		if c.st.Index+1 >= len(c.st.Queue) {
+		next := c.following(false)
+		if next < 0 {
 			return c.stopAndSettle()
 		}
-		return c.load(c.st.Index+1, loadMode{})
+		return c.load(next, loadMode{})
 	case "previous":
 		_ = c.saveProgressLocked(false)
 		// Explicit navigation. On the first (or only) item, "previous" has
 		// always meant "from the beginning" -- it now says so explicitly
 		// instead of depending on the provider's resume default.
-		previous := max(0, c.st.Index-1)
+		previous := c.adjacent(-1)
+		if previous < 0 {
+			previous = max(0, c.st.Index)
+		}
 		return c.load(previous, loadMode{restart: previous == c.st.Index})
 	case "seek":
 		if c.st.State != "playing" && c.st.State != "paused" {
@@ -1429,4 +1474,24 @@ func (c *Controller) stopAndSettle() error {
 	c.st.NowPlaying = ""
 	c.st.Error = ""
 	return nil
+}
+
+// loadServerQueue starts a queue only the server can build: it is not part of
+// the JSON. The caller holds the lock.
+func (c *Controller) loadServerQueue(cmd Command) error {
+	// Only the server can build this queue: it is not part of the JSON.
+	if cmd.ItemIndex < 0 || cmd.ItemIndex >= len(cmd.Queue) {
+		return errors.New(cmd.Action + " queue is required")
+	}
+	for _, t := range cmd.Queue {
+		if err := validateStreamURL(t.Path); err != nil {
+			return err
+		}
+	}
+	_ = c.saveProgressLocked(false)
+	c.st.FolderID = strings.TrimSpace(cmd.ContextID)
+	c.st.Folder = strings.TrimSpace(cmd.ContextTitle)
+	c.st.Cover = cmd.Cover
+	c.st.Queue = append([]library.Track(nil), cmd.Queue...)
+	return c.startSession(cmd.ItemIndex, loadMode{restart: cmd.Restart, fresh: true, startMS: cmd.StartMS})
 }

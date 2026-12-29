@@ -110,6 +110,10 @@ func TestRestoreReplacesWhatIsKeptInMemory(t *testing.T) {
 		t.Fatal(restore.Code, restore.Body.String())
 	}
 	check("after the restore", fresh, "saved")
+	// The child the backup does not know waits in the bin.
+	if libs, err := fresh.db.LoadChildLibraries(); err != nil || len(libs.Bin) != 1 || libs.Bin["before"].Profile.Name == "" {
+		t.Errorf("bin after the restore: %+v %v", libs.Bin, err)
+	}
 	if !fresh.api.SpotifyAuth.Connected() || !fresh.api.SpotifyAuth.HasClientSecret() {
 		t.Error("the restored Spotify account is not in use")
 	}

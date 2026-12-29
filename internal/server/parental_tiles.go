@@ -425,6 +425,7 @@ func (a *API) accountAndEnforceTiles(ctx context.Context, now time.Time, seconds
 		}
 	}
 	if len(active) == 0 {
+		a.stopFinishing(&a.tileEnd)
 		return
 	}
 	profileID := r.ActiveProfile
@@ -446,6 +447,16 @@ func (a *API) accountAndEnforceTiles(ctx context.Context, now time.Time, seconds
 		}
 	})
 	blocked := false
+	if tileKeysBlocked(r, active, now) {
+		mode, maximum := limitEndRule(a.parentalSettings(), "daily_limit")
+		if a.mayFinish(ctx, &a.tileEnd, mode, maximum, now) {
+			return
+		}
+	} else {
+		a.stopFinishing(&a.tileEnd)
+		id, _ := a.playbackIdentity()
+		a.tileEnd.sawPlaying(id, now)
+	}
 	if state == "playing" && tileKeysBlocked(r, local, now) {
 		// Atomic session guard prevents pausing a different, newly selected album.
 		current, currentState, currentSession := a.localTileKeys()

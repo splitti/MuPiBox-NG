@@ -15,14 +15,14 @@ func TestProfileArchiveStoreRefusesExistingAndRollsBack(t *testing.T) {
 	if err = s.SaveParentalRuntime(state); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.RestoreProfileData(state, "one", ProfileArchiveData{}); err == nil {
+	if err = s.RestoreProfileData(state, "one", ProfileArchiveData{}, ChildLibraries{}); err == nil {
 		t.Fatal("existing profile overwritten")
 	}
 	state.Profiles["orphan"] = ParentalProfile{Name: "Orphan"}
 	if err = (ProfileProgressRepository{Store: s, Profile: "orphan"}).PutProgress("audible", "", "book", 1000, 2000, "book", 0, false); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.RestoreProfileData(state, "orphan", ProfileArchiveData{}); err == nil {
+	if err = s.RestoreProfileData(state, "orphan", ProfileArchiveData{}, ChildLibraries{}); err == nil {
 		t.Fatal("orphaned namespace overwritten")
 	}
 	actual, err := s.LoadParentalRuntime()

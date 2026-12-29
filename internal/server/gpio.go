@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"mupibox/internal/core"
 	"mupibox/internal/gpio"
 	"mupibox/internal/store"
 )
@@ -270,45 +269,13 @@ func (a *API) onRotaryPress(action string) {
 	case "next":
 		err = a.ExecuteTransport(ctx, CommandNext)
 	case "forward":
-		if a.spotifyActive() {
-			status := a.Spotify.Status()
-			if status.Track == nil {
-				return
-			}
-			target := status.Track.PositionMS + 15000
-			if status.Track.DurationMS > 0 && target > status.Track.DurationMS {
-				target = status.Track.DurationMS
-			}
-			err = a.Spotify.Client().Seek(ctx, target)
-		} else if a.Player != nil {
-			status := a.Player.Status()
-			if status.Duration > 0 {
-				target := status.Position + 15
-				if target > status.Duration {
-					target = status.Duration
-				}
-				err = a.Player.Execute(core.Command{Action: "seek", Value: target})
-			}
-		}
+		err = a.seekBy(ctx, 15)
 	case "output_switch":
 		err = a.switchLocalHeadphones(ctx)
 	case "standby":
 		a.toggleStandby("rotary button")
 	case "poweroff":
-		if a.Connectivity == nil {
-			return
-		}
-		if soundErr := a.PlayShutdownSoundOnceBlocking(25 * time.Second); soundErr != nil {
-			log.Printf("rotary shutdown sound: %v", soundErr)
-		}
-		// Shutdown sound may take up to 25 seconds; the original transport
-		// timeout is no longer usable after it. Create a fresh deadline.
-		powerCtx, powerCancel := context.WithTimeout(context.Background(), 8*time.Second)
-		err = a.schedulePowerWithReason(powerCtx, "poweroff", "button")
-		powerCancel()
-		if err != nil {
-			a.resetShutdownSoundGuard()
-		}
+		err = a.buttonPoweroff()
 	}
 	if err != nil {
 		log.Printf("rotary button %s: %v", action, err)

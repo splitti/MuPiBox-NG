@@ -281,7 +281,7 @@ var themes = {
         chromeStyle: "storybook",
         backgroundImage: "assets/backgrounds/piratenbucht.png",
         mascotAwake: "assets/backgrounds/piratenbucht-maskottchen-wach.png",
-        mascotSleeping: "assets/backgrounds/piratenbucht-maskottchen.png",
+        mascotSleeping: "assets/mupi-sleeping.png",
         coverPlaceholder: "assets/backgrounds/piratenbucht-cover-platzhalter.png",
         cardBorderStyle: "line",
         playerEdge: "#FFBD3F",

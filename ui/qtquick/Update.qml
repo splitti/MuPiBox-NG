@@ -128,7 +128,11 @@ Window {
 
     Image {
         anchors.fill: parent
-        source: "assets/mupi-install.jpg"
+        // The parents' own picture, if there is one.
+        property bool fallback: false
+        source: fallback ? "assets/mupi-install.jpg" : "file:///var/lib/mupibox-ng/own-update.jpg"
+        cache: false
+        onStatusChanged: if (status === Image.Error && !fallback) fallback = true
         fillMode: Image.PreserveAspectCrop
         opacity: status === Image.Ready ? 1 : 0
     }

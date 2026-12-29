@@ -250,6 +250,9 @@ func (a *API) registerUserMediaArtworkRoutes(mux *http.ServeMux) {
 			problem(w, http.StatusInternalServerError, err)
 			return
 		}
+		if kind == "local-folder" {
+			a.forgetCoverResult(id)
+		}
 		status, err := a.userMediaArtworkStatus(kind, id)
 		if err != nil {
 			problem(w, http.StatusInternalServerError, err)
@@ -280,4 +283,30 @@ func (a *API) registerUserMediaArtworkRoutes(mux *http.ServeMux) {
 		}
 		jsonResponse(w, http.StatusOK, status)
 	})
+}
+
+// chosenFolderCover: a picture chosen or found for exactly this folder, else
+// the folder's own. Unlike localFolderArtwork it ignores local directory names,
+// which a NAS folder could share.
+func (a *API) chosenFolderCover(folder library.Folder) string {
+	if custom := a.ChosenCover(folder.ID); custom != "" {
+		return custom
+	}
+	return folder.Cover
+}
+
+// ChosenCover is the picture chosen or found for a folder, "" without one.
+func (a *API) ChosenCover(folderID string) string {
+	return a.userMediaArtworkURL("local-folder", folderID)
+}
+
+func (a *API) withChosenCovers(items []ProviderContentItem) []ProviderContentItem {
+	for i := range items {
+		if t := items[i].PlaybackTarget; t != nil && t.Type == "local-folder" {
+			if chosen := a.ChosenCover(t.ID); chosen != "" {
+				items[i].Cover, t.Cover = chosen, chosen
+			}
+		}
+	}
+	return items
 }

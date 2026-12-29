@@ -251,6 +251,9 @@ func (a *API) enterStandbyIf(reason string, guard func() bool) error {
 		_ = a.Spotify.Client().Pause(ctx)
 		cancel()
 	}
+	if guard == nil {
+		a.phoneStream().Yield()
+	}
 	a.blankUIBeforeFreeze()
 	if guard != nil && !guard() {
 		a.standby.uiBlack.Store(false)

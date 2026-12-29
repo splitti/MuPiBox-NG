@@ -1,0 +1,13 @@
+[Unit]
+Description=MuPiBox-NG install the video module for the photo gallery after Admin confirmation
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/bin/bash /opt/mupibox-release/current/scripts/ensure-gallery-video.sh
+TimeoutStartSec=15min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true

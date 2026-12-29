@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"log"
 	"mime"
 	"mupibox/internal/core"
 	"mupibox/internal/store"
@@ -32,11 +33,16 @@ type touchProfile struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	PINRequired bool   `json:"pin_required"`
+	Color       string `json:"color,omitempty"`
 }
 type touchProfileState struct {
 	Mode     string         `json:"mode"`
 	Active   string         `json:"active"`
 	Profiles []touchProfile `json:"profiles"`
+	// Asked: this child's button was pressed, the display asks for the PIN.
+	Asked *touchProfile `json:"asked,omitempty"`
+	// Color is the dot of the child listening now, also without switching.
+	Color string `json:"color,omitempty"`
 }
 
 func touchProfileView(r store.ParentalRuntimeState) touchProfileState {
@@ -46,7 +52,7 @@ func touchProfileView(r store.ParentalRuntimeState) touchProfileState {
 		return out
 	}
 	for id, p := range r.Profiles {
-		out.Profiles = append(out.Profiles, touchProfile{id, p.Name, p.PINHash != ""})
+		out.Profiles = append(out.Profiles, touchProfile{ID: id, Name: p.Name, PINRequired: p.PINHash != ""})
 	}
 	sort.Slice(out.Profiles, func(i, j int) bool { return out.Profiles[i].ID < out.Profiles[j].ID })
 	return out
@@ -54,13 +60,32 @@ func touchProfileView(r store.ParentalRuntimeState) touchProfileState {
 func (a *API) touchProfileState() touchProfileState {
 	a.parentalRuntimeMu.Lock()
 	defer a.parentalRuntimeMu.Unlock()
-	return touchProfileView(a.loadParentalRuntimeLocked())
+	r := a.loadParentalRuntimeLocked()
+	out := touchProfileView(r)
+	colors := map[string]string{}
+	if len(r.Profiles) > 0 {
+		libs, err := a.childLibraries()
+		if err != nil {
+			log.Printf("libraries of the children: %v", err)
+		}
+		colors = childColors(r.Profiles, libs)
+		out.Color = colors[r.ActiveProfile]
+		for i := range out.Profiles {
+			out.Profiles[i].Color = colors[out.Profiles[i].ID]
+		}
+	}
+	if id := a.askedProfile(time.Now()); id != "" {
+		if p, ok := r.Profiles[id]; ok {
+			out.Asked = &touchProfile{ID: id, Name: p.Name, PINRequired: p.PINHash != "", Color: colors[id]}
+		}
+	}
+	return out
 }
 func (a *API) verifyTouchProfile(id, pin string, now time.Time) error {
 	a.parentalRuntimeMu.Lock()
 	defer a.parentalRuntimeMu.Unlock()
 	r := a.loadParentalRuntimeLocked()
-	if r.TouchProfileSwitch != "tap" && r.TouchProfileSwitch != "hold" {
+	if r.TouchProfileSwitch != "tap" && r.TouchProfileSwitch != "hold" && (id == "" || a.askedProfile(now) != id) {
 		return errors.New("display profile switching disabled")
 	}
 	p, ok := r.Profiles[id]
@@ -88,6 +113,12 @@ func (a *API) pauseBeforeProfileSwitch(ctx context.Context, id string) error {
 	if a.touchProfileState().Active == id {
 		return nil
 	}
+	a.phoneStream().Yield()
+	return a.pauseBoxPlayers(ctx)
+}
+
+// pauseBoxPlayers pauses everything the box plays itself.
+func (a *API) pauseBoxPlayers(ctx context.Context) error {
 	if a.Player != nil {
 		state, _, _, _, session := a.Player.MediaIdentity()
 		if state == "playing" {
@@ -194,6 +225,7 @@ func (a *API) registerTouchProfileRoutes(mux *http.ServeMux) {
 			}
 			return
 		}
+		a.clearAskedProfile()
 		a.enforceParentalControl(r.Context())
 		w.Header().Set("Cache-Control", "no-store")
 		jsonResponse(w, 200, a.touchProfileState())

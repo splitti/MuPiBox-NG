@@ -87,11 +87,13 @@ Item {
     property var touchProfiles: ({mode:"off",active:"",profiles:[]})
     readonly property bool profileSwitcherAvailable: (touchProfiles.mode==="tap"||touchProfiles.mode==="hold") && (touchProfiles.profiles||[]).length>0
     readonly property bool profileSwitcherVisible: profileSwitcherAvailable && !standbyBlack && !screensaverActive && !haPairingCode && !haPairingWaiting && !criticalBatteryScreenVisible && !displayPowerMenuOpen && !gamesView && !galleryView && !tonstudioView && !pianoView && !coloringBookView && !outputPanelVisible && !wifiPanelVisible && !bluetoothPanelVisible && !karaokeViewOpen && !mediaSearchOverlay.opened
+    property string askedProfileID: ""
+    property var phoneState: null
     function profileColor() {
         var colors=["#47a3dc","#f6ad55","#8dd37a","#d88ad7","#ef7373","#65c8bd","#b7a4ec","#c7bc6d"]
         var items=touchProfiles.profiles||[]
-        for(var i=0;i<items.length;i++) if(items[i].id===touchProfiles.active) return colors[i%colors.length]
-        return "#9098a3"
+        for(var i=0;i<items.length;i++) if(items[i].id===touchProfiles.active) return items[i].color || colors[i%colors.length]
+        return touchProfiles.color || "#9098a3"
     }
     function resetProfileNavigation() {
         root.activeCategoryId=""
@@ -160,7 +162,17 @@ Item {
             fr:{all:"Tous",unheard:"Non écouté",started:"Commencé",completed:"Écouté",unknown:"Non chargé"},
             it:{all:"Tutti",unheard:"Non ascoltato",started:"Iniziato",completed:"Ascoltato",unknown:"Non caricato"},
             nl:{all:"Alle",unheard:"Niet beluisterd",started:"Begonnen",completed:"Beluisterd",unknown:"Niet geladen"},
-            sv:{all:"Alla",unheard:"Olyssnat",started:"Påbörjat",completed:"Lyssnat",unknown:"Ej laddat"}
+            sv:{all:"Alla",unheard:"Olyssnat",started:"Påbörjat",completed:"Lyssnat",unknown:"Ej laddat"},
+            cs:{all:"Vše",unheard:"Neposlechnuté",started:"Rozposlouchané",completed:"Poslechnuté",unknown:"Nenačteno"},
+            da:{all:"Alle",unheard:"Ikke hørt",started:"Påbegyndt",completed:"Hørt",unknown:"Ikke indlæst"},
+            el:{all:"Όλα",unheard:"Δεν ακούστηκαν",started:"Ξεκίνησαν",completed:"Ακούστηκαν",unknown:"Δεν φορτώθηκε"},
+            fi:{all:"Kaikki",unheard:"Kuuntelemattomat",started:"Aloitetut",completed:"Kuunnellut",unknown:"Ei ladattu"},
+            nb:{all:"Alle",unheard:"Ikke hørt",started:"Påbegynt",completed:"Hørt",unknown:"Ikke lastet"},
+            pl:{all:"Wszystkie",unheard:"Nieodsłuchane",started:"Rozpoczęte",completed:"Odsłuchane",unknown:"Nie wczytano"},
+            pt:{all:"Tudo",unheard:"Por ouvir",started:"Começado",completed:"Ouvido",unknown:"Não carregado"},
+            ru:{all:"Все",unheard:"Не слушали",started:"Начато",completed:"Прослушано",unknown:"Не загружено"},
+            tr:{all:"Tümü",unheard:"Dinlenmedi",started:"Başlandı",completed:"Dinlendi",unknown:"Yüklenmedi"},
+            uk:{all:"Усі",unheard:"Не слухали",started:"Розпочато",completed:"Прослухано",unknown:"Не завантажено"}
         }
         var selected=labels[root.boxLanguage] || labels.en
         return selected[state] || state
@@ -372,6 +384,29 @@ Item {
     property bool audioAnalysisRequestRunning: false
     property int localMinute: 0
     property string clockText: "--:--"
+    // Small display options of the box (/api/info "extras"); empty = as before.
+    property var extras: ({})
+    property bool powerWarning: false
+    property bool poweringOff: false
+    // Own pictures for some screens: slot -> revision (/api/info "own_screens").
+    property var ownScreens: ({})
+    function ownScreenSource(slot) {
+        return ownScreens[slot] ? apiBase + "/api/own-screens/" + slot + "?v=" + ownScreens[slot] : ""
+    }
+    property bool extrasLoaded: false
+    property bool startCategoryDone: false
+    // Once after the start: open the chosen category, if this child sees it.
+    function applyStartCategory() {
+        // Not before there is something to open: an empty first answer must
+        // not use up the one chance.
+        if (startCategoryDone || !homeReady || !extrasLoaded || homeVisibleCategories.length === 0) return
+        startCategoryDone = true
+        var id = extras.start_category || ""
+        // The classic home has its own tabs and picks the right one itself.
+        if (id === "" || classicHome || activeCategoryId !== "" || spotifyBrowseStack.length > 0) return
+        for (var i = 0; i < homeVisibleCategories.length; ++i)
+            if (homeVisibleCategories[i].id === id) { openCategory(id); return }
+    }
     property string clockFormat: "24h"
     property var categories: []
     // Keep the Home ListView's *model identity* stable across status polls.
@@ -682,6 +717,8 @@ Item {
     property bool parentalControlEnabled: false
     property bool parentalQuietTime: false
     property bool parentalLocked: false
+    // "track" or "queue" while the running title or album may still end.
+    property string parentalFinishing: ""
     property bool parentalGameLimitsEnabled: false
     property bool parentalBlockOutputSelection: false
     property bool parentalBlockOfflineChanges: false
@@ -880,6 +917,14 @@ Item {
     property real spotifyUnreadySince: 0
     property bool systemStatusKnown: false
     property bool playerView: false
+    // The retro player appears only once the parents uploaded a skin.
+    property var retroSkin: ({})
+    function refreshRetroSkin() {
+        root.requestJson("GET", "/api/retro-skin", null, function(data) {
+            var next = data && data.installed ? data : ({})
+            if (!root.samePollPayload(root.retroSkin, next)) root.retroSkin = next
+        }, function() {})
+    }
     // Shared cover-to-player morph for Home, category and provider browsing.
     // Work with a detached image: virtualized list delegates may disappear as
     // soon as the Player becomes visible. Audio requests are NEVER delayed.
@@ -1485,6 +1530,21 @@ Item {
     }
     // The second frame preloads the actual next shuffled photo, not the
     // next alphabetic file: avoids an extra decode on Pi hardware.
+    // A clip has a still or nothing; its own address is never loaded as a picture.
+    function galleryStillURL(photo) {
+        if (!photo) return ""
+        var address = photo.video ? photo.poster : photo.url
+        return address ? root.coverUrl(address) : ""
+    }
+    readonly property var galleryClip: {
+        var photo = root.galleryView && root.galleryAlbumIndex >= 0 ? root.galleryCurrentPhoto() : null
+        return photo && photo.video ? photo : null
+    }
+    // Set when the clip has ended or cannot be played: the slideshow goes on.
+    // Tied to the address, a reloaded page must not start it over.
+    property bool galleryClipOver: false
+    readonly property string galleryClipURL: galleryClip ? String(galleryClip.url) : ""
+    onGalleryClipURLChanged: galleryClipOver = false
     function galleryNextPhotoURL() {
         var photos = root.galleryPhotos()
         if (photos.length < 2 || root.galleryPhotoIndex < 0) return ""
@@ -1497,7 +1557,7 @@ Item {
              (root.galleryShuffle !== "off" && root.galleryPlayStep + 1 >= root.galleryPlayOrder.length))
              && root.galleryPhotoHasMore) return ""
         var next = photos[nextIndex]
-        return next && next.url ? root.coverUrl(next.url) : ""
+        return root.galleryStillURL(next)
     }
     function galleryScreensaverResetOrder() {
         var n = root.galleryScreensaverPhotos.length
@@ -1535,7 +1595,7 @@ Item {
         root.galleryError = ""
         root.galleryAlbums = []
         var xhr = new XMLHttpRequest()
-        xhr.open("GET", root.apiBase + "/api/gallery/albums")
+        xhr.open("GET", root.apiBase + "/api/gallery/albums?videos=1")
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return
             root.galleryBusy = false
@@ -1564,7 +1624,7 @@ Item {
         if (!album || !album.paged || !photosURL || root.galleryPhotoLoading) return
         root.galleryPhotoLoading = true
         var xhr = new XMLHttpRequest()
-        xhr.open("GET", root.apiBase + photosURL + "?page=" + page + "&size=120")
+        xhr.open("GET", root.apiBase + photosURL + "?page=" + page + "&size=120&videos=1")
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return
             if (!root.galleryView || root.galleryAlbumIndex !== index ||
@@ -3605,29 +3665,26 @@ Item {
     }
 
     function parentalLockTitle() {
-        if (parentalReason === "daily_limit")
-            return boxLanguage === "de" ? root.trUi("parental.time_expired") : "Listening time is over for today"
-        if (parentalReason === "sleep_timer")
-            return root.trUi("parental.bedtime")
-        if (parentalReason === "quiet_now")
-            return boxLanguage === "de" ? root.trUi("parental.quiet_time") : "Quiet time now"
+        var quiet = parentalReason === "quiet_now" || parentalReason === "quiet_window"
+        var own = parentalReason === "daily_limit" ? extras.limit_title : quiet ? extras.quiet_title : ""
+        if (own) return own
+        if (parentalReason === "daily_limit") return root.trUi("parental.time_expired")
+        if (parentalReason === "sleep_timer") return root.trUi("parental.bedtime")
+        if (parentalReason === "quiet_now") return root.trUi("parental.quiet_time")
         if (parentalReason === "quiet_window")
-            return parentalActiveQuietWindow !== "" ? parentalActiveQuietWindow : (root.trUi("parental.quiet_time"))
+            return parentalActiveQuietWindow !== "" ? parentalActiveQuietWindow : root.trUi("parental.quiet_time")
         return root.trUi("parental.break")
     }
 
     function parentalLockMessage() {
-        if (parentalReason === "daily_limit")
-            return boxLanguage === "de" ? root.trUi("parental.limit_reached") : "Your listening time for today has been used up."
-        if (parentalReason === "sleep_timer")
-            return root.trUi("parental.sleep_finished")
-        if (parentalReason === "quiet_now")
-            return boxLanguage === "de" ? root.trUi("parental.paused") : "A parent has paused playback for now."
-        if (parentalReason === "quiet_window")
-            return boxLanguage === "de" ? root.trUi("parental.quiet_paused") : "Playback stays paused during this quiet time."
-        return boxLanguage === "de"
-                ? root.trUi("parental.allowed_from") + parentalAllowedStart + " bis " + parentalAllowedEnd + "."
-                : "Playback is allowed daily from " + parentalAllowedStart + " to " + parentalAllowedEnd + "."
+        var quiet = parentalReason === "quiet_now" || parentalReason === "quiet_window"
+        var own = parentalReason === "daily_limit" ? extras.limit_text : quiet ? extras.quiet_text : ""
+        if (own) return own
+        if (parentalReason === "daily_limit") return root.trUi("parental.limit_reached")
+        if (parentalReason === "sleep_timer") return root.trUi("parental.sleep_finished")
+        if (parentalReason === "quiet_now") return root.trUi("parental.paused")
+        if (parentalReason === "quiet_window") return root.trUi("parental.quiet_paused")
+        return root.trUi("parental.allowed_from") + parentalAllowedStart + " – " + parentalAllowedEnd
     }
 
     function parentalNextText() {
@@ -3641,7 +3698,7 @@ Item {
         if (sleepRelease) {
             return (root.trUi("parental.sleep_lock_ends")) + Qt.formatDateTime(next, "ddd dd.MM. HH:mm")
         }
-        return (boxLanguage === "de" ? root.trUi("parental.available_at") : "Expected to be available again: ") + hh + ":" + mm
+        return root.trUi("parental.available_at") + hh + ":" + mm
     }
 
     function showMessage(message, durationMs) {
@@ -4560,6 +4617,7 @@ Item {
                 homeETag = String(xhr.getResponseHeader("ETag") || "")
             }
             homeReady = true
+            root.applyStartCategory()
             Qt.callLater(root.refreshListeningStatuses)
             showStartupUI()
             reportStartupSoundReady()
@@ -4604,6 +4662,9 @@ Item {
             root.seasonalEffectIntensity = effectDisplay.effects_intensity || "low"
             root.seasonalEffectSeasons = effectDisplay.effects_seasons
             root.seasonalEffectBirthdays = data && data.effects_birthday_today ? [data.effects_birthday_today] : []
+            if (JSON.stringify((data && data.extras) || {}) !== JSON.stringify(root.extras)) root.extras = (data && data.extras) || {}
+            root.extrasLoaded = true
+            if (JSON.stringify((data && data.own_screens) || {}) !== JSON.stringify(root.ownScreens)) root.ownScreens = (data && data.own_screens) || {}
             uiSize = data && data.display && data.display.ui_size ? data.display.ui_size : "large"
             root.layoutMode = data && data.display && data.display.layout_mode === "portrait" ? "portrait" : "landscape"
             var nextClockFormat = data && data.display && data.display.clock_format === "12h" ? "12h" : "24h"
@@ -4734,6 +4795,7 @@ Item {
             root.tileRemainingSeconds=parental.tile_remaining_seconds || ({})
             parentalControlEnabled = !!parental.enabled
             parentalLocked = !!parental.locked
+            root.parentalFinishing = parental.locked ? String(parental.finishing || "") : ""
             parentalGameLimitsEnabled = !!parental.game_limits_enabled
             photoPolicyAllowed = !parental.photos || parental.photos.allowed !== false
             photoIndependent = !!(parental.photos && parental.photos.independent)
@@ -4797,6 +4859,7 @@ Item {
             root.classicSymbolRail = cd?.classic_symbol_rail || "left"
             root.classicSymbolRailOnly = !!cd?.classic_symbol_rail_only
             root.classicLayout = cd?.classic_layout || "stage"
+            root.applyStartCategory()
             root.parentHoldMs = 1000 * (cd?.parent_hold_seconds || 3)
             var symbols = (cd && cd.classic_categories) || {}
             if (!root.samePollPayload(root.classicSymbols, symbols)) root.classicSymbols = symbols
@@ -4895,10 +4958,56 @@ Item {
     // hit plays immediately, a miss synthesizes once, HIGH priority) --
     // no separate TTS logic here. "speaking" just debounces rapid repeat
     // taps into one in-flight request, it never blocks playback commands.
-    function speakText(sourceType, sourceRef, text) {
+    // Reading names: a swipe that comes to rest on a cover says its name.
+    function coverRested(list) {
+        if (!extras.read_names) return
+        coverNameTimer.list = list
+        coverNameTimer.restart()
+    }
+    function coverMoving() { coverNameTimer.stop() }
+
+    // Endless lists: a drag past one end goes on at the other. The model stays
+    // as it is; short lists do not wrap.
+    function coverDragEnded(list) {
+        if (!extras.cover_loop || list.count <= 3 || Math.abs(list.horizontalOvershoot) < 40) return
+        var index = list.horizontalOvershoot > 0 ? 0 : list.count - 1
+        // The swing of the drag starts after this signal and would carry the
+        // list on from the new place: stop it first, then jump.
+        Qt.callLater(function() {
+            list.cancelFlick()
+            list.currentIndex = index
+            list.positionViewAtIndex(index, ListView.Center)
+            root.coverRested(list)
+        })
+    }
+
+    // Full screen: the header slides out. It is back as soon as the covers go.
+    property bool coverFullscreenWanted: false
+    readonly property bool coverFullscreen: coverFullscreenWanted && extras.cover_fullscreen === true
+        && !playerView && !parentalLocked && (activeCategoryId !== "" || spotifyBrowseStack.length > 0)
+    onCoverFullscreenChanged: if (!coverFullscreen) coverFullscreenWanted = false
+    function coverSwipe(distance) {
+        if (distance < -60) coverFullscreenWanted = true
+        else if (distance > 60) coverFullscreenWanted = false
+    }
+    Timer {
+        id: coverNameTimer
+        objectName: "cover-name-timer"
+        interval: 900
+        property var list: null
+        onTriggered: {
+            if (!list || !list.visible || list.moving || !root.extras.read_names) return
+            if (root.parentalLocked || root.screensaverActive || root.standbyBlack || root.playerView || root.pending) return
+            var item = list.model ? list.model[list.currentIndex] : null
+            if (!item || !(item.capabilities && item.capabilities.can_tts)) return
+            root.speakText(item.speech_source_type, item.speech_source_ref, item.title, root.extras.read_names === "keep")
+        }
+    }
+
+    function speakText(sourceType, sourceRef, text, keepMusic) {
         if (!ttsEnabled || speaking || !sourceType || !text) return
         speaking = true
-        requestJson("POST", "/api/speak", {"source_type": sourceType, "source_ref": sourceRef || "", "text": text}, function() {
+        requestJson("POST", "/api/speak", {"source_type": sourceType, "source_ref": sourceRef || "", "text": text, "keep_music": keepMusic === true}, function() {
             speaking = false
         }, function() {
             speaking = false
@@ -5014,6 +5123,12 @@ Item {
             var previousProfile=root.touchProfiles.active
             var previousMode=root.touchProfiles.mode
             if (!root.samePollPayload(root.touchProfiles, nextProfiles)) root.touchProfiles=nextProfiles
+            var asked=String(nextProfiles.asked && nextProfiles.asked.id || "")
+            if (asked !== root.askedProfileID) {
+                root.askedProfileID=asked
+                if (asked) profileSwitcher.ask(asked)
+                else if (profileSwitcher.asked) profileSwitcher.close()
+            }
             if (previousMode!=="off" && previousProfile!==nextProfiles.active && !profileSwitcher.busy) root.resetProfileNavigation()
             if (!root.profileSwitcherVisible && profileSwitcher.opened && !profileSwitcher.busy) profileSwitcher.close()
             if (sleepTimerDialog.opened && !sleepTimerDialog.busy && (root.standbyBlack || root.screensaverActive || (root.parentalLocked && root.timedPoweroffRemaining === 0) || !root.touchSleepEnabled)) sleepTimerDialog.close()
@@ -5021,6 +5136,7 @@ Item {
             var captureGeneration=Number(data && data.screenshot_generation || 0)
             root.handleScreenshotGeneration(captureGeneration, captureGeneration > 0 && captureGeneration === Number(data && data.screenshot_player_only || 0))
             root.applyHAPairingDisplay(data && data.ha_pairing ? data.ha_pairing : null)
+            root.phoneState = data && data.phone ? data.phone : null
             if (data && data.rfid_app_pending && !data.ha_pairing) root.claimRFIDApp()
             else root.presentRFIDPlayer(data)
             if (data && data.community_timer_pending && !data.rfid_app_pending && !data.ha_pairing) root.claimCommunityTimer()
@@ -5034,7 +5150,11 @@ Item {
                     var title = String(remote.title || "").trim()
                     var body = String(remote.message || "").trim()
                     var text = title !== "" ? title + ": " + body : body
-                    if (title === "Home Assistant koppeln" && /^Code: [0-9]{6}/.test(body)) {
+                    if (remote.kind === "not_in_library") text = root.trUi("profile.not_in_library").replace("{name}", title)
+                    if (remote.kind === "address" && /^https?:\/\//.test(body)) {
+                        var host = body.replace(/^https?:\/\//, "").replace(/[:\/].*$/, "")
+                        addressCard.show(body, root.apiBase + "/api/admin-link-qr?host=" + encodeURIComponent(host), Number(remote.duration_ms || 10000))
+                    } else if (title === "Home Assistant koppeln" && /^Code: [0-9]{6}/.test(body)) {
                         root.haPairingWaiting = false
                         root.haPairingCode = body.slice(6, 12)
                         haPairingTimer.interval = Math.max(1000, Math.min(300000, expiresAt - Date.now()))
@@ -5083,6 +5203,8 @@ Item {
 
     function refreshSystem() {
         root.requestPeriodicPoll("/api/system", function(data) {
+            root.powerWarning = !!(data && data.power && data.power.recent)
+            root.poweringOff = !!(data && data.powering_off)
             var reportedOnline = data && data.online !== undefined ? data.online : true
             // An older backend without the fields: internet follows the
             // interface state and Spotify follows internet, as before.
@@ -5388,9 +5510,26 @@ Item {
                 function() { root.spotifyTrackProbeURI = "" })
         }
     }
+    // The box also starts albums on its own (card, button, resume). Only a
+    // changed context counts, so a late report cannot undo a fresh tap.
+    function followSpotifyContext(previous, current) {
+        if (!current || current.externally_originated || !(current.playing || current.paused)) return
+        var uri = String(current.context_uri || "")
+        if (uri === "" || (previous && uri === String(previous.context_uri || ""))) return
+        var container = root.parseSpotifyContainerURI(uri)
+        if (!container) {
+            if (root.spotifyActiveContentType !== "") root.clearSpotifyActiveContent()
+        } else if (root.spotifyActiveContentType !== container.type || root.spotifyActiveContentId !== container.id) {
+            root.clearSpotifyActiveContent()
+            root.spotifyActiveContentType = container.type
+            root.spotifyActiveContentId = container.id
+            if (root.playerQueueViewOpen) root.ensureSpotifyQueueItems(container.type, container.id)
+        }
+    }
     function refreshSpotify() {
         root.requestPeriodicPoll("/api/spotify/status", function(data) {
             var remoteStart = root.spotifyPlaybackObserved && root.spotifyPlaybackStarted(root.spotifyState, data)
+            root.followSpotifyContext(spotifyState, data)
             if (data && (data.playing || !root.samePollPayload(data, spotifyState)))
                 spotifyState = data
             root.reconcileActiveSourceFromSpotify()
@@ -5951,6 +6090,30 @@ Item {
     // instead of an absolute pixel-ratio position) before handing off to
     // the exact same command()/spotifyCommand() "seek" action either
     // function ultimately calls.
+    function playModeState() { return root.showSpotifyBar ? root.spotifyState : root.playerState }
+    // Music only: the box says for which queue shuffle and repeat apply.
+    function playModesSupported() { return !root.sendspinDisplayed && !!root.playModeState().play_modes }
+    function playModeCommand(payload) {
+        if (root.showSpotifyBar) root.spotifyCommand(payload)
+        else root.command(payload)
+    }
+    // Holding "forward" plays at double speed until released. Box player only.
+    property bool fastHeld: false
+    function holdFast(on) {
+        if (on && (root.showSpotifyBar || root.sendspinDisplayed || root.playerState.state !== "playing")) return
+        if (!on && !root.fastHeld) return
+        root.fastHeld = on
+        root.sendFast(on)
+    }
+    // Not command(): that drops a request while another one runs, and a lost
+    // release would leave the box at double speed for some seconds.
+    function sendFast(on) {
+        root.requestJson("POST", "/api/command", {"action": "fast", "value": on ? 1 : 0}, function(data) {
+            if (root.fastHeld !== on) root.sendFast(root.fastHeld)
+            else if (data) root.playerState = data
+        }, function() { if (on) root.fastHeld = false })
+    }
+    Timer { interval: 2000; repeat: true; running: root.fastHeld; onTriggered: root.sendFast(true) }
     function onSeekStepTapped(deltaSeconds) {
         var duration = root.currentDurationSeconds()
         var target = Math.max(0, root.currentPositionSeconds() + deltaSeconds)
@@ -5974,7 +6137,7 @@ Item {
         return Math.max(0, Math.min(100, Math.round(root.currentVolume() / max * 100)))
     }
     function volumeSpeechText() {
-        return root.trUi("status.volume") + root.currentVolumePercent() + " Prozent."
+        return root.trUi("status.volume") + root.currentVolumePercent() + root.trUi("status.percent_word")
     }
     function currentVolumeWaveCount() {
         var p = root.currentVolumePercent()
@@ -6275,7 +6438,10 @@ Item {
             anchors.top: parent.top
             anchors.leftMargin: root.lcarsChrome ? 16 : (root.glassChrome ? 14 : (root.storybookChrome ? 16 : (root.floatingChrome ? 14 : 0)))
             anchors.rightMargin: root.lcarsChrome ? 16 : (root.glassChrome ? 14 : (root.storybookChrome ? 16 : (root.floatingChrome ? 14 : 0)))
-            anchors.topMargin: root.lcarsChrome ? 14 : (root.glassChrome ? 10 : (root.storybookChrome ? 10 : (root.floatingChrome ? 10 : 0)))
+            // Also hidden: on a letterboxed display it would still show above.
+            opacity: root.coverFullscreen ? 0 : 1
+            enabled: !root.coverFullscreen
+            anchors.topMargin: root.coverFullscreen ? -height : root.lcarsChrome ? 14 : (root.glassChrome ? 10 : (root.storybookChrome ? 10 : (root.floatingChrome ? 10 : 0)))
             height: root.floatingChrome ? root.statusBarHeight : root.statusBarHeight + root.statusBarTopInset
             // A floating bar follows the theme's corner factor (square for the
             // pixel themes, a capsule for the round kids themes).
@@ -6737,7 +6903,8 @@ Item {
                 }
                 Rectangle {
                     objectName: "profile-switch-chip"
-                    visible: root.profileSwitcherVisible
+                    // With switching off the dot still says whose turn it is.
+                    visible: root.profileSwitcherVisible || !!root.touchProfiles.color
                     width: visible ? 32 : 0; height: 32
                     radius: height/2
                     anchors.verticalCenter: parent.verticalCenter
@@ -7322,21 +7489,59 @@ Item {
                     }
                 }
 
+                // The supply is too weak: a sign only, the advice is in the admin page.
+                Text {
+                    objectName: "status-power-warning"
+                    visible: root.powerWarning && root.extras.hide_power_warning !== true
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "⚠"
+                    color: root.warningColor
+                    font.pixelSize: 26
+                }
+
                 Item {
                     id: clockStatusIcon
+                    objectName: "status-clock"
+                    readonly property bool analog: root.extras.clock_style === "analog"
                     visible: root.statusIconShown("clock")
                     anchors.verticalCenter: parent.verticalCenter
-                    width: root.clockFormat === "12h" ? 103 : (root.storybookChrome ? 66 : 78)
+                    width: analog ? 40 : root.clockFormat === "12h" ? 103 : (root.storybookChrome ? 66 : 78)
                     height: 36
 
                     Text {
                         z: 1
+                        visible: !clockStatusIcon.analog
                         anchors.centerIn: parent
                         text: root.clockText
                         color: root.statusTextColor
                         font.pixelSize: root.clockFormat === "12h" ? 19 : 22
                         font.bold: true
                         font.family: root.uiFont
+                    }
+
+                    // A dial has twelve hours whatever the clock format says.
+                    Rectangle {
+                        objectName: "status-dial"
+                        z: 1
+                        visible: clockStatusIcon.analog
+                        anchors.centerIn: parent
+                        width: 32; height: 32; radius: 16
+                        color: "transparent"
+                        border.width: 2; border.color: root.statusTextColor
+                        Rectangle {
+                            objectName: "status-hour-hand"
+                            x: 14.5; y: 7; width: 3; height: 9; radius: 1.5
+                            color: root.statusTextColor
+                            transformOrigin: Item.Bottom
+                            rotation: (root.localMinute % 720) * 0.5
+                        }
+                        Rectangle {
+                            objectName: "status-minute-hand"
+                            x: 15; y: 3; width: 2; height: 13; radius: 1
+                            color: root.statusAccentColor
+                            transformOrigin: Item.Bottom
+                            rotation: (root.localMinute % 60) * 6
+                        }
                     }
 
                     // Phase 11 final gesture: a simple tap speaks the
@@ -7900,10 +8105,12 @@ Item {
                     running: root.galleryView && root.galleryAlbumIndex >= 0 &&
                              root.photoActivityAuthorized && root.gallerySlideshowRunning && !root.galleryPhotoLoading &&
                              !galleryImage.transitionPending &&
+                             // A clip says itself when it is over.
+                             (!root.galleryClip || root.galleryClipOver) &&
                              root.galleryError === "" && root.galleryPhotos().length > 0 &&
                              !root.standbyBlack && !root.displayIdleActive &&
                              root.displaySleepState === "awake"
-                    onTriggered: root.gallerySlideshowNext()
+                    onTriggered: galleryVideoLoader.advance()
                 }
                 Timer {
                     id: galleryControlsTimer
@@ -7919,7 +8126,7 @@ Item {
                         id: galleryImage
                         anchors.fill: parent
                         portraitZoom: root.galleryPortraitZoom
-                        photoSource: root.photoActivityAuthorized && root.galleryCurrentPhoto() ? root.coverUrl(root.galleryCurrentPhoto().url) : ""
+                        photoSource: root.photoActivityAuthorized ? root.galleryStillURL(root.galleryCurrentPhoto()) : ""
                         nextPhotoSource: root.photoActivityAuthorized ? root.galleryNextPhotoURL() : ""
                         slideNumber: root.galleryPhotoIndex
                         durationMs: root.gallerySlideshowIntervalSeconds * 1000
@@ -7928,6 +8135,37 @@ Item {
                                  root.gallerySlideshowRunning && root.gallerySlideshowMotionEnabled &&
                                  !root.galleryPhotoLoading && !root.standbyBlack &&
                                  !root.displayIdleActive && root.displaySleepState === "awake"
+                    }
+                    Loader {
+                        id: galleryVideoLoader
+                        anchors.fill: parent
+                        active: !!root.galleryClip && root.photoActivityAuthorized && !root.standbyBlack &&
+                                !root.displayIdleActive && root.displaySleepState === "awake"
+                        source: active ? "VideoClip.qml" : ""
+                        onLoaded: {
+                            root.galleryClipOver = false
+                            item.source = Qt.binding(function() {
+                                return root.galleryClipURL ? root.coverUrl(root.galleryClipURL) : ""
+                            })
+                        }
+                        onStatusChanged: if (status === Loader.Error) root.galleryClipOver = true
+                        // The next slide; the only clip of an album starts again.
+                        function advance() {
+                            var before = root.galleryClipURL
+                            root.gallerySlideshowNext()
+                            if (before !== "" && root.galleryClipURL === before && !root.galleryPhotoLoading && item) {
+                                root.galleryClipOver = false
+                                item.start()
+                            }
+                        }
+                        Connections {
+                            target: galleryVideoLoader.item
+                            function onFailed() { root.galleryClipOver = true }
+                            function onFinished() {
+                                root.galleryClipOver = true
+                                if (root.gallerySlideshowRunning) galleryVideoLoader.advance()
+                            }
+                        }
                     }
                     // Swipe without a navigation bar; a short tap reveals/hides
                     // controls. Navigation stays usable when overlays are hidden.
@@ -8455,6 +8693,7 @@ Item {
                                 listeningState: root.listeningState(mediaData)
                                 percent: root.listeningPercent(mediaData)
                                 editMode: root.canTrackListening(mediaData)
+                                fresh: !!(mediaData && mediaData.fresh)
                                 onActivated: root.openListeningStatusMenu(mediaData)
                             }
 
@@ -8834,6 +9073,7 @@ Item {
                                                 listeningState: root.listeningState(mediaData)
                                                 percent: root.listeningPercent(mediaData)
                                                 editMode: root.canTrackListening(mediaData)
+                                                fresh: !!(mediaData && mediaData.fresh)
                                                 onActivated: root.openListeningStatusMenu(mediaData)
                                             }
 
@@ -9025,6 +9265,7 @@ Item {
                                                 listeningState: root.listeningState(mediaData)
                                                 percent: root.listeningPercent(mediaData)
                                                 editMode: root.canTrackListening(mediaData)
+                                                fresh: !!(mediaData && mediaData.fresh)
                                                 onActivated: root.openListeningStatusMenu(mediaData)
                                             }
 
@@ -9129,7 +9370,7 @@ Item {
                                     property real cardH: cardW / 0.8
                                     property real coverH: cardH * (root.storybookChrome ? 0.82 : 0.87)
                                     Repeater {
-                                        model: visibleItems
+                                        model: categoryCoverflowSimple.visible ? visibleItems : []
                                         delegate: Rectangle {
                                             width: categoryCoverflowSimple.cardW
                                             height: categoryCoverflowSimple.cardH
@@ -9163,6 +9404,7 @@ Item {
                                                     listeningState: root.listeningState(mediaData)
                                                     percent: root.listeningPercent(mediaData)
                                                 editMode: root.canTrackListening(mediaData)
+                                                fresh: !!(mediaData && mediaData.fresh)
                                                 onActivated: root.openListeningStatusMenu(mediaData)
                                                 }
 
@@ -9369,6 +9611,7 @@ Item {
                                                         listeningState: root.listeningState(mediaData)
                                                         percent: root.listeningPercent(mediaData)
                                                 editMode: root.canTrackListening(mediaData)
+                                                fresh: !!(mediaData && mediaData.fresh)
                                                 onActivated: root.openListeningStatusMenu(mediaData)
                                                     }
 
@@ -9446,6 +9689,7 @@ Item {
                                     id: categoryFastScroll
                                     objectName: "category-coverflow-fast-scroll"
                                     view: categoryCoverflowList
+                                    visible: root.extras.cover_hide_scrollbar !== true && view.visible && view.count >= minimumCount
                                     accent: root.accentColor
                                     trackColor: root.lineColor
                                     anchors.left: parent.left
@@ -9459,6 +9703,8 @@ Item {
 
                                 ListView {
                                     id: categoryCoverflowList
+                                    onMovementStarted: root.coverMoving()
+                                    onMovementEnded: root.coverRested(this)
                                     objectName: "category-coverflow-list"
                                     // §8 (Phase 11 round 3, PRODUCT OVERRIDE):
                                     // the previous "4-9 forced to fit the
@@ -9475,7 +9721,8 @@ Item {
                                     anchors.fill: parent
                                     anchors.bottomMargin: categoryFastScroll.visible ? categoryFastScroll.height + 4 : 0
                                     clip: false
-                                    boundsBehavior: Flickable.StopAtBounds
+                                    boundsBehavior: root.extras.cover_loop ? Flickable.DragOverBounds : Flickable.StopAtBounds
+                                    onDragEnded: root.coverDragEnded(this)
                                     flickDeceleration: 1800
                                     cacheBuffer: root.largeUI ? root.uiLarge(440) : 340
                                     // §6: negative spacing makes neighbouring
@@ -9593,6 +9840,7 @@ Item {
                                                 listeningState: root.listeningState(mediaData)
                                                 percent: root.listeningPercent(mediaData)
                                                 editMode: root.canTrackListening(mediaData)
+                                                fresh: !!(mediaData && mediaData.fresh)
                                                 onActivated: root.openListeningStatusMenu(mediaData)
                                             }
 
@@ -9660,11 +9908,11 @@ Item {
                                         property real textLift: root.cardTextLift(radius)
                                         Text {
                                             x: parent.textInset; y: coverflowCard.cardH * 0.84 + 6 - Math.floor(parent.textLift / 2); width: parent.width - 2 * parent.textInset
-                                            text: mediaData.title || root.trUi("media.untitled"); color: root.textColor
+                                            visible: root.extras.cover_hide_names !== true; text: mediaData.title || root.trUi("media.untitled"); color: root.textColor
                                             font.pixelSize: root.largeUI ? root.uiLarge(16) : 13; font.family: root.uiFont; font.bold: true; elide: Text.ElideRight
                                         }
                                         Text {
-                                            id: coverflowCardSubtitle; x: parent.textInset; y: coverflowCard.cardH * 0.84 + 22 - parent.textLift; width: parent.width - 2 * parent.textInset
+                                            id: coverflowCardSubtitle; opacity: root.extras.cover_hide_names === true ? 0 : 1; x: parent.textInset; y: coverflowCard.cardH * 0.84 + 22 - parent.textLift; width: parent.width - 2 * parent.textInset
                                             text: root.mediaSubtitle(mediaData); color: root.mutedColor
                                             font.pixelSize: root.largeUI ? root.uiLarge(11) : 9; font.family: root.uiFont; elide: Text.ElideRight
                                         }
@@ -10511,6 +10759,24 @@ Item {
         Rectangle {
             id: playerViewLayer
             objectName: "player-view-layer"
+            onVisibleChanged: if (visible) root.refreshRetroSkin()
+            Loader {
+                objectName: "retro-player-loader"
+                anchors.fill: parent
+                z: 500
+                active: playerViewLayer.visible && !!root.retroSkin.installed && !root.playerQueueViewOpen
+                        && !root.sendspinDisplayed
+                // Properties are handed over at creation: the view reads the
+                // player through them from its first frame on.
+                function show() {
+                    if (active) setSource("RetroPlayer.qml", {"app": root, "skin": root.retroSkin,
+                                          "base": root.apiBase + "/api/retro-skin/files/"})
+                    else source = ""
+                }
+                onActiveChanged: show()
+                Component.onCompleted: show()
+                onLoaded: item.skin = Qt.binding(function() { return root.retroSkin })
+            }
             radius: root.visualCorner("player.surface", "topLeft", 0)
             topLeftRadius: root.visualCorner("player.surface", "topLeft", 0)
             topRightRadius: root.visualCorner("player.surface", "topRight", 0)
@@ -10948,7 +11214,7 @@ Item {
                 // the progress bar. Radio/live streams remain durationless and hide it.
                 Item {
                     id: playerSeekBlock
-                    visible: root.currentDurationSeconds() > 0
+                    visible: !roundControlLoader.wanted && root.currentDurationSeconds() > 0
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: playerHeaderTitle.bottom
@@ -11014,8 +11280,35 @@ Item {
                 // children, so Radio/Spotify-without-seek still re-center
                 // the remaining buttons for free -- satisfying §12's
                 // "use the freed space elegantly" for Radio too.
+                // The round control takes the place of the seek bar and
+                // both button rows, if it is switched on and fits.
+                Loader {
+                    id: roundControlLoader
+                    objectName: "round-control-loader"
+                    readonly property real dialTop: playerHeaderTitle.y + playerHeaderTitle.height + root.playerSize(4)
+                    readonly property bool wanted: !!root.extras.round_control && !root.sendspinDisplayed
+                        && !root.retroSkin.installed && Math.min(parent.width, parent.height - dialTop - 26) >= 200
+                    y: dialTop
+                    width: parent.width
+                    height: Math.max(0, parent.height - dialTop)
+                    active: false
+                    function show() {
+                        if (wanted) {
+                            setSource("RoundControl.qml", {"app": root, "design": root.extras.round_control})
+                            active = true
+                        } else {
+                            active = false
+                            source = ""
+                        }
+                    }
+                    onWantedChanged: show()
+                    Component.onCompleted: show()
+                    onLoaded: item.design = Qt.binding(function() { return root.extras.round_control || "classic" })
+                }
+
                 Row {
                     id: playerTransportRow
+                    visible: !roundControlLoader.wanted
                     objectName: "player-transport-row"
                     anchors.horizontalCenter: parent.horizontalCenter
                     // Big: the centered row would cover the seek bar's
@@ -11152,7 +11445,15 @@ Item {
                         }
                         opacity: root.transportEnabled() ? 1 : 0.4
                         Text { anchors.centerIn: parent; text: "+" + root.seekStepSeconds; color: root.playerControlTextColor; font.pixelSize: root.transportSize(18); font.family: root.uiFont; font.bold: true }
-                        MouseArea { id: transportForwardStepTouch; anchors.fill: parent; enabled: root.transportEnabled(); onClicked: root.onSeekStepTapped(root.seekStepSeconds) }
+                        MouseArea {
+                            id: transportForwardStepTouch
+                            anchors.fill: parent
+                            enabled: root.transportEnabled()
+                            onClicked: root.onSeekStepTapped(root.seekStepSeconds)
+                            onPressAndHold: root.holdFast(true)
+                            onReleased: root.holdFast(false)
+                            onCanceled: root.holdFast(false)
+                        }
                     }
                     Rectangle {
                         visible: root.previousNextSupported()
@@ -11192,12 +11493,24 @@ Item {
                 // the provider's supported range and clamps at 0/max.
                 Row {
                     id: playerVolumeButtons
+                    visible: !roundControlLoader.wanted
                     objectName: "player-volume-buttons"
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.top: playerTransportRow.bottom
                     anchors.topMargin: root.playerSize(12)
                     height: root.playerSize(58)
                     spacing: root.playerSize(14)
+
+                    PlayModeButton {
+                        objectName: "player-shuffle"
+                        visible: root.playModesSupported()
+                        enabled: root.transportEnabled()
+                        width: root.playerSize(58)
+                        glyph: "\u21c4"
+                        active: !!root.playModeState().shuffle
+                        textColor: root.playerControlTextColor; idleColor: root.playerControlColor; activeColor: root.accentColor
+                        onTapped: root.playModeCommand({"action": "shuffle", "value": active ? 0 : 1})
+                    }
 
                     Rectangle {
                         width: root.playerSize(58); height: width; radius: root.lcarsChrome ? root.playerSize(12) : (root.storybookChrome ? width / 2 : (root.glassChrome ? root.playerSize(16) : root.radiusFactor * width / 2))
@@ -11265,6 +11578,17 @@ Item {
                             text: "+"; color: root.playerControlTextColor; font.pixelSize: root.playerSize(20); font.family: root.uiFont; font.bold: true
                         }
                         MouseArea { id: volumeUpTouch; anchors.fill: parent; onClicked: root.onVolumeStepTapped(1) }
+                    }
+                    PlayModeButton {
+                        objectName: "player-repeat"
+                        visible: root.playModesSupported()
+                        enabled: root.transportEnabled()
+                        width: root.playerSize(58)
+                        readonly property string mode: root.playModeState().repeat || "off"
+                        glyph: mode === "one" ? "\u21bb1" : "\u21bb"
+                        active: mode !== "off"
+                        textColor: root.playerControlTextColor; idleColor: root.playerControlColor; activeColor: root.accentColor
+                        onTapped: root.playModeCommand({"action": "repeat", "mode": mode === "off" ? "all" : (mode === "all" ? "one" : "off")})
                     }
                 }
             }
@@ -12198,6 +12522,7 @@ Item {
                                 listeningState: root.listeningState(itemData)
                                 percent: root.listeningPercent(itemData)
                                 editMode: root.canTrackListening(itemData)
+                                fresh: !!(itemData && itemData.fresh)
                                 onActivated: root.openListeningStatusMenu(itemData)
                             }
 
@@ -12376,6 +12701,7 @@ Item {
                                 listeningState: root.listeningState(itemData)
                                 percent: root.listeningPercent(itemData)
                                 editMode: root.canTrackListening(itemData)
+                                fresh: !!(itemData && itemData.fresh)
                                 onActivated: root.openListeningStatusMenu(itemData)
                             }
 
@@ -12517,7 +12843,7 @@ Item {
                     property real textBand: root.largeUI ? root.uiLarge(52) : 44
                     property real coverH: Math.min(cardH * (root.storybookChrome ? 0.82 : 0.87), cardH - textBand)
                     Repeater {
-                        model: root.spotifyBrowseVisibleItems
+                        model: spotifyBrowseCoverflowSimple.visible ? root.spotifyBrowseVisibleItems : []
                         delegate: Rectangle {
                             width: spotifyBrowseCoverflowSimple.cardW
                             height: spotifyBrowseCoverflowSimple.cardH
@@ -12556,6 +12882,7 @@ Item {
                                     listeningState: root.listeningState(itemData)
                                     percent: root.listeningPercent(itemData)
                                     editMode: root.canTrackListening(itemData)
+                                    fresh: !!(itemData && itemData.fresh)
                                     onActivated: root.openListeningStatusMenu(itemData)
                                 }
 
@@ -12755,6 +13082,7 @@ Item {
                                         listeningState: root.listeningState(itemData)
                                         percent: root.listeningPercent(itemData)
                                         editMode: root.canTrackListening(itemData)
+                                        fresh: !!(itemData && itemData.fresh)
                                         onActivated: root.openListeningStatusMenu(itemData)
                                     }
 
@@ -12816,6 +13144,7 @@ Item {
                     id: browseFastScroll
                     objectName: "browse-coverflow-fast-scroll"
                     view: spotifyBrowseCoverflowList
+                    visible: root.extras.cover_hide_scrollbar !== true && view.visible && view.count >= minimumCount
                     accent: root.accentColor
                     trackColor: root.lineColor
                     anchors.left: parent.left
@@ -12829,6 +13158,8 @@ Item {
 
                 ListView {
                     id: spotifyBrowseCoverflowList
+                    onMovementStarted: root.coverMoving()
+                    onMovementEnded: root.coverRested(this)
                     objectName: "spotify-coverflow-list"
                     // §8 PRODUCT OVERRIDE: 4+ (not just 10+), matches
                     // categoryCoverflowList's fix above.
@@ -12837,7 +13168,8 @@ Item {
                     anchors.fill: parent
                     anchors.bottomMargin: browseFastScroll.visible ? browseFastScroll.height + 4 : 0
                     clip: false
-                    boundsBehavior: Flickable.StopAtBounds
+                    boundsBehavior: root.extras.cover_loop ? Flickable.DragOverBounds : Flickable.StopAtBounds
+                    onDragEnded: root.coverDragEnded(this)
                     flickDeceleration: 1800
                     cacheBuffer: 240
                     spacing: -(height * root.coverflowCardRatio) * root.coverflowOverlap
@@ -12911,6 +13243,7 @@ Item {
                                 listeningState: root.listeningState(itemData)
                                 percent: root.listeningPercent(itemData)
                                 editMode: root.canTrackListening(itemData)
+                                fresh: !!(itemData && itemData.fresh)
                                 onActivated: root.openListeningStatusMenu(itemData)
                             }
 
@@ -12920,11 +13253,11 @@ Item {
                         property real textLift: root.cardTextLift(radius)
                         Text {
                             x: parent.textInset; y: browseCoverflowCard.cardH * 0.84 + 4 - Math.floor(parent.textLift / 2); width: parent.width - 2 * parent.textInset
-                            text: itemData.name || itemData.title || ""; color: root.textColor
+                            visible: root.extras.cover_hide_names !== true; text: itemData.name || itemData.title || ""; color: root.textColor
                             font.pixelSize: root.largeUI ? root.uiLarge(16) : 13; font.family: root.uiFont; font.bold: true; elide: Text.ElideRight
                         }
                         Text {
-                            id: browseCoverflowCardSubtitle; x: parent.textInset; y: browseCoverflowCard.cardH * 0.84 + 22 - parent.textLift; width: parent.width - 2 * parent.textInset
+                            id: browseCoverflowCardSubtitle; opacity: root.extras.cover_hide_names === true ? 0 : 1; x: parent.textInset; y: browseCoverflowCard.cardH * 0.84 + 22 - parent.textLift; width: parent.width - 2 * parent.textInset
                             text: itemData.subtitle || ""; color: root.mutedColor
                             font.pixelSize: root.largeUI ? root.uiLarge(11) : 9; font.family: root.uiFont; elide: Text.ElideRight
                         }
@@ -13321,11 +13654,13 @@ Item {
         Row {
             visible: familyPauseScreen.illustrated
             anchors.centerIn: parent
-            width: Math.min(parent.width - 72, 690)
+            readonly property bool narrow: parent.width < 600
+            readonly property real mascotSize: narrow ? 130 : 220
+            width: Math.min(parent.width - (narrow ? 32 : 72), 690)
             height: 230
-            spacing: 34
+            spacing: narrow ? 16 : 34
             Image {
-                width: 220; height: 220
+                width: parent.mascotSize; height: width
                 anchors.verticalCenter: parent.verticalCenter
                 source: familyPauseScreen.visible ? (root.themeDef.mascotSleeping || "") : ""
                 fillMode: Image.PreserveAspectFit
@@ -13333,14 +13668,17 @@ Item {
                 cache: true
             }
             Column {
-                width: parent.width - 254
+                width: parent.width - parent.mascotSize - parent.spacing
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 12
                 Text {
                     width: parent.width
                     text: root.parentalLockTitle()
+                    textFormat: Text.PlainText
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
                     color: root.textColor
-                    font.pixelSize: root.largeUI ? root.uiLarge(34) : 30
+                    font.pixelSize: parent.parent.narrow ? 24 : root.largeUI ? root.uiLarge(34) : 30
                     font.bold: true
                     font.family: root.uiFont
                     wrapMode: Text.WordWrap
@@ -13348,8 +13686,11 @@ Item {
                 Text {
                     width: parent.width
                     text: root.parentalLockMessage()
+                    textFormat: Text.PlainText
+                    maximumLineCount: 4
+                    elide: Text.ElideRight
                     color: root.mutedColor
-                    font.pixelSize: root.largeUI ? root.uiLarge(20) : 18
+                    font.pixelSize: parent.parent.narrow ? 15 : root.largeUI ? root.uiLarge(20) : 18
                     font.family: root.uiFont
                     wrapMode: Text.WordWrap
                 }
@@ -13367,7 +13708,9 @@ Item {
                         horizontalAlignment: Text.AlignHCenter
                         text: root.parentalNextText()
                         color: root.textColor
-                        font.pixelSize: 16
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
+                        font.pixelSize: familyPauseScreen.width < 600 ? 13 : 16
                         font.bold: true
                         font.family: root.uiFont
                         elide: Text.ElideRight
@@ -13380,8 +13723,14 @@ Item {
             visible: !familyPauseScreen.illustrated
             anchors.centerIn: parent
             width: parent.width - 80
+            height: parent.height - 40
             horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            // Own words can be long; the smaller screens shrink them.
+            fontSizeMode: Text.Fit
+            minimumPixelSize: 13
             text: root.parentalLockTitle() + "\n\n" + root.parentalLockMessage() + (root.parentalNextText() !== "" ? "\n\n" + root.parentalNextText() : "")
             color: "#ffffff"
             font.pixelSize: root.largeUI ? root.uiLarge(28) : 24
@@ -13389,6 +13738,76 @@ Item {
             font.family: root.uiFont
         }
         MouseArea { anchors.fill: parent }
+
+        // Parents: holding the top left corner shows where the admin page is.
+        // Only the plain address; the page asks for the password as ever.
+        MouseArea {
+            objectName: "lock-qr-corner"
+            width: 90; height: 90
+            enabled: root.extras.lock_qr === true
+            pressAndHoldInterval: root.parentHoldMs
+            onPressAndHold: if (root.adminQRCodeUrl() !== "") lockQR.open()
+        }
+
+        Loader {
+            anchors.fill: parent
+            active: familyPauseScreen.visible && root.parentalFinishing !== ""
+            sourceComponent: FinishingPanel {
+                color: familyPauseScreen.color
+                textColor: familyPauseScreen.illustrated ? root.textColor : "#ffffff"
+                mutedColor: familyPauseScreen.illustrated ? root.mutedColor : "#cbd5e1"
+                fontFamily: root.uiFont
+                buttonColor: familyPauseScreen.illustrated ? root.playerControlColor : "#2b3648"
+                buttonTextColor: familyPauseScreen.illustrated ? root.playerControlTextColor : "#ffffff"
+                heading: root.trUi(root.parentalFinishing === "queue" ? "parental.finishing_album" : "parental.finishing_title")
+                title: root.currentDisplayTitle()
+                subtitle: root.currentDisplaySubtitle()
+                pauseText: root.trUi("parental.stop_now")
+                onPauseRequested: {
+                    if (root.sendspinDisplayed) root.musicAssistantCommand("pause")
+                    else if (root.showSpotifyBar) root.spotifyCommand({"action": "pause"})
+                    else root.command({"action": "pause"})
+                }
+                onVolumeRequested: function(direction) { root.onVolumeStepTapped(direction) }
+            }
+        }
+    }
+
+    // Inside the canvas, not a Popup: the window overlay is neither rotated
+    // nor scaled with the display.
+    Rectangle {
+        id: lockQR
+        objectName: "lock-qr"
+        anchors.fill: parent
+        z: 930
+        visible: false
+        color: "#b0000000"
+        function open() { visible = true; lockQRTimer.restart() }
+        function close() { visible = false }
+        MouseArea { anchors.fill: parent; onClicked: lockQR.close() }
+        Timer { id: lockQRTimer; interval: 60000; onTriggered: lockQR.close() }
+        // Unlocked meanwhile: the code leaves with the lock screen.
+        Connections { target: familyPauseScreen; function onVisibleChanged() { if (!familyPauseScreen.visible) lockQR.close() } }
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 24, 340); height: lockQRColumn.height + 36
+            radius: 14; color: "#ffffff"
+            MouseArea { anchors.fill: parent }
+            Column {
+                id: lockQRColumn
+                x: 18; y: 18; width: parent.width - 36
+                spacing: 8
+                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: root.trUi("lock.parents_title"); color: "#111827"; font.pixelSize: 20; font.bold: true; font.family: root.uiFont }
+                Image {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.max(96, Math.min(parent.width, lockQR.height - 190)); height: width
+                    source: lockQR.visible ? root.adminQRCodeUrl() : ""
+                    fillMode: Image.PreserveAspectFit; smooth: false; cache: false
+                }
+                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText; text: "http://" + root.activeNetworkIPv4() + ":8090/"; color: "#374151"; font.pixelSize: 13; font.family: root.uiFont }
+                Button { anchors.horizontalCenter: parent.horizontalCenter; text: root.trUi("lock.close"); onClicked: lockQR.close() }
+            }
+        }
     }
 
     // The lock screen must not hide that the box is about to switch off.
@@ -13429,6 +13848,38 @@ Item {
         onSubmitRequested: function(id, code) { root.checkStatusPowerPin(code) }
     }
 
+    PhoneCard {
+        objectName: "phone-card"
+        anchors.fill: parent
+        z: 800 // below the lock screen
+        phone: root.standbyBlack ? null : root.phoneState
+        boxPlaying: root.isCurrentlyPlaying()
+        headingText: root.trUi("phone.from")
+        pairingText: root.trUi("phone.pairing")
+        refusedText: root.trUi("phone.refused")
+        fontFamily: root.uiFont
+        backgroundColor: root.backgroundColor
+        textColor: root.textColor
+        mutedColor: root.mutedColor
+        buttonColor: root.cardColor
+        accentColor: root.accentColor
+        onKeyRequested: function(action) {
+            root.requestJson("POST", "/api/transport", {"action": action}, function() {}, function() { root.showMessage(root.trUi("common.command_failed")) })
+        }
+        onVolumeRequested: function(direction) {
+            var max = root.currentMaxVolume()
+            root.command({"action": "volume", "value": root.volumeStepTarget(Number(root.playerState.volume || 0), max, direction)})
+        }
+    }
+
+    AddressCard {
+        id: addressCard
+        objectName: "address-card"
+        anchors.fill: parent
+        z: 945
+        fontFamily: root.uiFont
+    }
+
     ProfileSwitcher {
         id:profileSwitcher
         z:950
@@ -13442,6 +13893,44 @@ Item {
         onSubmitRequested: function(id,code) {root.selectTouchProfile(id,code)}
     }
 
+    // Two fingers up or down; one finger keeps swiping and tapping as ever.
+    DragHandler {
+        objectName: "cover-fullscreen-swipe"
+        enabled: root.extras.cover_fullscreen === true && !root.playerView && !root.parentalLocked
+        target: null
+        minimumPointCount: 2; maximumPointCount: 2
+        property real moved: 0
+        onActiveTranslationChanged: if (active) moved = activeTranslation.y
+        onActiveChanged: if (active) moved = 0; else root.coverSwipe(moved)
+    }
+    // The second way out, for hands that do not manage two fingers.
+    Button {
+        objectName: "cover-fullscreen-exit"
+        visible: root.coverFullscreen
+        z: 800
+        width: 44; height: 44
+        anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 6
+        opacity: 0.75
+        background: Rectangle { radius: 22; color: root.playerControlColor }
+        contentItem: Label {
+            text: "▾"; font.pixelSize: 22; color: root.playerControlTextColor
+            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+        }
+        onClicked: root.coverFullscreenWanted = false
+    }
+
+    // Only with an own goodbye picture. It is loaded beforehand, so it is
+    // there when the box goes down; nothing waits for it.
+    Image {
+        objectName: "goodbye-screen"
+        anchors.fill: parent
+        z: 999
+        source: root.ownScreenSource("goodbye")
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        visible: root.poweringOff && status === Image.Ready
+    }
+
     Item {
         id: criticalBatteryScreen
         anchors.fill: parent
@@ -13450,7 +13939,7 @@ Item {
 
         Image {
             anchors.fill: parent
-            source: "assets/mupi-battery-empty.png"
+            source: root.ownScreenSource("battery") || "assets/mupi-battery-empty.png"
             fillMode: Image.PreserveAspectCrop
             smooth: true
             cache: true

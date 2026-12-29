@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -430,9 +431,18 @@ func (a *API) registerSpotifySubscriptionRoutes(mux *http.ServeMux) {
 			haV1Error(w, 400, "invalid", e.Error())
 			return
 		}
+		before := maps.Clone(plan)
 		plan[in.ID] = sub
 		if in.Action == "remove" {
 			delete(plan, in.ID)
+			owned, e := a.Store.SpotifySyncOwned()
+			if e == nil {
+				e = a.keepDropped(before, plan, owned)
+			}
+			if e != nil {
+				haV1Error(w, 503, "unavailable", "Cannot save")
+				return
+			}
 		}
 		if e = a.Store.SaveSpotifySubscriptions(plan); e != nil {
 			haV1Error(w, 503, "unavailable", "Cannot save")

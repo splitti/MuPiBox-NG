@@ -1,10 +1,12 @@
 package server
 
 import (
-	"mupibox/internal/rfid"
 	"errors"
+	"fmt"
+	"mupibox/internal/rfid"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -34,16 +36,134 @@ type gpioInventory struct {
 
 var physicalGPIO = map[int]int{2: 3, 3: 5, 4: 7, 5: 29, 6: 31, 7: 26, 8: 24, 9: 21, 10: 19, 11: 23, 12: 32, 13: 33, 14: 8, 15: 10, 16: 36, 17: 11, 18: 12, 19: 35, 20: 38, 21: 40, 22: 15, 23: 16, 24: 18, 25: 22, 26: 37, 27: 13}
 
-func readBootGPIOConfig() (string, string) {
-	path := mupihatCoreConfigPath()
+// gpioUsers is what uses lines besides the box settings.
+type gpioUsers struct {
+	inputs  store.InputSettings
+	readers []store.RFIDExtraReader
+}
+
+func (a *API) gpioUsers() (gpioUsers, error) {
+	var u gpioUsers
+	if a.Store == nil {
+		return u, nil
+	}
+	var err error
+	if u.inputs, err = a.Store.LoadInputSettings(); err != nil {
+		return u, err
+	}
+	u.readers, err = a.Store.LoadRFIDExtraReaders()
+	return u, err
+}
+
+type readerLine struct {
+	pin         int
+	owner, kind string
+	shared      bool
+}
+
+// readerGPIO lists the lines a card reader needs.
+func readerGPIO(r store.RFIDExtraReader) []readerLine {
+	place := ""
+	if r.Slot > 1 {
+		place = fmt.Sprintf(" (reader %d)", r.Slot)
+	}
+	spi := func(name string) []readerLine {
+		name += " SPI0"
+		lines := []readerLine{{9, name + place, "spi", true}, {10, name + place, "spi", true}, {11, name + place, "spi", true}}
+		cs := 8
+		if r.DevicePath == "/dev/spidev0.1" {
+			cs = 7
+		}
+		return append(lines, readerLine{cs, name + " CS" + place, "spi", false})
+	}
+	switch rfid.ReaderType(r.Type) {
+	case rfid.ReaderTypeRC522SPI:
+		return spi("RC522")
+	case rfid.ReaderTypePN532SPI:
+		return spi("PN532")
+	case rfid.ReaderTypePN5180SPI:
+		busy, reset := r.BusyPin, r.ResetPin
+		if busy == 0 {
+			busy = rfid.PN5180DefaultBusyPin
+		}
+		if reset == 0 {
+			reset = rfid.PN5180DefaultResetPin
+		}
+		return append(spi("PN5180"), readerLine{busy, "PN5180 BUSY" + place, "input", false}, readerLine{reset, "PN5180 RST" + place, "output", false})
+	case rfid.ReaderTypePN532I2C:
+		return []readerLine{{2, "PN532 I2C SDA" + place, "i2c", true}, {3, "PN532 I2C SCL" + place, "i2c", true}}
+	case rfid.ReaderTypePN532GPIOUART:
+		return []readerLine{{14, "PN532 UART TX" + place, "uart", false}, {15, "PN532 UART RX" + place, "uart", false}}
+	}
+	return nil
+}
+
+// readerLineConflicts names every line of the further readers that something
+// else uses as well.
+func readerLineConflicts(box store.BoxSettings, users gpioUsers) map[int]string {
+	box.RFID.Enabled = true
+	conflicts := map[int]string{}
+	inventory := bootGPIOInventory(box, users)
+	for _, r := range users.readers {
+		for _, line := range readerGPIO(r) {
+			for _, pin := range inventory.Pins {
+				if pin.BCM != line.pin || len(pin.Assignments) < 2 {
+					continue
+				}
+				for _, used := range pin.Assignments {
+					if !strings.Contains(used.Owner, line.owner) {
+						conflicts[line.pin] = used.Owner
+						break
+					}
+				}
+				if conflicts[line.pin] == "" {
+					conflicts[line.pin] = line.owner
+				}
+			}
+		}
+	}
+	return conflicts
+}
+
+// checkReaderPins refuses a second or third reader whose lines are taken.
+func (a *API) checkReaderPins(box store.BoxSettings, r store.RFIDExtraReader) error {
+	if a.Store == nil {
+		return nil
+	}
+	users, err := a.gpioUsers()
+	if err != nil {
+		return err
+	}
+	users.readers = append(slices.DeleteFunc(users.readers, func(o store.RFIDExtraReader) bool { return o.Slot == r.Slot }), r)
+	conflicts := readerLineConflicts(box, users)
+	for _, line := range readerGPIO(r) {
+		if owner := conflicts[line.pin]; owner != "" {
+			return fmt.Errorf("GPIO %d is used by %s", line.pin, owner)
+		}
+	}
+	return nil
+}
+
+// bootGPIOConfigPath is a variable for tests only.
+var bootGPIOConfigPath = mupihatCoreConfigPath
+
+// bootGPIOInventory lists the lines used by the settings and by this box's
+// boot configuration.
+func bootGPIOInventory(settings store.BoxSettings, users ...gpioUsers) gpioInventory {
+	path, raw := readBootGPIOConfig()
+	return buildGPIOInventory(settings, raw, path, users...)
+}
+
+func readBootGPIOConfig() (path, raw string) {
+	path = bootGPIOConfigPath()
 	if path == "" {
 		return "", ""
 	}
-	raw, err := os.ReadFile(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return path, ""
 	}
-	return path, string(raw)
+	return path, string(data)
 }
 func bootOverlayPin(raw, name string, defaultPin int) (int, bool) {
 	for _, s := range strings.Split(raw, "\n") {
@@ -70,7 +190,7 @@ func bootOverlayPin(raw, name string, defaultPin int) (int, bool) {
 	}
 	return 0, false
 }
-func buildGPIOInventory(settings store.BoxSettings, raw, path string) gpioInventory {
+func buildGPIOInventory(settings store.BoxSettings, raw, path string, users ...gpioUsers) gpioInventory {
 	result := gpioInventory{Pins: []gpioInventoryPin{}, Conflicts: []int{}, ConfigPath: path, Note: "Configured assignments and boot overlays only; cannot detect undocumented external wiring or all other daemons."}
 	claims := map[int][]gpioAssignment{}
 	claim := func(pin int, owner, kind string) {
@@ -141,6 +261,11 @@ func buildGPIOInventory(settings store.BoxSettings, raw, path string) gpioInvent
 			claim(settings.Rotary.PressPin, "Rotary SW", "input")
 		}
 	}
+	for _, u := range users {
+		for _, p := range u.inputs.Pins() {
+			claim(p.Pin, p.Owner, "input")
+		}
+	}
 	if settings.Fan.Enabled {
 		claim(settings.Fan.Pin, "Fan", "output")
 	}
@@ -149,39 +274,21 @@ func buildGPIOInventory(settings store.BoxSettings, raw, path string) gpioInvent
 			result.SPIEnabled = true
 		}
 	}
-	if settings.RFID.Enabled && (settings.RFID.SelectedReaderType == "rc522-spi" || settings.RFID.SelectedReaderType == "pn532-spi" || settings.RFID.SelectedReaderType == "pn5180-spi") {
-		spiOwner := "RC522 SPI0"
-		if settings.RFID.SelectedReaderType == "pn532-spi" {
-			spiOwner = "PN532 SPI0"
+	if settings.RFID.Enabled {
+		readers := []store.RFIDExtraReader{savedFirstReader(settings.RFID)}
+		for _, u := range users {
+			readers = append(readers, u.readers...)
 		}
-		if settings.RFID.SelectedReaderType == "pn5180-spi" {
-			spiOwner = "PN5180 SPI0"
-			busy, reset := settings.RFID.BusyPin, settings.RFID.ResetPin
-			if busy == 0 {
-				busy = rfid.PN5180DefaultBusyPin
+		for _, r := range readers {
+			for _, p := range readerGPIO(r) {
+				// Several devices may share the lines of a bus.
+				if i := slices.IndexFunc(claims[p.pin], func(c gpioAssignment) bool { return p.shared && (c.Kind == "bus" || c.Kind == p.kind) }); i >= 0 {
+					claims[p.pin][i].Owner += " + " + p.owner
+					continue
+				}
+				claim(p.pin, p.owner, p.kind)
 			}
-			if reset == 0 {
-				reset = rfid.PN5180DefaultResetPin
-			}
-			claim(busy, "PN5180 BUSY", "input")
-			claim(reset, "PN5180 RST", "output")
 		}
-		for _, pin := range []int{9, 10, 11} {
-			claim(pin, spiOwner, "spi")
-		}
-		selectPin := 8
-		if settings.RFID.SelectedReaderDevicePath == "/dev/spidev0.1" {
-			selectPin = 7
-		}
-		claim(selectPin, spiOwner+" CS", "spi")
-	}
-	if settings.RFID.Enabled && settings.RFID.SelectedReaderType == "pn532-i2c" {
-		claim(2, "PN532 I2C SDA", "i2c")
-		claim(3, "PN532 I2C SCL", "i2c")
-	}
-	if settings.RFID.Enabled && settings.RFID.SelectedReaderType == "pn532-gpio-uart" {
-		claim(14, "PN532 UART TX", "uart")
-		claim(15, "PN532 UART RX", "uart")
 	}
 	for _, pin := range []int{2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27} {
 		assignments := claims[pin]
@@ -212,7 +319,11 @@ func (a *API) registerGPIOInventoryRoutes(mux *http.ServeMux) {
 			problem(w, http.StatusInternalServerError, err)
 			return
 		}
-		path, raw := readBootGPIOConfig()
-		jsonResponse(w, http.StatusOK, buildGPIOInventory(settings, raw, path))
+		users, err := a.gpioUsers()
+		if err != nil {
+			problem(w, http.StatusInternalServerError, err)
+			return
+		}
+		jsonResponse(w, http.StatusOK, bootGPIOInventory(settings, users))
 	})
 }
