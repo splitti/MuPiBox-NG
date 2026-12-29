@@ -224,6 +224,7 @@ type pianoStreamPlayer struct {
 	pluginClips    []pluginAudioVoice
 	pluginMusic    *pluginAudioVoice
 	musicDuckGain  float64 // smoothed background attenuation during enemy yawn
+	clipDuckGain   float64 // smoothed attenuation of app music under app effects
 	menuMusic      bool
 	menuPCM        []byte // mono signed 16-bit LE / 24 kHz, provided offline
 	menuPosition   int    // output frames at 48 kHz (two per input sample)
@@ -365,7 +366,8 @@ func pianoStreamCommand(ctx context.Context) *exec.Cmd {
 		"--channels=2",
 		"--channel-map=stereo",
 		"--format=s16",
-		"--latency=20ms",
+		// A smaller buffer crackles as soon as the CPU is busy (measured on a Pi 4).
+		"--latency=60ms",
 		"--target=mupibox_audio_bus",
 		"-",
 	)
@@ -417,6 +419,7 @@ func (p *pianoStreamPlayer) ensureStarted() error {
 	p.gameBeat = 0
 	p.gameBeatFrames = 0
 	p.mixGain = 1
+	p.clipDuckGain = 1
 	p.idle = 0
 	p.mu.Unlock()
 
@@ -437,23 +440,44 @@ func (p *pianoStreamPlayer) renderLoop(ctx context.Context, cmd *exec.Cmd, stdin
 	mute := &pianoMuteGate{check: p.boxMuted}
 	p.mu.Unlock()
 
+	// A late tick is not lost: whatever is due by the clock gets written. Each
+	// missing chunk would be a gap in the sound.
+	start := time.Now()
+	written := 0
 	for {
 		select {
 		case <-ctx.Done():
 			p.finishProcess(cmd)
 			return
 		case <-ticker.C:
-			if p.nextChunk(buf, mute) {
-				cancel()
-				p.finishProcess(cmd)
-				return
-			}
-			if _, err := stdin.Write(buf); err != nil {
-				p.finishProcess(cmd)
-				return
+			var chunks int
+			chunks, written = pianoChunksDue(int(time.Since(start)/interval), written)
+			for range chunks {
+				if p.nextChunk(buf, mute) {
+					cancel()
+					p.finishProcess(cmd)
+					return
+				}
+				if _, err := stdin.Write(buf); err != nil {
+					p.finishProcess(cmd)
+					return
+				}
 			}
 		}
 	}
+}
+
+// pianoMaxCatchUp bounds what is written at once after a stall (80 ms); older
+// sound is dropped instead of delaying everything after it.
+const pianoMaxCatchUp = 8
+
+// pianoChunksDue says how many chunks to write now and the new count.
+func pianoChunksDue(due, written int) (int, int) {
+	missing := due - written
+	if missing <= 0 {
+		return 0, written
+	}
+	return min(missing, pianoMaxCatchUp), due
 }
 
 func (p *pianoStreamPlayer) finishProcess(cmd *exec.Cmd) {
@@ -567,12 +591,7 @@ func (p *pianoStreamPlayer) renderChunk(buf []byte) bool {
 		}
 		p.mixGain += (targetGain - p.mixGain) * gainSmoothing
 		mixed = int32(float64(mixed) * p.mixGain)
-		if mixed > 32767 {
-			mixed = 32767
-		} else if mixed < -32768 {
-			mixed = -32768
-		}
-		sample := uint16(int16(mixed))
+		sample := uint16(int16(softLimit(mixed)))
 		offset := frame * 4
 		binary.LittleEndian.PutUint16(buf[offset:offset+2], sample)
 		binary.LittleEndian.PutUint16(buf[offset+2:offset+4], sample)

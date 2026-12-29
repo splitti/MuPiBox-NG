@@ -262,11 +262,17 @@ func (p *pianoStreamPlayer) mixPluginAudio() int32 {
 	var sample int32
 	if p.pluginMusic != nil {
 		if p.pluginMusic.active() {
-			musicSample := p.pluginMusic.next()
+			// The music steps back under an effect. A jump in one sample
+			// would click, so the level glides.
+			target := 1.0
 			if len(p.pluginClips) > 0 {
-				musicSample = musicSample * 2 / 3
+				target = 2.0 / 3
 			}
-			sample += musicSample
+			if p.clipDuckGain <= 0 || p.clipDuckGain > 1 {
+				p.clipDuckGain = 1
+			}
+			p.clipDuckGain += (target - p.clipDuckGain) * pluginVolumeSmoothing
+			sample += int32(math.Round(float64(p.pluginMusic.next()) * p.clipDuckGain))
 		} else {
 			p.pluginMusic = nil
 		}
@@ -277,13 +283,17 @@ func (p *pianoStreamPlayer) mixPluginAudio() int32 {
 			sample += v.next()
 		}
 	}
-	// Soft-limit combined game sounds before joining other piano/game streams.
-	// Avoid a run of hard-clipped values (audible rasp during hit effects).
+	return sample
+}
+
+// softLimit keeps the sum of all sounds below full scale without the run of
+// flat values that hard clipping makes (audible rasp).
+func softLimit(sample int32) int32 {
 	if sample > 26000 {
-		sample = int32(26000 + 6000*math.Tanh(float64(sample-26000)/6000))
+		return int32(26000 + 6000*math.Tanh(float64(sample-26000)/6000))
 	}
 	if sample < -26000 {
-		sample = int32(-26000 + 6000*math.Tanh(float64(sample+26000)/6000))
+		return int32(-26000 + 6000*math.Tanh(float64(sample+26000)/6000))
 	}
 	return sample
 }

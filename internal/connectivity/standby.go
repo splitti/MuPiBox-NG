@@ -42,6 +42,14 @@ func (m *Manager) SetStandbyHost(ctx context.Context, host StandbyHost) error {
 	return err
 }
 
+// RestartUI restarts the touchscreen UI if it is running.
+func (m *Manager) RestartUI(ctx context.Context) error {
+	_, err := m.agentCall(ctx, struct {
+		Action string `json:"action"`
+	}{Action: "ui-restart"}, 95*time.Second)
+	return err
+}
+
 // SetDisplaySignal stops the display signal (the UI is stopped and the
 // output powered down; panels that stay lit at backlight 0 go dark) or
 // brings it back (output on, UI started again).

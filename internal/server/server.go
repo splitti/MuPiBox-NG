@@ -362,6 +362,8 @@ type API struct {
 	internetStandby             atomic.Bool                // standby as the internet monitor sees it, without the standby lock
 	internetTrigger             atomic.Pointer[chan struct{}]
 	standby                     standbyState
+	uiLocalPolls                atomic.Uint64 // requests of the screen's own UI
+	uiLastPoll                  atomic.Int64  // UnixNano of the last one
 	wled                        wledRuntime
 	abs                         absStreaming
 	TTSManager                  *tts.Manager
@@ -2348,6 +2350,10 @@ func (a *API) Handler() http.Handler {
 		}
 		jsonResponse(w, 200, state)
 		a.standby.uiPolls.Add(1)
+		if requestIsLoopback(r) {
+			a.uiLocalPolls.Add(1)
+			a.uiLastPoll.Store(time.Now().UnixNano())
+		}
 	})
 	mux.HandleFunc("POST /api/plugin-apps/touch/rfid-launch", a.claimRFIDApp)
 	mux.HandleFunc("POST /api/plugin-apps/touch/timer-launch", a.claimPluginTimer)
@@ -3231,6 +3237,10 @@ func (a *API) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /api/admin/ui/restart", func(w http.ResponseWriter, r *http.Request) {
 		generation := a.uiRestartGeneration.Add(1)
+		// A hanging UI never reads the number above.
+		if a.uiSilent(time.Now()) && !a.inStandby() {
+			go a.restartHangingUI(context.Background())
+		}
 		jsonResponse(w, 202, map[string]uint64{"restart_generation": generation})
 	})
 	mux.HandleFunc("PUT /api/admin/navigation", func(w http.ResponseWriter, r *http.Request) {
