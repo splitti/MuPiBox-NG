@@ -630,3 +630,8 @@ normal player; without a skin, or after removing it, the normal player is shown.
 only if at least 200 logical pixels are free). It calls the functions of the normal buttons. Winding is the
 existing double speed (`holdFast`, box player only); pulling left steps back once. Not taken over from the Classic
 media control: 4x, winding back, the winding lock, ejecting a CD, the ring colours and the adjustable hold time.
+
+## Game sound and a hanging touchscreen UI
+
+- The mixer behind app sound, game sound and piano notes (`internal/server/piano.go`) runs with a 60 ms buffer and writes what is due by the clock, so a late tick leaves no gap. Gain changes must glide; the total is soft limited.
+- `StartUIWatchdog` restarts the UI through the system agent after a minute without a request to `/api/ui-state`, not in standby and at most every ten minutes. It cannot see a UI that still asks but ignores touches.

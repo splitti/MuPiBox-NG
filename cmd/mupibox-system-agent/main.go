@@ -2282,6 +2282,12 @@ func handle(connection net.Conn) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		err = setStandbyHost(ctx, standbyHostRequest{Active: input.Enabled, PerformanceMode: input.PerformanceMode, DisplayBrightness: input.DisplayBrightness, WiFiPowerSave: input.WiFiPowerSave, USBWiFiOff: input.StandbyUSBWiFiOff, BluetoothOff: input.StandbyBluetoothOff, SignalOff: input.StandbySignalOff})
 		cancel()
+	case "ui-restart":
+		// For a UI that hangs. try-restart leaves a stopped unit stopped.
+		_ = connection.SetDeadline(time.Now().Add(100 * time.Second))
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		err = standbySystemctl(ctx, "try-restart", standbyUIUnit)
+		cancel()
 	case "display-signal":
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		err = setDisplaySignal(ctx, input.Enabled)

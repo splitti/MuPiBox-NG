@@ -66,7 +66,7 @@ func TestPianoVoicesStayShortAndPercussive(t *testing.T) {
 func TestPianoStreamCommandUsesLowLatencyPipeWireBus(t *testing.T) {
 	cmd := pianoStreamCommand(context.Background())
 	args := strings.Join(cmd.Args, " ")
-	for _, want := range []string{"pw-cat", "--playback", "--raw", "--rate=48000", "--channels=2", "--latency=20ms", "--target=mupibox_audio_bus"} {
+	for _, want := range []string{"pw-cat", "--playback", "--raw", "--rate=48000", "--channels=2", "--latency=60ms", "--target=mupibox_audio_bus"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("piano stream command missing %q: %s", want, args)
 		}
