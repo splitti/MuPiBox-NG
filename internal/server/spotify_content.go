@@ -1040,6 +1040,11 @@ type spotifyChild struct {
 	Capabilities     MediaCapabilities `json:"capabilities"`
 	ExternalProvider string            `json:"external_provider,omitempty"`
 	ExternalSource   string            `json:"external_source,omitempty"`
+	// What the media server's account heard of a title (Jellyfin); only for
+	// the box itself.
+	heardMS  int64
+	heardAll bool
+	heardAt  time.Time
 	// SpeechSourceType/SpeechSourceRef mirror HomeItem's fields of the same
 	// name (see server.go) so the same generic short-tap/long-press touch
 	// pattern works for dynamically browsed content too. An artist's own

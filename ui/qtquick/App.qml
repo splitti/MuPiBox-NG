@@ -1237,6 +1237,12 @@ Item {
             if (root.touchPlugins[i].id===app.id) found=true
         if (!found) return
         root.navPush()
+        // The gallery lies above the app layer. Left open, it would cover the
+        // app, whose settings may hide the status bar with the way back (#167).
+        // navBack opens the gallery again at the same photo.
+        root.gallerySlideshowRunning = false
+        root.galleryControlsVisible = true
+        root.galleryView = false
         root.pluginOrigin = "home"
         root.stopMusicWhenGameOpens()
         root.activeTouchPlugin=app
@@ -1625,7 +1631,6 @@ Item {
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return
             root.galleryBusy = false
-            if (!root.galleryView) return
             if (xhr.status === 200) {
                 try {
                     var response = JSON.parse(xhr.responseText)
@@ -1653,7 +1658,8 @@ Item {
         xhr.open("GET", root.apiBase + photosURL + "?page=" + page + "&size=120&videos=1")
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return
-            if (!root.galleryView || root.galleryAlbumIndex !== index ||
+            // Also taken while an app covers the gallery: Back returns to it.
+            if (root.galleryAlbumIndex !== index ||
                 root.galleryAlbumPhotosURL(root.galleryAlbums[index]) !== photosURL) return
             root.galleryPhotoLoading = false
             if (xhr.status !== 200) {

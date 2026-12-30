@@ -462,6 +462,7 @@ type API struct {
 	spotifyVolumeEnforcerInit sync.Once
 	spotifyStreamGate         spotifyStreamGate
 	gallery                   galleryRuntime
+	jellyfinCode              jellyfinQuickConnect
 	spotifyActivationMu       sync.Mutex
 	// SpotifyEmbed reads public embed/oEmbed pages (no Web API quota); nil
 	// disables that source. See spotify_sources.go.
@@ -521,6 +522,7 @@ type API struct {
 	BackupDir                  string
 	SplashStateDir             string
 	SplashAssetsDir            string
+	splashMu                   sync.Mutex // the link to the next start picture
 	RFIDReaderFactory          RFIDReaderFactory
 	PN532ReaderFactory         RFIDReaderFactory
 	PN532GPIOUARTReaderFactory RFIDReaderFactory
@@ -1481,6 +1483,7 @@ func (a *API) Handler() http.Handler {
 	}
 	mux := http.NewServeMux()
 	a.registerRemoteRoutes(mux)
+	a.registerNightPlaceRoutes(mux)
 	a.registerNetworkStatusRoutes(mux)
 	a.registerNetworkControlRoutes(mux)
 	a.registerTelemetryRoutes(mux)
@@ -1534,6 +1537,7 @@ func (a *API) Handler() http.Handler {
 	a.registerAudibleRoutes(mux)
 	a.registerRadioRoutes(mux)
 	a.registerExternalMediaRoutes(mux)
+	a.registerJellyfinLoginRoutes(mux)
 	a.registerSendspinRoutes(mux)
 	a.registerOutputTargetRoutes(mux)
 	a.registerHeadphoneRoutes(mux)
@@ -2433,6 +2437,7 @@ func (a *API) Handler() http.Handler {
 			}
 		}
 		settings.Display.EffectsBirthdays = nil
+		settings.Display.NightPlace = nil
 		jsonResponse(w, 200, map[string]any{"effects_birthday_today": birthdayEffectDate, "version": a.Version, "simulation": a.Inputs.Simulate, "backend": a.Player.Status().Backend, "language": settings.Language, "tts": settings.TTS, "power": settings.Power, "display": settings.Display, "display_policy": map[string]any{"brightness": effectiveDisplayBrightness, "night_active": displayNightActive}, "illumination": settings.Illumination, "content_display": settings.ContentDisplay, "theme": settings.Theme, "custom_theme": settings.CustomTheme, "theme_night_overrides": settings.ThemeNightOverrides, "player": settings.Player, "bluetooth": settings.Bluetooth, "parental_control": a.parentalStatusAt(now), "games_startup_volume": settings.Audio.StartupVolume, "volume_step_percent": settings.Audio.VolumeStepPercent, "games": store.GamesServiceSettings{Enabled: false, AllowedGames: []string{}}, "system_sounds": map[string]any{"button_enabled": settings.Audio.ButtonSoundEnabled}, "mupihat": map[string]any{"enabled": settings.MuPiHAT.Enabled, "battery_icon_style": settings.MuPiHAT.BatteryIconStyle, "battery_image_percent": settings.MuPiHAT.BatteryImagePercent, "battery_shutdown_percent": settings.MuPiHAT.BatteryShutdownPercent}, "app_background_revision": a.appBackgroundRevision(), "extras": a.displayExtras(), "own_screens": a.ownScreens(), "settings_persistent": a.Store != nil, "box_id": boxID})
 	})
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
@@ -3012,6 +3017,12 @@ func (a *API) Handler() http.Handler {
 		saved, _, _ := a.Store.LoadBoxSettings()
 		if err := a.syncBootSplash(saved); err != nil {
 			log.Printf("boot splash sync failed: %v", err)
+		}
+		if splashRandom(saved) && !splashRandom(current) {
+			// Just switched on: the very next start already shows another one.
+			if err := a.rotateBootSplash(); err != nil {
+				log.Printf("boot splash rotation failed: %v", err)
+			}
 		}
 		hardwareWarnings := []string{}
 		spotifyEnabled := saved.Providers.SpotifyAllowed()

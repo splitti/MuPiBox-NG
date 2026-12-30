@@ -375,11 +375,7 @@ func (a *API) executePlaybackTarget(ctx context.Context, target PlaybackTarget, 
 		if target.Type == "album" || target.Type == "playlist" {
 			return a.playJellyfinCollection(ctx, target)
 		}
-		if err := a.pauseSpotifyIfPlaying("jellyfin"); err != nil {
-			return err
-		}
-		streamURL := a.jellyfinStreamURL(target.ID)
-		return a.Player.Execute(core.Command{Action: "jellyfin", StreamURL: streamURL, TrackID: "jellyfin:" + target.ID, Title: target.Name, Cover: target.Cover, ContextID: "jellyfin", ContextTitle: "Jellyfin", Restart: target.Restart})
+		return a.playJellyfinTrack(ctx, target.ID, target.Name, target.Cover, target.Restart)
 	}
 	return fmt.Errorf("unknown playback target type %q", target.Type)
 }

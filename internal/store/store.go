@@ -195,6 +195,18 @@ type DisplayNightWindow struct {
 	Weekdays []string `json:"weekdays,omitempty"`
 	Start    string   `json:"start"`
 	End      string   `json:"end"`
+	// Sun lets the window run from sunset to sunrise at NightPlace; Start
+	// and End apply when there is no place or the sun does not set.
+	Sun bool `json:"sun,omitempty"`
+}
+
+// NightPlace is where the box stands, rounded to a tenth of a degree (about
+// 10 km): enough for the sunset, too coarse for an address. It must not be
+// part of an answer that needs no sign-in.
+type NightPlace struct {
+	Name      string  `json:"name"`
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
 }
 
 // IdleStep is one stage of an idle sequence. AfterSeconds counts from the
@@ -335,6 +347,10 @@ type DisplaySettings struct {
 	NightEnabled            bool                 `json:"night_enabled"`
 	NightBrightness         int                  `json:"night_brightness"`
 	NightWindows            []DisplayNightWindow `json:"night_windows,omitempty"`
+	// NightFadeMinutes dims gradually over the first minutes of a window;
+	// 0 at once.
+	NightFadeMinutes int         `json:"night_fade_minutes,omitempty"`
+	NightPlace       *NightPlace `json:"night_place,omitempty"`
 	UISize                  string               `json:"ui_size"`
 	// AppBackgroundSource selects the persistent background behind the whole
 	// native UI: theme uses ThemeBackdrop, library uses one of the bundled
@@ -350,6 +366,10 @@ type DisplaySettings struct {
 	PlayerArtworkBackground      bool   `json:"player_artwork_background"`
 	PlayerArtworkBackgroundStyle string `json:"player_artwork_background_style,omitempty"`
 	SplashMode                   string `json:"splash_mode,omitempty"` // theme|custom|designer
+	// SplashRandom shows another bundled start picture at every start while
+	// SplashMode is "theme". It is a flag of its own because older versions
+	// refuse to save an unknown SplashMode after a rollback.
+	SplashRandom bool `json:"splash_random,omitempty"`
 }
 
 // ContentDisplaySettings is the Phase 11 (ROADMAP.md §15.1/§15.2) box-level
@@ -491,6 +511,10 @@ type RemoteMediaProviderSettings struct {
 	AlbumTapMode        string            `json:"album_tap_mode,omitempty"`
 	AlbumTapOverrides   map[string]string `json:"album_tap_overrides,omitempty"`
 	KeepBrowseAfterPlay bool              `json:"keep_browse_after_play,omitempty"`
+	// Jellyfin only: tell the account how far a title was heard, and let
+	// the server make a small MP3 for a weak Wi-Fi.
+	ShareProgress bool `json:"share_progress,omitempty"`
+	SmallStream   bool `json:"small_stream,omitempty"`
 }
 
 // TIDAL is deliberately limited to local development builds until the player
@@ -2922,6 +2946,13 @@ func ValidateBoxSettings(v BoxSettings) error {
 	if v.Display.NightBrightness < 1 || v.Display.NightBrightness > 100 {
 		return errors.New("display.night_brightness must be 1..100")
 	}
+	if v.Display.NightFadeMinutes < 0 || v.Display.NightFadeMinutes > 120 {
+		return errors.New("display.night_fade_minutes must be 0..120")
+	}
+	if place := v.Display.NightPlace; place != nil &&
+		!(math.Abs(place.Latitude) <= 90 && math.Abs(place.Longitude) <= 180 && len(place.Name) <= 400) {
+		return errors.New("display.night_place is not a place")
+	}
 	for i, window := range v.Display.NightWindows {
 		if !parentalTimeRE.MatchString(window.Start) || !parentalTimeRE.MatchString(window.End) {
 			return fmt.Errorf("display.night_windows[%d] start/end must be HH:MM", i)
@@ -3922,6 +3953,13 @@ func normalizeBoxSettings(v *BoxSettings) {
 	}
 	if v.Display.NightBrightness == 0 {
 		v.Display.NightBrightness = 30
+	}
+	if v.Display.NightPlace != nil {
+		place := *v.Display.NightPlace
+		place.Name = strings.TrimSpace(place.Name)
+		place.Latitude = math.Round(place.Latitude*10) / 10
+		place.Longitude = math.Round(place.Longitude*10) / 10
+		v.Display.NightPlace = &place
 	}
 	for i := range v.Display.NightWindows {
 		window := &v.Display.NightWindows[i]

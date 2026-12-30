@@ -53,5 +53,42 @@ TestCase {
         compare(app.photoActivityWanted, false)
         app.destroy()
     }
+    // #167: an app without a status bar opened behind the gallery.
+    function test_status_bar_app_opens_above_gallery_data() {
+        return [{tag: "albums", album: -1, slideshow: false},
+                {tag: "photo", album: 0, slideshow: false},
+                {tag: "slideshow", album: 0, slideshow: true}]
+    }
+    function test_status_bar_app_opens_above_gallery(row) {
+        var component = Qt.createComponent("../App.qml")
+        compare(component.status, Component.Ready, component.errorString())
+        var app = component.createObject(testCase, {width: 800, height: 480})
+        verify(app !== null)
+        app.photoActivityPending = true
+        app.photoActivityAuthorized = true
+        app.backendOnline = true
+        app.touchPlugins = [{id: "community.lamp", name: "Lamp", runtime: "web",
+            presentation: {showBackButton: false, showSystemInfo: false}}]
+        app.galleryAlbums = [{name: "Test", count: 2, photos: [{title: "a", url: ""}, {title: "b", url: ""}]}]
+        app.navPush()
+        app.galleryView = true
+        app.galleryAlbumIndex = row.album
+        app.galleryPhotoIndex = 1
+        app.gallerySlideshowRunning = row.slideshow
+        app.openStatusBarApp("community.lamp")
+        verify(app.pluginActive())
+        verify(!app.galleryView)
+        verify(!app.photoActivityWanted)
+        app.exitTouchPlugin("test")
+        verify(!app.pluginActive())
+        verify(app.galleryView)
+        compare(app.galleryAlbumIndex, row.album)
+        compare(app.galleryPhotoIndex, 1)
+        verify(findChild(app, "global-status-bar").visible)
+        if (row.album >= 0) app.contextBarBack()
+        app.contextBarBack()
+        verify(!app.galleryView)
+        app.destroy()
+    }
 
 }

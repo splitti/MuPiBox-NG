@@ -89,6 +89,20 @@ $('gallery-icloud-enabled').onchange=async event=>{
  const wanted=event.target.checked;
  if(!await changeGalleryICloud('',{method:'PUT',body:JSON.stringify({enabled:wanted})}))event.target.checked=!wanted
 };
+// Copies of the online albums on the box; picked and saved at once.
+let galleryOfflineTimer=0,galleryOfflineMB=0;
+function showGalleryOffline(data){
+ galleryOfflineMB=data.mb;$('gallery-offline-size').value=String(data.mb);
+ const state=t('gallery_offline_state','{photos} Bilder auf der Box, {mb} MB.').replace('{photos}',data.photos).replace('{mb}',Math.ceil(data.bytes/1048576));
+ $('gallery-offline-status').textContent=!data.mb?'':data.running?state+' '+t('gallery_offline_running','Bilder werden kopiert …'):state;
+ clearTimeout(galleryOfflineTimer);
+ if(data.running)galleryOfflineTimer=setTimeout(()=>{if($('gallery-offline-size').offsetParent)void changeGalleryOffline()},5000)
+}
+async function changeGalleryOffline(options){
+ try{showGalleryOffline(await request('/api/admin/gallery/offline',options))}
+ catch(e){$('gallery-offline-size').value=String(galleryOfflineMB);$('gallery-offline-status').textContent=e.message}
+}
+$('gallery-offline-size').onchange=event=>changeGalleryOffline({method:'PUT',body:JSON.stringify({mb:Number(event.target.value)})});
 document.addEventListener('mupibox-admin-route',event=>{
- if(event.detail.view==='providers'&&event.detail.subview==='gallery'){void loadGallerySynology();void changeGalleryICloud('')}
+ if(event.detail.view==='providers'&&event.detail.subview==='gallery'){void changeGalleryOffline();void loadGallerySynology();void changeGalleryICloud('')}
 });

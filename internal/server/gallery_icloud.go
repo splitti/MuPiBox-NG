@@ -478,6 +478,9 @@ func (a *API) serveICloudPhoto(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if a.galleryKept(w, r) {
+		return
+	}
 	// Apple's addresses last about an hour; one refused early is read anew.
 	for _, renew := range []bool{false, true} {
 		album, err := a.icloudAlbumOf(r.Context(), key, renew)
@@ -558,7 +561,7 @@ func (a *API) changeICloud(change func(*store.GalleryICloud) error) error {
 }
 
 func (a *API) registerGalleryICloudRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/gallery/icloud/album/{album}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/gallery/icloud/album/{album}", a.galleryOrKept("icloud", func(w http.ResponseWriter, r *http.Request) {
 		cfg, active := a.icloudActive()
 		page, size, ok := galleryPageParams(r)
 		key, known := icloudByID(cfg, r.PathValue("album"))
@@ -580,7 +583,7 @@ func (a *API) registerGalleryICloudRoutes(mux *http.ServeMux) {
 			photos = append(photos, galleryPhoto{Title: "Foto", URL: icloudPhotoURL(key, photo.ref, "preview")})
 		}
 		jsonResponse(w, http.StatusOK, map[string]any{"photos": photos, "page": page, "has_more": to < len(album.photos)})
-	})
+	}))
 	mux.HandleFunc("GET /api/gallery/icloud/image/{album}/{photo}", a.serveICloudPhoto)
 	answer := func(w http.ResponseWriter, err error) {
 		if err != nil {

@@ -479,6 +479,7 @@ func run() error {
 	if err := api.SyncBootSplashFromStore(); err != nil {
 		log.Printf("boot splash sync failed: %v", err)
 	}
+	go api.RotateBootSplash(ctx)
 	api.InitializeProfileProgress()
 	api.WireSpotifyArbitration()
 	api.WireSpotifyLimits()
@@ -495,6 +496,7 @@ func run() error {
 	api.StartPodcastMarkRefresh(ctx)
 	api.StartAudibleSync(ctx)
 	api.StartAudiblePositionPush(ctx)
+	api.StartJellyfinProgress(ctx)
 	api.StartSendspinActivityMonitor(ctx)
 	api.StartParentalControlMonitor(ctx)
 	api.StartHAPoweroffTimerMonitor(ctx)

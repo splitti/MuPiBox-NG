@@ -47,6 +47,15 @@ func TestLoadBoxSettingsCacheSeesSavesAndReturnsIndependentCopies(t *testing.T) 
 	}
 }
 
+func TestCloneBoxSettingsCopiesTheNightPlace(t *testing.T) {
+	settings := BoxSettings{Display: DisplaySettings{NightPlace: &NightPlace{Name: "Beispielstadt", Latitude: 50}}}
+	clone := cloneBoxSettings(settings)
+	clone.Display.NightPlace.Latitude = 10
+	if settings.Display.NightPlace.Latitude != 50 || clone.Display.NightPlace.Name != "Beispielstadt" {
+		t.Fatal(settings.Display.NightPlace, clone.Display.NightPlace)
+	}
+}
+
 // TestBoxSettingsStayCloneable guards cloneBoxSettings: an unsupported pointer, interface,
 // func, channel or unexported field would be copied shallowly and so shared
 // between the cache and every caller.
@@ -55,7 +64,7 @@ func TestBoxSettingsStayCloneable(t *testing.T) {
 	walk = func(typ reflect.Type, path string) {
 		switch typ.Kind() {
 		case reflect.Pointer:
-			if path != "BoxSettings.Services.CommunityApps" {
+			if path != "BoxSettings.Services.CommunityApps" && path != "BoxSettings.Display.NightPlace" {
 				t.Errorf("unexpected settings pointer %s", path)
 				return
 			}

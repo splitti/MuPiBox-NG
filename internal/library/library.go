@@ -32,6 +32,10 @@ type Track struct {
 	// Part places one part of a long remote stream inside the whole media;
 	// nil for everything else (see StreamPart).
 	Part *StreamPart `json:"-"`
+	// Seconds is the length the media server names for a stream that does
+	// not tell its own (made while it plays); 0 for everything else. Such a
+	// stream cannot be searched: a seek asks for it again with "?start=ms".
+	Seconds float64 `json:"-"`
 }
 
 // StreamPart: a remote stream too long for one player load (an Audible book

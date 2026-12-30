@@ -471,6 +471,9 @@ func (a *API) serveNextcloudPhoto(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if a.galleryKept(w, r) {
+		return
+	}
 	response, err := nextcloudDo(r.Context(), login, http.MethodGet, "/index.php/apps/photos/api/v1/preview/"+file+"?x="+pixels+"&y="+pixels, "")
 	if err != nil {
 		problem(w, http.StatusBadGateway, errors.New("Nextcloud preview unavailable"))
@@ -562,7 +565,7 @@ func (a *API) saveNextcloud(ctx context.Context, in nextcloudInput) error {
 }
 
 func (a *API) registerGalleryNextcloudRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/gallery/nextcloud/album/{album}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/gallery/nextcloud/album/{album}", a.galleryOrKept("nextcloud", func(w http.ResponseWriter, r *http.Request) {
 		login, active := a.nextcloudActive()
 		page, size, ok := galleryPageParams(r)
 		if !active || !ok {
@@ -582,7 +585,7 @@ func (a *API) registerGalleryNextcloudRoutes(mux *http.ServeMux) {
 			photos = append(photos, galleryPhoto{Title: item.title, URL: a.nextcloudPhotoURL(album, item.id, "preview")})
 		}
 		jsonResponse(w, http.StatusOK, map[string]any{"photos": photos, "page": page, "has_more": end < len(items)})
-	})
+	}))
 	mux.HandleFunc("GET /api/gallery/nextcloud/image/{album}/{file}", a.serveNextcloudPhoto)
 	status := func(w http.ResponseWriter) {
 		login, err := a.nextcloudStored()
