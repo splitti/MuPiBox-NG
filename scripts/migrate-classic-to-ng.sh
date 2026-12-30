@@ -6,8 +6,8 @@ export LC_ALL=C
 mode="${1:---download}"
 # Set both when a release is published. The hash is pinned here on purpose,
 # independently of the downloaded archive.
-release_url=""
-release_sha256=""
+release_url="https://releases.mupibox.de/releases/1.2.1-test.6/mupibox-ng-1.2.1-test.6-linux-arm64.tar.gz"
+release_sha256="ae7285e2b4d22ed25d00d8dae816129b1961643ed48169830cd6c58a1a94ea44"
 state=/var/lib/mupibox-classic-migration
 self="$(realpath "$0")"
 die(){ echo "ERROR: $*" >&2; exit 1; }
