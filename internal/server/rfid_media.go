@@ -66,12 +66,17 @@ func (a *API) playJellyfinCollection(ctx context.Context, target PlaybackTarget)
 		return errors.New("this Jellyfin medium has no titles")
 	}
 	queue := make([]library.Track, 0, len(children.Items))
+	small := a.jellyfinSmallStream()
 	for _, child := range children.Items {
-		queue = append(queue, library.Track{ID: "jellyfin:" + child.ProviderID, Title: child.Name,
-			Provider: "jellyfin", ResumePolicy: "position", Path: a.jellyfinStreamURL(child.ProviderID)})
+		track := library.Track{ID: "jellyfin:" + child.ProviderID, Title: child.Name,
+			Provider: "jellyfin", ResumePolicy: "position", Path: a.jellyfinStreamURL(child.ProviderID)}
+		if small {
+			track.Seconds = float64(child.DurationMS) / 1000
+		}
+		queue = append(queue, track)
 	}
 	contextID := "jellyfin:" + target.ID
-	index := 0
+	index, startMS := 0, int64(0)
 	if !target.Restart && a.Store != nil {
 		// Title by title: the list of recent ones leaves out finished titles.
 		account := a.activeProgressPolicy().Account("jellyfin", "")
@@ -84,10 +89,15 @@ func (a *API) playJellyfinCollection(ctx context.Context, target PlaybackTarget)
 			if !found || p.ContextID != contextID || !p.UpdatedAt.After(lastAt) {
 				continue
 			}
-			lastAt, index = p.UpdatedAt, i
+			lastAt, index, startMS = p.UpdatedAt, i, p.PositionMS
 			// A finished title: the next one, after the last the start.
 			if p.Completed || progressLooksCompleted(p) {
-				index = (i + 1) % len(queue)
+				index, startMS = (i+1)%len(queue), 0
+			}
+		}
+		if a.jellyfinShares() {
+			if at, from, ok := jellyfinAccountStart(children.Items, lastAt); ok {
+				index, startMS = at, from
 			}
 		}
 	}
@@ -99,7 +109,7 @@ func (a *API) playJellyfinCollection(ctx context.Context, target PlaybackTarget)
 		title = "Jellyfin"
 	}
 	return a.Player.Execute(core.Command{Action: "jellyfin", Queue: queue, ItemIndex: index,
-		ContextID: contextID, ContextTitle: title, Cover: target.Cover, Restart: target.Restart})
+		ContextID: contextID, ContextTitle: title, Cover: target.Cover, Restart: target.Restart, StartMS: startMS})
 }
 
 // pickPodcastEpisode is what a card starts: the episode somebody began, else

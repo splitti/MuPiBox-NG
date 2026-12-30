@@ -295,6 +295,9 @@ func (a *API) servePhotoprismPhoto(w http.ResponseWriter, r *http.Request) {
 		a.servePhotoprismVideo(w, r, cfg, hash)
 		return
 	}
+	if a.galleryKept(w, r) {
+		return
+	}
 	var response *http.Response
 	var contentType string
 	// A token renewed in PhotoPrism is read once more.
@@ -406,7 +409,7 @@ func (a *API) savePhotoprism(ctx context.Context, in photoprismInput) error {
 }
 
 func (a *API) registerGalleryPhotoprismRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/gallery/photoprism/album/{album}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/gallery/photoprism/album/{album}", a.galleryOrKept("photoprism", func(w http.ResponseWriter, r *http.Request) {
 		cfg, active := a.photoprismActive()
 		page, size, ok := galleryPageParams(r)
 		album := r.PathValue("album")
@@ -420,7 +423,7 @@ func (a *API) registerGalleryPhotoprismRoutes(mux *http.ServeMux) {
 			return
 		}
 		jsonResponse(w, http.StatusOK, result)
-	})
+	}))
 	mux.HandleFunc("GET /api/gallery/photoprism/image/{album}/{hash}", a.servePhotoprismPhoto)
 	status := func(w http.ResponseWriter) {
 		cfg, err := a.Store.LoadGalleryPhotoprism()

@@ -34,12 +34,20 @@ type immichAlbum struct {
 	AssetCount            int    `json:"assetCount"`
 	AlbumThumbnailAssetID string `json:"albumThumbnailAssetId"`
 	UpdatedAt             string `json:"updatedAt"`
+	Shared                bool   `json:"shared"`
 }
 type immichAsset struct {
 	ID               string `json:"id"`
 	Type             string `json:"type"`
 	OriginalFileName string `json:"originalFileName"`
+	IsTrashed        bool   `json:"isTrashed,omitempty"`
+	Visibility       string `json:"visibility,omitempty"`
 }
+
+// immichStatusError is an answer of Immich other than success.
+type immichStatusError int
+
+func (e immichStatusError) Error() string { return fmt.Sprintf("Immich HTTP %d", int(e)) }
 
 // Immich's "total" only counts the current page; nextPage is null on the
 // last one.
@@ -57,6 +65,12 @@ type immichRuntime struct {
 	counts    map[string]immichImageCount
 	counting  map[string]bool // album counts running in the background
 	noStatsAt time.Time
+	names     map[string]immichName // people, see gallery_immich_people.go
+	memories  immichDay
+	// Albums shared with others, see gallery_immich_shared.go.
+	shared   map[string]bool
+	sharedOf string // the server the list came from
+	whole    map[string]immichDay
 }
 
 // immichImageCount is valid while the album's asset count and update time
@@ -165,7 +179,7 @@ func immichCall(ctx context.Context, cfg immichGalleryConfig, method, path strin
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return fmt.Errorf("Immich HTTP %d", response.StatusCode)
+		return immichStatusError(response.StatusCode)
 	}
 	if out != nil {
 		if err := json.NewDecoder(io.LimitReader(response.Body, 8<<20)).Decode(out); err != nil {
@@ -207,8 +221,8 @@ func (a *API) galleryImmichAlbums(ctx context.Context, videos bool) ([]galleryAl
 	if failure != nil && time.Since(failedAt) < immichRetryAfter {
 		return nil, failure
 	}
-	var remote []immichAlbum
-	if err := immichCall(ctx, cfg, http.MethodGet, "/albums", nil, &remote); err != nil {
+	remote, err := a.immichAlbumList(ctx, cfg)
+	if err != nil {
 		if errors.Is(err, errImmichUnreachable) {
 			a.gallery.mu.Lock()
 			a.gallery.immich.failure, a.gallery.immich.failedAt = err, time.Now()
@@ -228,7 +242,7 @@ func (a *API) galleryImmichAlbums(ctx context.Context, videos bool) ([]galleryAl
 	// With videos every asset counts; without, photos are counted first.
 	var counts map[string]int
 	if !videos {
-		counts = a.immichImageCounts(ctx, cfg, selected)
+		counts = a.immichImageCounts(ctx, cfg, selected, false)
 	}
 	albums := make([]galleryAlbum, 0, len(selected))
 	for _, album := range selected {
@@ -254,14 +268,14 @@ func (a *API) galleryImmichAlbums(ctx context.Context, videos bool) ([]galleryAl
 			PhotosURL: "/api/gallery/immich/album/" + url.PathEscape(album.ID),
 		})
 	}
-	return albums, nil
+	return append(albums, a.immichSpecialAlbums(ctx, cfg, videos)...), nil
 }
 
 // immichImageCounts returns the number of photos (no videos) per album,
 // cached per album until its asset count or update time changes. Counting
 // runs in the background with its own deadline: what is not done when ctx
 // ends shows Immich's asset count this time and the exact number the next.
-func (a *API) immichImageCounts(ctx context.Context, cfg immichGalleryConfig, albums []immichAlbum) map[string]int {
+func (a *API) immichImageCounts(ctx context.Context, cfg immichGalleryConfig, albums []immichAlbum, videos bool) map[string]int {
 	counts := make(map[string]int, len(albums))
 	type pending struct {
 		album immichAlbum
@@ -291,7 +305,7 @@ func (a *API) immichImageCounts(ctx context.Context, cfg immichGalleryConfig, al
 		go func(p pending) {
 			limit <- struct{}{}
 			defer func() { <-limit }()
-			p.done <- a.immichCountAlbum(cfg, p.album, statsBlocked)
+			p.done <- a.immichCountAlbum(cfg, p.album, statsBlocked, videos)
 		}(p)
 	}
 	for _, p := range waiting {
@@ -311,16 +325,24 @@ func (a *API) immichImageCounts(ctx context.Context, cfg immichGalleryConfig, al
 // immichCountAlbum counts an album's photos and caches the result (-1 when
 // Immich could not tell). Search statistics need the asset.statistics
 // permission; without it the photos are counted by paging through them.
-func (a *API) immichCountAlbum(cfg immichGalleryConfig, album immichAlbum, statsBlocked bool) int {
+func (a *API) immichCountAlbum(cfg immichGalleryConfig, album immichAlbum, statsBlocked, videos bool) int {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	images, err := 0, errors.New("statistics not available")
-	if !statsBlocked {
+	if album.Shared {
+		if assets, ok := a.immichWholeAlbum(ctx, cfg, album.ID, true); ok {
+			images, err = len(immichShown(assets, videos)), nil
+		}
+	}
+	if err != nil && !statsBlocked {
 		var stats struct {
 			Total int `json:"total"`
 		}
-		err = immichCall(ctx, cfg, http.MethodPost, "/search/statistics",
-			map[string]any{"albumIds": []string{album.ID}, "type": "IMAGE"}, &stats)
+		payload := immichFilter(album.ID)
+		if !videos {
+			payload["type"] = "IMAGE"
+		}
+		err = immichCall(ctx, cfg, http.MethodPost, "/search/statistics", payload, &stats)
 		images = stats.Total
 		if err != nil && !errors.Is(err, errImmichUnreachable) {
 			a.gallery.mu.Lock()
@@ -329,7 +351,7 @@ func (a *API) immichCountAlbum(cfg immichGalleryConfig, album immichAlbum, stats
 		}
 	}
 	if err != nil && !errors.Is(err, errImmichUnreachable) {
-		images, err = immichCountImages(ctx, cfg, album.ID)
+		images, err = immichCountImages(ctx, cfg, album.ID, videos)
 	}
 	a.gallery.mu.Lock()
 	defer a.gallery.mu.Unlock()
@@ -347,17 +369,21 @@ func (a *API) immichCountAlbum(cfg immichGalleryConfig, album immichAlbum, stats
 
 // immichCountImages pages through an album's photos (1000 per request, at
 // most 20 000) with the permissions the gallery needs anyway.
-func immichCountImages(ctx context.Context, cfg immichGalleryConfig, albumID string) (int, error) {
+func immichCountImages(ctx context.Context, cfg immichGalleryConfig, albumID string, videos bool) (int, error) {
 	const size = 1000
 	total := 0
 	for page := 1; page <= 20; page++ {
 		var result immichSearchResult
-		payload := map[string]any{"albumIds": []string{albumID}, "page": page, "size": size, "type": "IMAGE"}
+		payload := immichFilter(albumID)
+		payload["page"], payload["size"] = page, size
+		if !videos {
+			payload["type"] = "IMAGE"
+		}
 		if err := immichCall(ctx, cfg, http.MethodPost, "/search/metadata", payload, &result); err != nil {
 			return 0, err
 		}
 		for _, asset := range result.Assets.Items {
-			if asset.Type == "IMAGE" {
+			if asset.Type == "IMAGE" || videos && asset.Type == "VIDEO" {
 				total++
 			}
 		}
@@ -377,12 +403,23 @@ func (a *API) galleryImmichPage(ctx context.Context, id string, page, pageSize i
 		return nil, errors.New("album not shared with this box")
 	}
 	var result immichSearchResult
-	payload := map[string]any{"albumIds": []string{id}, "page": page, "size": pageSize}
-	if !videos {
-		payload["type"] = "IMAGE"
-	}
-	if err := immichCall(ctx, cfg, http.MethodPost, "/search/metadata", payload, &result); err != nil {
-		return nil, err
+	if id == immichMemoriesID {
+		assets, err := a.immichMemories(ctx, cfg, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		result = immichAssetPage(assets, page, pageSize, videos)
+	} else if assets, ok := a.immichSharedAssets(ctx, cfg, id); ok {
+		result = immichAssetPage(assets, page, pageSize, videos)
+	} else {
+		payload := immichFilter(id)
+		payload["page"], payload["size"] = page, pageSize
+		if !videos {
+			payload["type"] = "IMAGE"
+		}
+		if err := immichCall(ctx, cfg, http.MethodPost, "/search/metadata", payload, &result); err != nil {
+			return nil, err
+		}
 	}
 	photos := make([]galleryPhoto, 0, len(result.Assets.Items))
 	for _, asset := range result.Assets.Items {
@@ -412,15 +449,18 @@ func (a *API) serveImmichPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 	albumID, assetID, size := r.PathValue("album"), r.PathValue("asset"), r.URL.Query().Get("size")
 	if !gallerySafeName(albumID) || !gallerySafeName(assetID) ||
-		!immichAllowed(cfg, albumID) || (size != "preview" && size != "thumbnail" && (size != "video" || !a.galleryVideos())) ||
+		!immichAllowed(cfg, albumID) || (size != "preview" && size != "thumbnail" && size != "face" && (size != "video" || !a.galleryVideos())) ||
 		!hmac.Equal([]byte(r.URL.Query().Get("sig")),
 			[]byte(immichSignature(cfg.Key, albumID, assetID, size))) {
 		http.NotFound(w, r)
 		return
 	}
 	path := "/assets/" + url.PathEscape(assetID) + "/thumbnail?size=" + url.QueryEscape(size)
-	if size == "video" {
+	switch size {
+	case "video":
 		path = "/assets/" + url.PathEscape(assetID) + "/video/playback"
+	case "face":
+		path = "/people/" + url.PathEscape(assetID) + "/thumbnail"
 	}
 	request, err := http.NewRequestWithContext(r.Context(), http.MethodGet, strings.TrimRight(cfg.URL, "/")+"/api"+path, nil)
 	if err != nil {
@@ -430,6 +470,9 @@ func (a *API) serveImmichPhoto(w http.ResponseWriter, r *http.Request) {
 	request.Header.Set("x-api-key", cfg.Key)
 	if size == "video" {
 		streamGalleryVideo(w, r, request, http.DefaultTransport)
+		return
+	}
+	if a.galleryKept(w, r) {
 		return
 	}
 	response, err := immichClient().Do(request)
@@ -458,7 +501,7 @@ func (a *API) serveImmichPhoto(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) registerGalleryImmichRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/gallery/immich/album/{album}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/gallery/immich/album/{album}", a.galleryOrKept("immich", func(w http.ResponseWriter, r *http.Request) {
 		page, size, ok := galleryPageParams(r)
 		if !ok {
 			problem(w, http.StatusBadRequest, errors.New("page too large"))
@@ -470,7 +513,7 @@ func (a *API) registerGalleryImmichRoutes(mux *http.ServeMux) {
 			return
 		}
 		jsonResponse(w, http.StatusOK, result)
-	})
+	}))
 	mux.HandleFunc("GET /api/gallery/immich/image/{album}/{asset}", a.serveImmichPhoto)
 	mux.HandleFunc("GET /api/admin/gallery/immich/albums", func(w http.ResponseWriter, r *http.Request) {
 		cfg, err := a.galleryImmichConfig()
@@ -478,12 +521,18 @@ func (a *API) registerGalleryImmichRoutes(mux *http.ServeMux) {
 			problem(w, http.StatusServiceUnavailable, err)
 			return
 		}
-		var albums []immichAlbum
-		if err := immichCall(r.Context(), cfg, http.MethodGet, "/albums", nil, &albums); err != nil {
+		albums, err := a.immichAlbumList(r.Context(), cfg)
+		if err != nil {
 			problem(w, http.StatusServiceUnavailable, err)
 			return
 		}
-		jsonResponse(w, http.StatusOK, map[string]any{"albums": albums})
+		// People and memories need their own permissions; without them the
+		// page says so and the albums work all the same.
+		people, peopleErr := immichPeople(r.Context(), cfg)
+		var memories []immichMemory
+		memoriesErr := immichCall(r.Context(), cfg, http.MethodGet, "/memories?for="+time.Now().Format("2006-01-02"), nil, &memories)
+		jsonResponse(w, http.StatusOK, map[string]any{"albums": albums, "people": people,
+			"people_allowed": peopleErr == nil, "memories_allowed": immichStatus(memoriesErr) != http.StatusForbidden && immichStatus(memoriesErr) != http.StatusNotFound})
 	})
 	mux.HandleFunc("GET /api/admin/gallery/immich/status", func(w http.ResponseWriter, r *http.Request) {
 		if a.Store == nil {
@@ -544,8 +593,8 @@ func (a *API) registerGalleryImmichRoutes(mux *http.ServeMux) {
 			problem(w, 503, err)
 			return
 		}
-		var albums []immichAlbum
-		if err := immichCall(r.Context(), cfg, http.MethodGet, "/albums", nil, &albums); err != nil {
+		albums, err := a.immichAlbumList(r.Context(), cfg)
+		if err != nil {
 			problem(w, 503, err)
 			return
 		}

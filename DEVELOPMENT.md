@@ -533,6 +533,19 @@ The password-protected Admin can export an inactive profile and restore into a n
 
 `python3 scripts/preview-hdmi-mirror.py --primary HDMI-A-1 --secondary HDMI-A-2 --mode 1920x1080` generates a candidate Qt EGLFS KMS JSON configuration on stdout. It reads DRM sysfs only, does not install a configuration or restart the UI, and refuses disconnected, ambiguous, different-card or additional connected outputs. This is not yet a supported installation setting. Both displays need the same advertised mode. Compatible buffer formats and correct Qt screen/touch mapping still require real hardware verification. A separate karaoke/text view and DSI-to-HDMI mirroring are outside this first preflight. See the [Qt EGLFS cloning documentation](https://doc.qt.io/qt-6/embedded-linux.html#cloning-mirroring). Before enabling on a test Pi, verify the default single-display path and recovery with a keyboard/SSH connection, both displays, touch mapping, unplug/replug, standby, updates and removal of the experimental configuration. No automatic activation in the release.
 
+### Mirroring two screens
+
+`scripts/ui-start.sh` writes the Qt KMS configuration for the screen chosen in
+the administration. Qt can only clone screens of the same size and has no
+scaling for clones (`QEglFSKmsGbmScreen::flip`, Qt 6.8), so the script takes the
+first resolution both screens list. Next to an 800x480 DSI panel it gives HDMI
+a fixed 800x480 timing instead: 60 Hz at 31.5 kHz, like VGA. `mirrorableOutputs`
+in `internal/server/display_output.go` follows the same rules for the hint.
+
+Without a monitor, `echo on > /sys/class/drm/card1-HDMI-A-1/status` makes a Pi
+drive the output anyway; `echo detect` undoes it. That shows whether Qt and the
+kernel accept the modes, not whether a real monitor shows them.
+
 ### Sendspin stall watchdog
 
 `mupibox-sendspin-watchdog.timer` runs only while `mupibox-sendspin.service`

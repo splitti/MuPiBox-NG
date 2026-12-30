@@ -179,6 +179,7 @@ func (a *API) diagnosticSystemInfo(start, now time.Time, minutes int) string {
 }
 
 func (a *API) registerDiagnosticRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/admin/diagnostics/fact-sheet", a.serveFactSheet)
 	mux.HandleFunc("GET /api/admin/diagnostics/export", func(w http.ResponseWriter, r *http.Request) {
 		if !a.requireAdminProtected(w, r) {
 			return

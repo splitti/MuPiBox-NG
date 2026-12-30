@@ -30,6 +30,7 @@ type GalleryICloudAlbum struct {
 const (
 	gallerySynologySetting = "gallery.synology"
 	galleryICloudSetting   = "gallery.icloud"
+	galleryOfflineSetting  = "gallery.offline"
 )
 
 // LoadGallerySynology returns the settings, empty if none were saved.
@@ -57,4 +58,22 @@ func (s *Store) LoadGalleryICloud() (GalleryICloud, error) {
 // SaveGalleryICloud stores them.
 func (s *Store) SaveGalleryICloud(v GalleryICloud) error {
 	return s.saveStructSetting(galleryICloudSetting, v)
+}
+
+// GalleryOffline says how many megabytes of the online albums are kept on the
+// box, 0 for none.
+type GalleryOffline struct {
+	MB int `json:"mb"`
+}
+
+// LoadGalleryOffline returns the choice, none if nothing was saved.
+func (s *Store) LoadGalleryOffline() (GalleryOffline, error) {
+	var v GalleryOffline
+	err := s.loadJSONSetting(galleryOfflineSetting, &v)
+	return v, err
+}
+
+// SaveGalleryOffline stores it.
+func (s *Store) SaveGalleryOffline(v GalleryOffline) error {
+	return s.saveStructSetting(galleryOfflineSetting, v)
 }

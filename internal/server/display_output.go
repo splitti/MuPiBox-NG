@@ -51,16 +51,25 @@ func writeDisplayOutput(dir string, v displayOutputChoice) error {
 }
 
 // mirrorableOutputs are the screens whose picture another connected screen can
-// show as well. Like scripts/ui-start.sh, it needs the first mode of the chosen
-// screen on the other one.
+// show as well. Like scripts/ui-start.sh, it needs a resolution both offer; an
+// HDMI screen next to an 800x480 DSI panel gets that size.
 func mirrorableOutputs(connectors []displayConnectorStatus) []string {
+	const panel = "800x480"
 	usable := func(c displayConnectorStatus) bool {
 		return c.Connected && len(c.Modes) > 0 && displayOutputConnector.MatchString(c.ID)
+	}
+	follows := func(monitor, dsi displayConnectorStatus) bool {
+		return strings.HasPrefix(monitor.ID, "HDMI-") && strings.HasPrefix(dsi.ID, "DSI-") && slices.Contains(dsi.Modes, panel)
 	}
 	out := []string{}
 	for _, chosen := range connectors {
 		if usable(chosen) && slices.ContainsFunc(connectors, func(other displayConnectorStatus) bool {
-			return other.ID != chosen.ID && usable(other) && slices.Contains(other.Modes, chosen.Modes[0])
+			if other.ID == chosen.ID || !usable(other) {
+				return false
+			}
+			return follows(chosen, other) || follows(other, chosen) || slices.ContainsFunc(chosen.Modes, func(mode string) bool {
+				return !strings.HasSuffix(mode, "i") && slices.Contains(other.Modes, mode)
+			})
 		}) {
 			out = append(out, chosen.ID)
 		}

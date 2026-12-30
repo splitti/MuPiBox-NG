@@ -2,16 +2,21 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
 	_ "image/png"
 	"io"
+	"log"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"mupibox/internal/store"
 )
@@ -73,6 +78,115 @@ func themeSplashAsset(theme string) string {
 	}
 }
 
+// bundledSplashAssets are the start pictures that ship with the box.
+var bundledSplashAssets = []string{
+	"mupibox-startscreen.jpg",
+	"mupibox-startscreen-block-world.jpg",
+	"mupibox-startscreen-c64.jpg",
+	"mupibox-startscreen-classic.jpg",
+	"mupibox-startscreen-dino.jpg",
+	"mupibox-startscreen-dreamy-pastel.jpg",
+	"mupibox-startscreen-fairy-garden.jpg",
+	"mupibox-startscreen-football.jpg",
+	"mupibox-startscreen-kawaii-pop.jpg",
+	"mupibox-startscreen-lcars.jpg",
+	"mupibox-startscreen-magic.jpg",
+	"mupibox-startscreen-moonwalk.jpg",
+	"mupibox-startscreen-mupi-kids.jpg",
+	"mupibox-startscreen-neon-arcade.jpg",
+	"mupibox-startscreen-night-guardian.jpg",
+	"mupibox-startscreen-space.jpg",
+	"mupibox-startscreen-tron.jpg",
+	"mupibox-startscreen-web-hero.jpg",
+}
+
+// splashRotateDelay keeps the start picture unchanged until the display has
+// taken over: it shows the same file while the app loads.
+const splashRotateDelay = 2 * time.Minute
+
+func splashRandom(settings store.BoxSettings) bool {
+	return settings.Display.SplashRandom && settings.Display.SplashMode == "theme"
+}
+
+// linkedSplash names the bundled picture the next start shows, or "".
+func linkedSplash(stateDir, assetsDir string) string {
+	target, err := os.Readlink(filepath.Join(stateDir, "boot-splash.jpg"))
+	if err != nil || filepath.Dir(target) != filepath.Clean(assetsDir) {
+		return ""
+	}
+	if name := filepath.Base(target); slices.Contains(bundledSplashAssets, name) {
+		return name
+	}
+	return ""
+}
+
+// anotherSplash picks a bundled picture other than the given one.
+func anotherSplash(assetsDir, current string) string {
+	names := make([]string, 0, len(bundledSplashAssets))
+	for _, name := range bundledSplashAssets {
+		if name == current {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(assetsDir, name)); err == nil && info.Mode().IsRegular() {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return current
+	}
+	return names[rand.IntN(len(names))]
+}
+
+func linkBootSplash(stateDir, selected string) error {
+	if err := os.MkdirAll(stateDir, 0750); err != nil {
+		return err
+	}
+	target := filepath.Join(stateDir, "boot-splash.jpg")
+	tmp := target + ".tmp"
+	_ = os.Remove(tmp)
+	if err := os.Symlink(selected, tmp); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, target); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// RotateBootSplash chooses the picture for the next start once this one is
+// over. Without the setting it does nothing.
+func (a *API) RotateBootSplash(ctx context.Context) {
+	timer := time.NewTimer(splashRotateDelay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return
+	case <-timer.C:
+	}
+	if err := a.rotateBootSplash(); err != nil {
+		log.Printf("boot splash rotation failed: %v", err)
+	}
+}
+
+func (a *API) rotateBootSplash() error {
+	stateDir, assetsDir, ok := a.splashPaths()
+	if !ok || a.Store == nil {
+		return nil
+	}
+	settings, found, err := a.Store.LoadBoxSettings()
+	if err != nil || !found || !splashRandom(settings) {
+		return err
+	}
+	a.splashMu.Lock()
+	defer a.splashMu.Unlock()
+	name := anotherSplash(assetsDir, linkedSplash(stateDir, assetsDir))
+	if name == "" {
+		return nil
+	}
+	return linkBootSplash(stateDir, filepath.Join(assetsDir, name))
+}
+
 func (a *API) splashSelection(settings store.BoxSettings) (path, source string, customExists bool, err error) {
 	stateDir, assetsDir, ok := a.splashPaths()
 	if !ok {
@@ -84,6 +198,16 @@ func (a *API) splashSelection(settings store.BoxSettings) (path, source string, 
 	}
 	if (settings.Display.SplashMode == "custom" || settings.Display.SplashMode == "designer") && customExists {
 		return custom, settings.Display.SplashMode, true, nil
+	}
+	if splashRandom(settings) {
+		// Saving other settings keeps the picture chosen for the next start.
+		name := linkedSplash(stateDir, assetsDir)
+		if name == "" {
+			name = anotherSplash(assetsDir, "")
+		}
+		if info, statErr := os.Stat(filepath.Join(assetsDir, name)); name != "" && statErr == nil && info.Mode().IsRegular() {
+			return filepath.Join(assetsDir, name), "random", customExists, nil
+		}
 	}
 	asset := filepath.Join(assetsDir, themeSplashAsset(settings.Theme))
 	if _, statErr := os.Stat(asset); statErr == nil {
@@ -101,24 +225,13 @@ func (a *API) syncBootSplash(settings store.BoxSettings) error {
 	if !ok {
 		return nil
 	}
+	a.splashMu.Lock()
+	defer a.splashMu.Unlock()
 	selected, _, _, err := a.splashSelection(settings)
 	if err != nil {
 		return err
 	}
-	if err = os.MkdirAll(stateDir, 0750); err != nil {
-		return err
-	}
-	target := filepath.Join(stateDir, "boot-splash.jpg")
-	tmp := target + ".tmp"
-	_ = os.Remove(tmp)
-	if err = os.Symlink(selected, tmp); err != nil {
-		return err
-	}
-	if err = os.Rename(tmp, target); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return linkBootSplash(stateDir, selected)
 }
 
 func (a *API) SyncBootSplashFromStore() error {
@@ -263,7 +376,7 @@ func (a *API) uploadCustomSplash(w http.ResponseWriter, r *http.Request) {
 	if mode != "designer" {
 		mode = "custom"
 	}
-	settings.Display.SplashMode = mode
+	settings.Display.SplashMode, settings.Display.SplashRandom = mode, false
 	if err = a.Store.SaveBoxSettings(settings); err != nil {
 		problem(w, http.StatusInternalServerError, err)
 		return
@@ -288,7 +401,7 @@ func (a *API) deleteCustomSplash(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusInternalServerError, errors.New("box settings unavailable"))
 		return
 	}
-	settings.Display.SplashMode = "theme"
+	settings.Display.SplashMode, settings.Display.SplashRandom = "theme", false
 	if err = a.Store.SaveBoxSettings(settings); err != nil {
 		problem(w, http.StatusInternalServerError, err)
 		return

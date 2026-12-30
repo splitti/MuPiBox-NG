@@ -25,18 +25,24 @@ func TestDisplayOutputChoice(t *testing.T) {
 }
 
 func TestMirrorableOutputs(t *testing.T) {
-	panel := displayConnectorStatus{ID: "DSI-1", Connected: true, Modes: []string{"800x480"}}
-	monitor := displayConnectorStatus{ID: "HDMI-A-1", Connected: true, Modes: []string{"1920x1080", "1280x720"}}
-	if got := mirrorableOutputs([]displayConnectorStatus{panel, monitor}); len(got) != 0 {
-		t.Fatal(got)
+	screen := func(id string, modes ...string) displayConnectorStatus {
+		return displayConnectorStatus{ID: id, Connected: true, Modes: modes}
 	}
-	// The monitor shows the panel's size, the panel not the monitor's.
-	monitor.Modes = append(monitor.Modes, "800x480")
-	if got := mirrorableOutputs([]displayConnectorStatus{panel, monitor}); !slices.Equal(got, []string{"DSI-1"}) {
-		t.Fatal(got)
-	}
-	monitor.Connected = false
-	if got := mirrorableOutputs([]displayConnectorStatus{panel, monitor}); len(got) != 0 {
-		t.Fatal(got)
+	unplugged := screen("HDMI-A-1", "800x480")
+	unplugged.Connected = false
+	for name, c := range map[string]struct {
+		screens []displayConnectorStatus
+		want    []string
+	}{
+		"monitor follows the panel": {[]displayConnectorStatus{screen("DSI-1", "800x480"), screen("HDMI-A-1", "1920x1080")}, []string{"DSI-1", "HDMI-A-1"}},
+		"other panel size":          {[]displayConnectorStatus{screen("DSI-1", "720x1280"), screen("HDMI-A-1", "1920x1080")}, []string{}},
+		"later shared mode":         {[]displayConnectorStatus{screen("HDMI-A-1", "1024x600", "1280x720"), screen("HDMI-A-2", "1280x768", "1280x720")}, []string{"HDMI-A-1", "HDMI-A-2"}},
+		"only interlaced shared":    {[]displayConnectorStatus{screen("HDMI-A-1", "1920x1080i"), screen("HDMI-A-2", "1920x1080i")}, []string{}},
+		"nothing shared":            {[]displayConnectorStatus{screen("HDMI-A-1", "1024x600"), screen("HDMI-A-2", "1280x768")}, []string{}},
+		"unplugged":                 {[]displayConnectorStatus{screen("DSI-1", "800x480"), unplugged}, []string{}},
+	} {
+		if got := mirrorableOutputs(c.screens); !slices.Equal(got, c.want) {
+			t.Error(name, got)
+		}
 	}
 }

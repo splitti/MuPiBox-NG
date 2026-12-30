@@ -52,6 +52,9 @@ type loadMode struct {
 	// startMS > 0 overrides the stored checkpoint as resume target. Only
 	// trusted server code sets it (Audible: local vs. cloud position).
 	startMS int64
+	// streamAt: where a stream made while it plays (library.Track.Seconds)
+	// has to begin, in seconds; only set by an explicit seek.
+	streamAt float64
 }
 
 // progressKey identifies the checkpoint row a track writes.

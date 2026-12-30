@@ -438,6 +438,9 @@ func (a *API) serveSynologyPhoto(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if a.galleryKept(w, r) {
+		return
+	}
 	form, err := a.synologyWhere(r.Context(), cfg, album)
 	if err != nil {
 		problem(w, http.StatusBadGateway, errors.New("Synology preview unavailable"))
@@ -528,7 +531,7 @@ func (a *API) saveSynology(ctx context.Context, in synologyInput) error {
 }
 
 func (a *API) registerGallerySynologyRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/gallery/synology/album/{album}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/gallery/synology/album/{album}", a.galleryOrKept("synology", func(w http.ResponseWriter, r *http.Request) {
 		cfg, active := a.synologyActive()
 		page, size, ok := galleryPageParams(r)
 		album := r.PathValue("album")
@@ -542,7 +545,7 @@ func (a *API) registerGallerySynologyRoutes(mux *http.ServeMux) {
 			return
 		}
 		jsonResponse(w, http.StatusOK, result)
-	})
+	}))
 	mux.HandleFunc("GET /api/gallery/synology/image/{album}/{photo}/{version}", a.serveSynologyPhoto)
 	status := func(w http.ResponseWriter) {
 		cfg, err := a.Store.LoadGallerySynology()

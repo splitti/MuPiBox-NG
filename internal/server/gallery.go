@@ -217,6 +217,7 @@ type galleryRuntime struct {
 	nextcloud     nextcloudRuntime
 	synology      synologyRuntime
 	icloud        icloudRuntime
+	offline       galleryOfflineRuntime
 }
 
 func gallerySelectedKey(relative string) string {
@@ -1128,11 +1129,6 @@ func galleryPageParams(r *http.Request) (int, int, bool) {
 	return page, size, page <= 100000
 }
 
-type galleryImmichResult struct {
-	albums []galleryAlbum
-	err    error
-}
-
 func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 	a.registerGalleryImmichRoutes(mux)
 	a.registerGalleryNextcloudRoutes(mux)
@@ -1141,6 +1137,8 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 	a.registerGalleryICloudRoutes(mux)
 	a.registerGalleryVideoRoutes(mux)
 	a.registerGalleryLocalRoutes(mux)
+	a.registerGalleryUploadRoutes(mux)
+	a.registerGalleryOfflineRoutes(mux)
 	mux.HandleFunc("GET /api/gallery/albums", func(w http.ResponseWriter, r *http.Request) {
 		enabled, nasFolder := a.gallerySettings()
 		if !enabled {
@@ -1157,46 +1155,7 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 		ctx, cancel := context.WithTimeout(r.Context(), gallerySourceTimeout)
 		defer cancel()
 		videos := a.galleryWantsVideos(r)
-		var immich chan galleryImmichResult
-		if settings.Services.Gallery.ImmichEnabled {
-			immich = make(chan galleryImmichResult, 1)
-			go func() {
-				albums, err := a.galleryImmichAlbums(ctx, videos)
-				immich <- galleryImmichResult{albums: albums, err: err}
-			}()
-		}
-		var nextcloud chan galleryImmichResult
-		if login, active := a.nextcloudActive(); active {
-			nextcloud = make(chan galleryImmichResult, 1)
-			go func() {
-				albums, err := a.galleryNextcloudAlbums(ctx, login)
-				nextcloud <- galleryImmichResult{albums: albums, err: err}
-			}()
-		}
-		var photoprism chan galleryImmichResult
-		if cfg, active := a.photoprismActive(); active {
-			photoprism = make(chan galleryImmichResult, 1)
-			go func() {
-				albums, err := a.galleryPhotoprismAlbums(ctx, cfg)
-				photoprism <- galleryImmichResult{albums: albums, err: err}
-			}()
-		}
-		var synology chan galleryImmichResult
-		if cfg, active := a.synologyActive(); active {
-			synology = make(chan galleryImmichResult, 1)
-			go func() {
-				albums, err := a.gallerySynologyAlbums(ctx, cfg)
-				synology <- galleryImmichResult{albums: albums, err: err}
-			}()
-		}
-		var icloud chan galleryImmichResult
-		if cfg, active := a.icloudActive(); active {
-			icloud = make(chan galleryImmichResult, 1)
-			go func() {
-				albums, err := a.galleryICloudAlbums(ctx, cfg)
-				icloud <- galleryImmichResult{albums: albums, err: err}
-			}()
-		}
+		collectOnline := a.galleryStartOnline(ctx, videos)
 		collectNAS := a.galleryStartNAS(nasFolder, true, videos)
 		local, localExplicit := a.galleryLocalSources()
 		for i := range local {
@@ -1226,47 +1185,12 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 			}
 		}
 		a.galleryRememberSources(nasFolder, sources)
-		if immich != nil {
-			// galleryImmichAlbums honours ctx, so this ends by the deadline.
-			if result := <-immich; result.err != nil {
-				unavailable = true
-				warnings = append(warnings, immichWarning(result.err))
-			} else {
-				albums = append(albums, result.albums...)
-			}
-		}
-		if nextcloud != nil {
-			if result := <-nextcloud; result.err != nil {
-				unavailable = true
-				warnings = append(warnings, result.err.Error())
-			} else {
-				albums = append(albums, result.albums...)
-			}
-		}
-		if photoprism != nil {
-			if result := <-photoprism; result.err != nil {
-				unavailable = true
-				warnings = append(warnings, result.err.Error())
-			} else {
-				albums = append(albums, result.albums...)
-			}
-		}
-		if synology != nil {
-			if result := <-synology; result.err != nil {
-				unavailable = true
-				warnings = append(warnings, result.err.Error())
-			} else {
-				albums = append(albums, result.albums...)
-			}
-		}
-		if icloud != nil {
-			result := <-icloud
-			if result.err != nil {
-				unavailable = true
-				warnings = append(warnings, result.err.Error())
-			}
-			albums = append(albums, result.albums...)
-		}
+		// Every service honours ctx, so this ends by the deadline.
+		online, onlineWarnings, onlineUnavailable := collectOnline()
+		albums = append(albums, online...)
+		warnings = append(warnings, onlineWarnings...)
+		unavailable = unavailable || onlineUnavailable
+		a.galleryOfflineStart(false)
 		// The fallback joins the list when a source is unavailable (or there
 		// is nothing at all, unless local photos were deliberately
 		// deselected) and the box's own photos are not listed anyway. The

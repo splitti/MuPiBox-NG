@@ -728,6 +728,10 @@ func (c *Controller) load(index int, mode loadMode) error {
 		}
 	}
 
+	if t.Seconds > 0 {
+		t.Part = c.startedStream(t, mode)
+		c.st.Queue[index].Part = t.Part
+	}
 	c.st.Index = index
 	c.st.Position = partOffset(t)
 	c.st.Duration = mediaDuration(t, 0)
@@ -738,7 +742,7 @@ func (c *Controller) load(index int, mode loadMode) error {
 	c.mode.fast = false // the player process of the new title starts at 1x
 	c.publishPlayMode()
 	volume := c.st.Volume
-	path := t.Path
+	path := streamPath(t)
 
 	c.mu.Unlock()
 	c.backendMu.Lock()
@@ -789,7 +793,7 @@ func (c *Controller) load(index int, mode loadMode) error {
 	c.guard = progressGuard{}
 	var existingMS, resumeMS, durationMS int64
 	if !mode.restart && c.progress != nil && t.ResumePolicy == "position" {
-		wantResume := mode.resume || resumesByDefault(t.Provider)
+		wantResume := mode.resume || resumesByDefault(t.Provider) || mode.startMS > 0
 		position, duration, completed, found, err := c.progress.GetProgress(normalizedProvider(t.Provider), t.AccountID, t.ID)
 		if err != nil {
 			if wantResume {
@@ -1397,9 +1401,13 @@ func (c *Controller) Execute(cmd Command) (err error) {
 			return errors.New("duration not available yet")
 		}
 		pos := math.Max(0, math.Min(c.st.Duration, cmd.Value))
-		if current, _ := c.currentTrack(); !partContains(current, pos) {
+		if current, _ := c.currentTrack(); current.Seconds > 0 || !partContains(current, pos) {
 			// Another part of a long stream: load it, then seek inside.
-			index := c.partIndex(pos)
+			// A stream made while it plays starts anew at the position.
+			index, mode := c.st.Index, loadMode{restart: true, streamAt: pos}
+			if current.Seconds <= 0 {
+				index = c.partIndex(pos)
+			}
 			if index < 0 {
 				return errors.New("seek position outside the media")
 			}
@@ -1408,7 +1416,7 @@ func (c *Controller) Execute(cmd Command) (err error) {
 			// does); anything later means a newer command superseded this
 			// seek, which must then not seek inside that command's media.
 			claimed := c.loadGeneration.Load() + 1
-			if err := c.load(index, loadMode{restart: true}); err != nil {
+			if err := c.load(index, mode); err != nil {
 				return err
 			}
 			if c.loadGeneration.Load() != claimed || (c.st.State != "playing" && c.st.State != "paused") {

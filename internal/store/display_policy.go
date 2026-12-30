@@ -34,8 +34,15 @@ func displayWindowHasDay(window DisplayNightWindow, day string) bool {
 // timezone carried by now. For a window crossing midnight, the after-midnight
 // portion belongs to the weekday on which the window started.
 func DisplayNightActiveAt(settings DisplaySettings, now time.Time) bool {
+	_, night := displayNightSince(settings, now)
+	return night
+}
+
+// displayNightSince also reports for how many minutes the night has been
+// running; of overlapping windows the longest one counts.
+func displayNightSince(settings DisplaySettings, now time.Time) (since int, night bool) {
 	if !settings.NightEnabled {
-		return false
+		return 0, false
 	}
 	currentMinute := now.Hour()*60 + now.Minute()
 	currentDay := displayWeekdayKeys[int(now.Weekday())]
@@ -46,28 +53,34 @@ func DisplayNightActiveAt(settings DisplaySettings, now time.Time) bool {
 		}
 		start, okStart := displayMinutes(window.Start)
 		end, okEnd := displayMinutes(window.End)
+		if window.Sun && settings.NightPlace != nil {
+			if sunrise, sunset, ok := SunMinutes(*settings.NightPlace, now); ok {
+				start, end, okStart, okEnd = sunset, sunrise, true, true
+			}
+		}
 		if !okStart || !okEnd || start == end {
 			continue
 		}
+		active := false
 		if start < end {
-			if displayWindowHasDay(window, currentDay) && currentMinute >= start && currentMinute < end {
-				return true
-			}
-			continue
+			active = displayWindowHasDay(window, currentDay) && currentMinute >= start && currentMinute < end
+		} else {
+			active = currentMinute >= start && displayWindowHasDay(window, currentDay) ||
+				currentMinute < end && displayWindowHasDay(window, previousDay)
 		}
-		if currentMinute >= start && displayWindowHasDay(window, currentDay) {
-			return true
-		}
-		if currentMinute < end && displayWindowHasDay(window, previousDay) {
-			return true
+		if active {
+			since, night = max(since, (currentMinute-start+24*60)%(24*60)), true
 		}
 	}
-	return false
+	return since, night
 }
 
 func EffectiveDisplayBrightnessAt(settings DisplaySettings, now time.Time) (brightness int, night bool) {
-	night = DisplayNightActiveAt(settings, now)
+	since, night := displayNightSince(settings, now)
 	if night {
+		if fade := settings.NightFadeMinutes; since < fade {
+			return settings.Brightness + (settings.NightBrightness-settings.Brightness)*since/fade, true
+		}
 		return settings.NightBrightness, true
 	}
 	return settings.Brightness, false

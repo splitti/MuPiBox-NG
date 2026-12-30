@@ -102,6 +102,11 @@ type jellyfinItem struct {
 	CollectionType  string   `json:"CollectionType"`
 	RunTimeTicks    int64    `json:"RunTimeTicks"`
 	Artists         []string `json:"Artists"`
+	UserData        struct {
+		PlaybackPositionTicks int64  `json:"PlaybackPositionTicks"`
+		Played                bool   `json:"Played"`
+		LastPlayedDate        string `json:"LastPlayedDate"`
+	} `json:"UserData"`
 }
 
 type jellyfinItemsResponse struct {
@@ -245,19 +250,33 @@ func maCall(ctx context.Context, baseURL, token, command string, args map[string
 	return nil
 }
 
+// jellyfinAuthorize signs a request in. Jellyfin 12 only reads the
+// Authorization header, older servers know both.
+func jellyfinAuthorize(req *http.Request, token string) {
+	if token == "" {
+		return
+	}
+	req.Header.Set("X-Emby-Token", token)
+	req.Header.Set("Authorization", `MediaBrowser Client="MuPiBox", Device="MuPiBox", DeviceId="mupibox", Version="0.1", Token="`+strings.ReplaceAll(token, `"`, "")+`"`)
+}
+
 func jellyfinRequest(ctx context.Context, baseURL, token, method, requestPath string, out any) error {
+	return jellyfinRequestBody(ctx, baseURL, token, method, requestPath, nil, out)
+}
+
+func jellyfinRequestBody(ctx context.Context, baseURL, token, method, requestPath string, content io.Reader, out any) error {
 	if strings.TrimSpace(baseURL) == "" {
 		return errors.New("Jellyfin server URL is not configured")
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(baseURL, "/")+requestPath, nil)
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(baseURL, "/")+requestPath, content)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
-	if token != "" {
-		req.Header.Set("X-Emby-Token", token)
-		req.Header.Set("Authorization", `MediaBrowser Client="MuPiBox", Device="MuPiBox", DeviceId="mupibox", Version="0.1", Token="`+strings.ReplaceAll(token, `"`, "")+`"`)
+	if content != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
+	jellyfinAuthorize(req, token)
 	resp, err := providerHTTPClient().Do(req)
 	if err != nil {
 		return err
@@ -896,6 +915,9 @@ func (a *API) jellyfinChildren(ctx context.Context, mediaType, providerID string
 			ProviderType: normalized.MediaType, ProviderID: normalized.ProviderID, ProviderURI: normalized.ProviderURI,
 			Name: normalized.Name, Subtitle: normalized.Subtitle, Cover: normalized.Cover,
 			DurationMS:       row.RunTimeTicks / 10000,
+			heardMS:          row.UserData.PlaybackPositionTicks / 10000,
+			heardAll:         row.UserData.Played && row.UserData.PlaybackPositionTicks == 0,
+			heardAt:          jellyfinDate(row.UserData.LastPlayedDate),
 			Capabilities:     externalCapabilities("jellyfin", normalized.MediaType),
 			ExternalProvider: "jellyfin", ExternalSource: normalized.Source,
 			SpeechSourceType: "jellyfin-" + normalized.MediaType, SpeechSourceRef: normalized.ProviderID,
@@ -1089,7 +1111,7 @@ func (a *API) proxyExternalImage(w http.ResponseWriter, r *http.Request, provide
 		if provider == "music-assistant" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		} else {
-			req.Header.Set("X-Emby-Token", token)
+			jellyfinAuthorize(req, token)
 		}
 	}
 	resp, err := providerHTTPClient().Do(req)
@@ -1129,27 +1151,59 @@ func (a *API) localStreamKey() string {
 	return a.streamKey
 }
 
+// jellyfinStreamClient waits for the answer, but not for the end of it: the
+// player reads a title for as long as it plays. (A limit for the whole
+// answer cut every title after twelve seconds and made mpv connect again,
+// which an MP3 made on the way cannot do.) The request ends with the player's.
+var jellyfinStreamClient = &http.Client{
+	Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: 20 * time.Second,
+		MaxIdleConns: 4, MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second},
+	CheckRedirect: providerHTTPClient().CheckRedirect,
+}
+
+// jellyfinAudioURL is the original file, or for a weak Wi-Fi an MP3 with 192
+// kbit/s that Jellyfin makes while it plays, from startMS on.
+func jellyfinAudioURL(cfg store.RemoteMediaProviderSettings, userID, itemID string, startMS int64) string {
+	address := strings.TrimRight(cfg.ServerURL, "/") + "/Audio/" + url.PathEscape(itemID)
+	if !cfg.SmallStream {
+		return address + "/stream?static=true"
+	}
+	params := url.Values{}
+	params.Set("userId", userID)
+	params.Set("deviceId", "mupibox")
+	params.Set("container", "mp3")
+	params.Set("transcodingContainer", "mp3")
+	params.Set("transcodingProtocol", "http")
+	params.Set("audioCodec", "mp3")
+	params.Set("maxStreamingBitrate", "192000")
+	params.Set("audioBitRate", "192000")
+	params.Set("enableRedirection", "false")
+	if startMS > 0 {
+		params.Set("startTimeTicks", strconv.FormatInt(startMS*10_000, 10))
+	}
+	return address + "/universal?" + params.Encode()
+}
+
 func (a *API) proxyJellyfinAudio(w http.ResponseWriter, r *http.Request, itemID string) {
-	_, cfg, token, err := a.jellyfinMe(r.Context())
+	user, cfg, token, err := a.jellyfinMe(r.Context())
 	if err != nil {
 		problem(w, http.StatusServiceUnavailable, err)
 		return
 	}
-	params := url.Values{}
-	params.Set("static", "true")
-	upstream := strings.TrimRight(cfg.ServerURL, "/") + "/Audio/" + url.PathEscape(itemID) + "/stream?" + params.Encode()
+	startMS, _ := strconv.ParseInt(r.URL.Query().Get("start"), 10, 64)
+	upstream := jellyfinAudioURL(cfg, user.ID, itemID, startMS)
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, upstream, nil)
 	if err != nil {
 		problem(w, http.StatusBadGateway, err)
 		return
 	}
-	req.Header.Set("X-Emby-Token", token)
+	jellyfinAuthorize(req, token)
 	if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {
 		req.Header.Set("Range", rangeHeader)
 	}
-	resp, err := providerHTTPClient().Do(req)
+	resp, err := jellyfinStreamClient.Do(req)
 	if err != nil {
-		problem(w, http.StatusBadGateway, err)
+		problem(w, http.StatusBadGateway, errors.New("Jellyfin audio unavailable"))
 		return
 	}
 	defer resp.Body.Close()
@@ -1496,16 +1550,7 @@ func (a *API) registerExternalMediaRoutes(mux *http.ServeMux) {
 			problem(w, http.StatusServiceUnavailable, errors.New("player unavailable"))
 			return
 		}
-		if err := a.pauseSpotifyIfPlaying("jellyfin"); err != nil {
-			problem(w, http.StatusConflict, err)
-			return
-		}
-		streamURL := a.jellyfinStreamURL(body.ProviderID)
-		cmd := core.Command{
-			Action: "jellyfin", StreamURL: streamURL, TrackID: "jellyfin:" + body.ProviderID,
-			Title: body.Name, Cover: body.Cover, ContextID: "jellyfin", ContextTitle: "Jellyfin",
-		}
-		if err := a.Player.Execute(cmd); err != nil {
+		if err := a.playJellyfinTrack(r.Context(), body.ProviderID, body.Name, body.Cover, false); err != nil {
 			problem(w, http.StatusBadGateway, err)
 			return
 		}

@@ -37,9 +37,31 @@ test('one chosen output switches the others off', () => {
   assert.deepEqual(run('single DSI-1\n', [panel, monitor]), [{name: 'DSI1', primary: true, virtualIndex: 0}, {name: 'HDMI1', mode: 'off'}]);
 });
 
-test('mirroring needs a shared resolution', () => {
-  assert.deepEqual(run('mirror DSI-1', [panel, monitor])[1], {name: 'HDMI1', mode: '800x480', clones: 'DSI1', virtualIndex: 1});
-  assert.equal(run('mirror DSI-1\n', [panel, ['HDMI-A-1', 'connected', ['1920x1080']]])[1].mode, 'off');
+const panelLine = '33.264 800 840 968 1056 480 490 492 525 -hsync -vsync';
+
+test('mirroring uses a resolution both screens offer', () => {
+  assert.deepEqual(run('mirror DSI-1', [panel, monitor]), [{name: 'DSI1', mode: '800x480', primary: true, virtualIndex: 0}, {name: 'HDMI1', mode: '800x480', clones: 'DSI1', virtualIndex: 1}]);
+  // The lists of a real projector and monitor (NG#27): their first modes differ.
+  const projector = ['HDMI-A-1', 'connected', ['1024x600', '1920x1080', '1920x1080i', '1280x1024', '1280x720', '1024x768', '800x600', '640x480']];
+  const screen = ['HDMI-A-2', 'connected', ['1280x768', '1280x720', '1024x768', '800x600', '640x480', '720x400']];
+  for (const chosen of ['HDMI-A-1', 'HDMI-A-2']) {
+    assert.deepEqual(run('mirror ' + chosen + '\n', [projector, screen]).map(o => o.mode), ['1280x720', '1280x720'], chosen);
+  }
+  // A resolution the parents set comes first in the list and stays.
+  assert.deepEqual(run('mirror HDMI-A-1\n', [['HDMI-A-1', 'connected', ['800x600', '1280x720']], ['HDMI-A-2', 'connected', ['1280x720', '800x600']]]).map(o => o.mode), ['800x600', '800x600']);
+  assert.deepEqual(run('mirror HDMI-A-1\n', [['HDMI-A-1', 'connected', ['1920x1080i', '640x480']], ['HDMI-A-2', 'connected', ['1920x1080i', '640x480']]]).map(o => o.mode), ['640x480', '640x480'], 'never interlaced');
+  const [main, other] = run('mirror HDMI-A-1\n', [['HDMI-A-1', 'connected', ['1024x600']], ['HDMI-A-2', 'connected', ['1280x768']]]);
+  assert.equal(main.mode, undefined);
+  assert.equal(other.mode, 'off');
+});
+
+test('a monitor follows the size of the DSI panel', () => {
+  const full = ['HDMI-A-1', 'connected', ['1920x1080']];
+  assert.deepEqual(run('mirror DSI-1\n', [panel, full]).map(o => [o.name, o.mode, o.clones]), [['DSI1', '800x480', undefined], ['HDMI1', panelLine, 'DSI1']]);
+  assert.deepEqual(run('mirror HDMI-A-1\n', [panel, full]).map(o => [o.name, o.mode, o.clones]), [['HDMI1', panelLine, undefined], ['DSI1', '800x480', 'HDMI1']]);
+  assert.equal(run('mirror DSI-1\n', [['DSI-1', 'connected', ['720x1280']], full])[1].mode, 'off', 'only the usual panel size');
+  // One choice of screen is not changed by this.
+  assert.equal(run('single DSI-1\n', [panel, full])[1].mode, 'off');
 });
 
 test('the service line starts the UI with and without the script', () => {

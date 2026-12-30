@@ -371,6 +371,7 @@ const adminOwnSaves={
  'spotify-save-soloist-key':{fields:['spotify-soloist-api-key'],save:()=>saveSpotifySoloistKey()},
  'spotify-sync-save':{fields:['spotify-sync-enabled','spotify-sync-prefix','spotify-sync-row','spotify-sync-audiobook-row','spotify-sync-albums','spotify-sync-explicit-ids','spotify-sync-pinned-albums','spotify-sync-artist-subscriptions','spotify-sync-interval'],save:()=>saveSpotifySmartSync()},
  'jellyfin-save-token':{fields:['jellyfin-token'],save:()=>saveExternalProviderToken('jellyfin')},
+ 'jellyfin-login':{fields:['jellyfin-login-name','jellyfin-login-password'],save:()=>loginJellyfin()},
  'music-assistant-save-token':{fields:['music-assistant-token'],save:()=>saveExternalProviderToken('music-assistant')},
  'gallery-immich-save-key':{fields:['gallery-immich-key'],save:()=>saveGalleryImmichKey()},
  'touch-sleep-save':{fields:['touch-sleep-enabled','touch-sleep-pin','touch-sleep-clear','touch-sleep-default-action','touch-sleep-remember','touch-sleep-fade'],save:()=>saveTouchSleepSettings()}

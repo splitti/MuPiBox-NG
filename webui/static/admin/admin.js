@@ -119,7 +119,7 @@ let parentalCameraApprovedApps=new Set();
 let parentalCameraApps=[];
 let parentalGameApps=[];
 let parentalGameUnrestrictedApps=new Set();
-let displayNightWindows=[];
+let displayNightWindows=[],displayNightPlace=null;
 let idleSequences={playing:[],stopped:[]};
 const PARENTAL_DAYS=['mon','tue','wed','thu','fri','sat','sun'];
 let systemStatus=null;
@@ -1481,7 +1481,9 @@ function fillSettings(v){
  field('display_night_brightness').value=Number(v.display.night_brightness||30);
  fillStatusIcons(v.display.status_hidden);
  field('status_power').checked=!!v.display.status_power;
- displayNightWindows=(v.display.night_windows||[]).map(window=>({enabled:window.enabled!==false,weekdays:Array.isArray(window.weekdays)?[...window.weekdays]:[],start:window.start||'20:00',end:window.end||'07:00'}));
+ displayNightWindows=(v.display.night_windows||[]).map(window=>({enabled:window.enabled!==false,weekdays:Array.isArray(window.weekdays)?[...window.weekdays]:[],start:window.start||'20:00',end:window.end||'07:00',sun:!!window.sun}));
+ displayNightPlace=v.display.night_place||null;fillNightFade(Number(v.display.night_fade_minutes||0));
+ if(displayNightPlace)void request('/api/admin/display/night-place').then(showNightPlace).catch(()=>showNightPlace({place:displayNightPlace}));else showNightPlace({});
  const illumination=v.illumination||{};
  field('illumination_follow_display_idle').checked=!!illumination.follow_display_idle;
  field('illumination_follow_night').checked=!!illumination.follow_night;
@@ -1494,7 +1496,7 @@ function fillSettings(v){
  toggleAppBackgroundUI();
  field('player_artwork_background_style').value=v.display.player_artwork_background_style||(v.display.player_artwork_background?'dark':'off');
  fillEffects(v.display);
- field('splash_mode').value=v.display.splash_mode||'theme';toggleSplashSourceUI();
+ field('splash_mode').value=splashSource(v.display);toggleSplashSourceUI();
  fillClassicHome(v.content_display);
  field('content_display_mode').value=v.content_display?.mode||'vertical';
  field('content_search_enabled').checked=!!v.content_display?.search_enabled;updateContentDisplayPreview();
@@ -1554,7 +1556,7 @@ function fillSettings(v){
  field('music_assistant_open_now_playing').checked=!musicAssistant.keep_browse_after_play;field('music_assistant_album_tap_mode').value=musicAssistant.album_tap_mode||'list';field('music_assistant_album_tap_overrides').value=JSON.stringify(musicAssistant.album_tap_overrides||{});renderMAAlbumRules([]);if($('ma-album-tracks'))$('ma-album-tracks').replaceChildren();
  const maPlayerSelect=field('music_assistant_player_id');if(musicAssistant.player_id&&!Array.from(maPlayerSelect.options).some(o=>o.value===musicAssistant.player_id)){const o=document.createElement('option');o.value=musicAssistant.player_id;o.textContent=musicAssistant.player_id;maPlayerSelect.append(o)}maPlayerSelect.value=musicAssistant.player_id||'';
  field('jellyfin_enabled').checked=!!jellyfin.enabled;field('jellyfin_server_url').value=jellyfin.server_url||'';
- const jellyfinUserSelect=field('jellyfin_user_id');if(jellyfin.user_id&&!Array.from(jellyfinUserSelect.options).some(o=>o.value===jellyfin.user_id)){const o=document.createElement('option');o.value=jellyfin.user_id;o.textContent=jellyfin.user_id;jellyfinUserSelect.append(o)}jellyfinUserSelect.value=jellyfin.user_id||'';
+ const jellyfinUserSelect=field('jellyfin_user_id');if(jellyfin.user_id&&!Array.from(jellyfinUserSelect.options).some(o=>o.value===jellyfin.user_id)){const o=document.createElement('option');o.value=jellyfin.user_id;o.textContent=jellyfin.user_id;jellyfinUserSelect.append(o)}jellyfinUserSelect.value=jellyfin.user_id||'';field('jellyfin_share_progress').checked=!!jellyfin.share_progress;field('jellyfin_small_stream').checked=!!jellyfin.small_stream;
  const jellyfinLibrarySelect=field('jellyfin_library_id');if(jellyfin.library_id&&!Array.from(jellyfinLibrarySelect.options).some(o=>o.value===jellyfin.library_id)){const o=document.createElement('option');o.value=jellyfin.library_id;o.textContent=jellyfin.library_id;jellyfinLibrarySelect.append(o)}jellyfinLibrarySelect.value=jellyfin.library_id||'';
  if($('music-assistant-token'))$('music-assistant-token').value='';if($('jellyfin-token'))$('jellyfin-token').value='';
  field('audible_enabled').checked=!!audible.enabled;field('audible_country').value=audible.country||'DE';
@@ -1743,6 +1745,29 @@ function parentalDayLabel(day){
  const fallback={mon:'Mo',tue:'Di',wed:'Mi',thu:'Do',fri:'Fr',sat:'Sa',sun:'So'};
  return t('weekday_'+day,fallback[day]||day)
 }
+function fillNightFade(minutes){
+ const select=field('display_night_fade_minutes');if(!select)return;
+ select.replaceChildren(...[...new Set([0,15,30,60,minutes])].sort((a,b)=>a-b).map(value=>{const option=document.createElement('option');option.value=value;option.textContent=value?t('display_night_fade_minutes','{n} Minuten').replace('{n}',value):t('display_night_fade_none','Sofort');return option}));
+ select.value=String(minutes)
+}
+// The place is only taken over here; it is saved with the display settings.
+function showNightPlace(data){
+ const status=$('display-night-place-status');if(!status)return;
+ if(!data?.place){status.textContent=t('display_night_place_none','Noch kein Ort gewählt. Bis dahin gelten die Uhrzeiten.');return}
+ const text=data.sunset?t('display_night_place_times','{place}: heute Sonnenaufgang {sunrise}, Sonnenuntergang {sunset}'):data.sunset===''?t('display_night_place_polar','{place}: heute kein Sonnenauf- oder -untergang, es gelten die Uhrzeiten'):'{place}';
+ status.textContent=text.replace('{sunrise}',data.sunrise||'').replace('{sunset}',data.sunset||'').replace('{place}',()=>data.place.name)
+}
+async function searchNightPlace(){
+ const button=$('display-night-place-search'),input=$('display-night-place-name');
+ if(!input.value.trim()){input.focus();return}
+ button.disabled=true;
+ try{
+  const data=await request('/api/admin/display/night-place/search',{method:'POST',body:JSON.stringify({place:input.value.trim()})});
+  displayNightPlace=data.place;showNightPlace(data);renderDisplayNightWindows();toggleDisplayPowerUI();
+  field('display_night_fade_minutes').dispatchEvent(new Event('change',{bubbles:true}))
+ }catch(e){message(e.message,true)}
+ finally{button.disabled=false}
+}
 function renderDisplayNightWindows(){
  const root=$('display-night-windows');if(!root)return;root.replaceChildren();
  if(!displayNightWindows.length){const p=document.createElement('p');p.className='hint';p.textContent=t('display_night_empty','Noch kein Zeitfenster eingerichtet.');root.append(p);return}
@@ -1752,10 +1777,15 @@ function renderDisplayNightWindows(){
   const enabledLabel=document.createElement('label');enabledLabel.className='toggle';
   const enabled=document.createElement('input');enabled.type='checkbox';enabled.checked=window.enabled!==false;enabled.onchange=()=>{window.enabled=enabled.checked};
   const enabledText=document.createElement('span');enabledText.textContent=t('display_night_window_enabled','Aktiv');enabledLabel.append(enabled,enabledText);
-  const remove=document.createElement('button');remove.type='button';remove.className='danger';remove.textContent=t('remove','Entfernen');remove.onclick=()=>{displayNightWindows.splice(index,1);renderDisplayNightWindows()};
+  const remove=document.createElement('button');remove.type='button';remove.className='danger';remove.textContent=t('remove','Entfernen');remove.onclick=()=>{displayNightWindows.splice(index,1);renderDisplayNightWindows();toggleDisplayPowerUI()};
   top.append(enabledLabel,remove);card.append(top);
   const times=document.createElement('div');times.className='row-grid parental-time-grid';
-  [['start','display_night_start','Von'],['end','display_night_end','Bis']].forEach(([key,label,fallback])=>{const l=document.createElement('label');const sp=document.createElement('span');sp.textContent=t(label,fallback);const input=document.createElement('input');input.type='time';input.step='60';input.value=window[key]||'';input.onchange=()=>window[key]=input.value;l.append(sp,input);times.append(l)});card.append(times);
+  [['start','display_night_start','Von'],['end','display_night_end','Bis']].forEach(([key,label,fallback])=>{const l=document.createElement('label');const sp=document.createElement('span');sp.textContent=t(label,fallback);const input=document.createElement('input');input.type='time';input.step='60';input.value=window[key]||'';input.onchange=()=>window[key]=input.value;l.append(sp,input);times.append(l)});
+  const sunLabel=document.createElement('label');sunLabel.className='toggle';
+  const sun=document.createElement('input');sun.type='checkbox';sun.checked=!!window.sun;
+  sun.onchange=()=>{window.sun=sun.checked;times.hidden=window.sun&&!!displayNightPlace;toggleDisplayPowerUI()};
+  const sunText=document.createElement('span');sunText.textContent=t('display_night_sun','Von Sonnenuntergang bis Sonnenaufgang');sunLabel.append(sun,sunText);
+  times.hidden=!!window.sun&&!!displayNightPlace;card.append(sunLabel,times);
   const days=document.createElement('div');days.className='parental-quiet-days';
   PARENTAL_DAYS.forEach(day=>{const label=document.createElement('label');const input=document.createElement('input');input.type='checkbox';input.checked=(window.weekdays||[]).includes(day);input.onchange=()=>{const selected=new Set(window.weekdays||[]);input.checked?selected.add(day):selected.delete(day);window.weekdays=PARENTAL_DAYS.filter(item=>selected.has(item))};const span=document.createElement('span');span.textContent=parentalDayLabel(day);label.append(input,span);days.append(label)});card.append(days);
   root.append(card)
@@ -1900,6 +1930,8 @@ function toggleDisplayPowerUI(){
  if(field('display_night_brightness'))field('display_night_brightness').disabled=!night;
  if($('display-night-brightness-row'))$('display-night-brightness-row').hidden=!night;
  if($('display-add-night-window'))$('display-add-night-window').disabled=!night;
+ if($('display-night-more'))$('display-night-more').hidden=!night;
+ if($('display-night-place'))$('display-night-place').hidden=!displayNightWindows.some(window=>window.sun);
  document.querySelectorAll('#display-night-windows input,#display-night-windows button').forEach(control=>{control.disabled=!night})
 }
 function renderParentalQuietWindows(){renderQuietWindowEditor($('parental-quiet-windows'),parentalQuietWindows,toggleParentalUI)}
@@ -2562,6 +2594,7 @@ async function copySambaUNC(){
  }catch(error){message(t('samba_unc_copy_failed','UNC-Pfad konnte nicht automatisch kopiert werden.'),true)}
 }
 $('copy-samba-unc').onclick=copySambaUNC;
+function splashSource(display){const mode=display?.splash_mode||'theme';return mode==='theme'&&display?.splash_random?'random':mode}
 function toggleSplashSourceUI(){
  const mode=field('splash_mode')?.value||'theme';
  const custom=$('splash-custom-controls'),designer=$('splash-designer'),divider=$('splash-designer-divider');
@@ -2576,6 +2609,7 @@ function renderSplashStatus(){
  if($('splash-status')){
   let source=t('splash_effective_theme','Aktiv: Theme-Splash');
   if(splashStatus.effective==='custom')source=t('splash_effective_custom','Aktiv: eigenes Bild');
+  else if(splashStatus.effective==='random')source=t('splash_effective_random','Aktiv: bei jedem Start ein anderes Bild. Hier siehst du das nächste.');
   else if(splashStatus.effective==='designer')source=t('splash_effective_designer','Aktiv: gestalteter Splash');
   $('splash-status').textContent=source;
  }
@@ -2593,7 +2627,7 @@ async function uploadSplash(){
  try{
   const form=new FormData();form.append('splash',file);
   splashStatus=await request('/api/admin/splash/custom',{method:'POST',body:form});
-  settings.display.splash_mode='custom';field('splash_mode').value='custom';$('splash-file').value='';
+  settings.display.splash_mode='custom';settings.display.splash_random=false;field('splash_mode').value='custom';$('splash-file').value='';
   toggleSplashSourceUI();renderSplashStatus();message(t('splash_uploaded','Splashscreen gespeichert.'))
  }catch(error){message(imageUploadErrorMessage(error),true)}
  finally{button.disabled=false}
@@ -2602,7 +2636,7 @@ async function removeSplash(){
  const button=$('splash-remove');button.disabled=true;
  try{
   splashStatus=await request('/api/admin/splash/custom',{method:'DELETE'});
-  settings.display.splash_mode='theme';field('splash_mode').value='theme';
+  settings.display.splash_mode='theme';settings.display.splash_random=false;field('splash_mode').value='theme';
   toggleSplashSourceUI();renderSplashStatus();message(t('splash_removed','Eigenes Splash-Bild entfernt.'))
  }catch(error){message(error.message,true)}
  finally{button.disabled=false}
@@ -3009,7 +3043,7 @@ async function saveAndActivateSplashDesigner(){
   const blob=await splashDesignerCanvasBlob();
   const form=new FormData();form.append('splash',blob,'mupibox-custom-splash.png');form.append('mode','designer');
   splashStatus=await request('/api/admin/splash/custom',{method:'POST',body:form});
-  settings.display.splash_mode='designer';field('splash_mode').value='designer';toggleSplashSourceUI();renderSplashStatus();
+  settings.display.splash_mode='designer';settings.display.splash_random=false;field('splash_mode').value='designer';toggleSplashSourceUI();renderSplashStatus();
   if(state)state.textContent=t('splash_designer_active','Custom Splash ist aktiv.');
   message(t('splash_designer_saved_active','Splashscreen gestaltet, gespeichert und aktiviert.'))
  }catch(error){message(error.message,true);if(state)state.textContent=''}
@@ -3069,7 +3103,7 @@ function readSettings(){return{
 startup_volume_relative:true,startup_volume_percent:Number(field('startup_volume').value),
 max_volume:Number(field('max_volume').value),volume_step_percent:Number(field('volume_step_percent').value),loudness:field('loudness').value,system_sounds_configured:true,button_sound_enabled:field('button_sound_enabled').checked,button_sound_id:field('button_sound_id').value||'classic_powerbutton',start_sound_enabled:field('start_sound_enabled').checked,start_sound_id:field('start_sound_id').value||'startup_soft_retro',shutdown_sound_enabled:field('shutdown_sound_enabled').checked,shutdown_sound_id:field('shutdown_sound_id').value||'classic_shutdown'},
  output:{...(settings?.output||{})},
- display:{...readEffects(),keep_signal_when_off:!field('display_signal_off').checked,brightness:Number(field('brightness').value),ui_size:field('ui_size').value,layout_mode:field('display_layout_mode').value,idle_playing:idleSequences.playing.map(step=>({...step})),idle_stopped:idleSequences.stopped.map(step=>({...step})),idle_steps_configured:true,idle_brightness:Number(field('display_idle_brightness').value||20),screensaver_configured:true,screensaver_style:field('screensaver_style').value,screensaver_gallery_album:field('screensaver_gallery_album').value,screensaver_background:field('screensaver_background').value.toUpperCase(),screensaver_color_mode:field('screensaver_color_mode').value,screensaver_color:field('screensaver_color').value.toUpperCase(),screensaver_pixel_size:Number(field('screensaver_pixel_size').value||14),screensaver_length:Number(field('screensaver_length').value||26),screensaver_speed_ms:Number(field('screensaver_speed_ms').value||125),screensaver_turbo_enabled:field('screensaver_turbo_enabled').checked,screensaver_turbo_chance:Number(field('screensaver_turbo_chance').value||4),night_enabled:field('display_night_enabled').checked,night_brightness:Number(field('display_night_brightness').value||30),night_windows:displayNightWindows.map(window=>({enabled:window.enabled!==false,weekdays:[...(window.weekdays||[])],start:window.start||'20:00',end:window.end||'07:00'})),app_background_source:field('app_background_source').value,app_background_id:field('app_background_id').value,app_background_adjustment:Number(field('app_background_adjustment').value),app_background_dim:0,player_artwork_background:field('player_artwork_background_style').value!=='off',player_artwork_background_style:field('player_artwork_background_style').value,splash_mode:field('splash_mode').value,status_hidden:statusHiddenIcons(),status_power:field('status_power').checked,clock_format:field('clock_format').value},
+ display:{...readEffects(),keep_signal_when_off:!field('display_signal_off').checked,brightness:Number(field('brightness').value),ui_size:field('ui_size').value,layout_mode:field('display_layout_mode').value,idle_playing:idleSequences.playing.map(step=>({...step})),idle_stopped:idleSequences.stopped.map(step=>({...step})),idle_steps_configured:true,idle_brightness:Number(field('display_idle_brightness').value||20),screensaver_configured:true,screensaver_style:field('screensaver_style').value,screensaver_gallery_album:field('screensaver_gallery_album').value,screensaver_background:field('screensaver_background').value.toUpperCase(),screensaver_color_mode:field('screensaver_color_mode').value,screensaver_color:field('screensaver_color').value.toUpperCase(),screensaver_pixel_size:Number(field('screensaver_pixel_size').value||14),screensaver_length:Number(field('screensaver_length').value||26),screensaver_speed_ms:Number(field('screensaver_speed_ms').value||125),screensaver_turbo_enabled:field('screensaver_turbo_enabled').checked,screensaver_turbo_chance:Number(field('screensaver_turbo_chance').value||4),night_enabled:field('display_night_enabled').checked,night_brightness:Number(field('display_night_brightness').value||30),night_windows:displayNightWindows.map(window=>({enabled:window.enabled!==false,weekdays:[...(window.weekdays||[])],start:window.start||'20:00',end:window.end||'07:00',sun:!!window.sun})),night_fade_minutes:Number(field('display_night_fade_minutes').value||0),night_place:displayNightPlace,app_background_source:field('app_background_source').value,app_background_id:field('app_background_id').value,app_background_adjustment:Number(field('app_background_adjustment').value),app_background_dim:0,player_artwork_background:field('player_artwork_background_style').value!=='off',player_artwork_background_style:field('player_artwork_background_style').value,splash_mode:field('splash_mode').value==='random'?'theme':field('splash_mode').value,splash_random:field('splash_mode').value==='random',status_hidden:statusHiddenIcons(),status_power:field('status_power').checked,clock_format:field('clock_format').value},
  illumination:{configured:true,follow_display_idle:field('illumination_follow_display_idle').checked,follow_night:field('illumination_follow_night').checked,active_brightness:Number(field('illumination_active_brightness').value||0),idle_brightness:Number(field('illumination_idle_brightness').value||0)},
  content_display:{...(settings?.content_display||{}),mode:field('content_display_mode').value,search_enabled:field('content_search_enabled').checked,overrides:{...(settings?.content_display?.overrides||{})}},
  player:{...(settings?.player||{}),local_album_tap_mode:field('player_local_album_tap_mode')?.value||settings?.player?.local_album_tap_mode||'direct',local_album_tap_overrides:JSON.parse(field('player_local_album_tap_overrides')?.value||JSON.stringify(settings?.player?.local_album_tap_overrides||{})),mode:field('player_mode').value,mini_player_size:field('mini_player_size').value,cover_launch_animation:field('player_cover_launch_animation').value,source_badges:field('player_source_badges').value,listening_badges:field('player_listening_badges').value,resume_positions:field('player_resume_positions').value,startup_resume:field('player_startup_resume').value,seek_buttons:field('player_seek_buttons').value,seek_step_seconds:Number(field('player_seek_step').value||10),visualizer_style:field('player_visualizer_style').value,visualizer_intensity:field('player_visualizer_intensity').value,visualizer_placement:field('player_visualizer_placement').value,karaoke_enabled:field('karaoke_enabled').checked,karaoke_source:field('karaoke_source').value,karaoke_display:field('karaoke_display').value,karaoke_show_previous:field('karaoke_show_previous').checked,karaoke_show_next:field('karaoke_show_next').checked,karaoke_cache:field('karaoke_cache').checked},
@@ -3086,7 +3120,7 @@ max_volume:Number(field('max_volume').value),volume_step_percent:Number(field('v
   tidal:{enabled:false,acknowledged:false},
   spotify:{...(settings?.providers?.spotify||{}),enabled:field('spotify_enabled').checked,terms_accepted:field('spotify_terms_accepted').checked,country:field('spotify_country').value.trim().toUpperCase(),playback_backend:field('spotify_playback_backend').value},
   music_assistant:{...(settings?.providers?.music_assistant||{}),enabled:field('music_assistant_enabled').checked,server_url:field('music_assistant_server_url').value.trim(),player_id:field('music_assistant_player_id').value,keep_browse_after_play:!field('music_assistant_open_now_playing').checked,album_tap_mode:field('music_assistant_album_tap_mode').value,album_tap_overrides:JSON.parse(field('music_assistant_album_tap_overrides').value||'{}')},
-  jellyfin:{...(settings?.providers?.jellyfin||{}),enabled:field('jellyfin_enabled').checked,server_url:field('jellyfin_server_url').value.trim(),user_id:field('jellyfin_user_id').value.trim(),library_id:field('jellyfin_library_id').value.trim()},
+  jellyfin:{...(settings?.providers?.jellyfin||{}),enabled:field('jellyfin_enabled').checked,server_url:field('jellyfin_server_url').value.trim(),user_id:field('jellyfin_user_id').value.trim(),library_id:field('jellyfin_library_id').value.trim(),share_progress:field('jellyfin_share_progress').checked,small_stream:field('jellyfin_small_stream').checked},
   audible:{...(settings?.providers?.audible||{}),enabled:field('audible_enabled').checked,country:field('audible_country').value.trim().toUpperCase()}
  },
  parental_control:{
@@ -3148,12 +3182,12 @@ function scopedSettingsPayload(scope){
   case 'classic-home': Object.assign(next.content_display,readClassicHome());break;
   case 'content-display': next.content_display=form.content_display;break;
   case 'effects': next.display={...(next.display||{}),...readEffects()};break;
-  case 'splash-mode': next.display={...(next.display||{}),splash_mode:form.display.splash_mode};break;
+  case 'splash-mode': next.display={...(next.display||{}),splash_mode:form.display.splash_mode,splash_random:form.display.splash_random};break;
   case 'app-background': next.display={...(next.display||{}),app_background_source:form.display.app_background_source,app_background_id:form.display.app_background_id,app_background_adjustment:form.display.app_background_adjustment,app_background_dim:0};break;
   case 'audio': next.audio=form.audio;break;
   case 'standby': next.power=form.power;break;
   case 'display-power':
-   next.display={...(next.display||{}),keep_signal_when_off:form.display.keep_signal_when_off,brightness:form.display.brightness,ui_size:form.display.ui_size,layout_mode:form.display.layout_mode,idle_playing:form.display.idle_playing,idle_stopped:form.display.idle_stopped,idle_steps_configured:true,idle_brightness:form.display.idle_brightness,screensaver_configured:form.display.screensaver_configured,screensaver_style:form.display.screensaver_style,screensaver_gallery_album:form.display.screensaver_gallery_album,screensaver_background:form.display.screensaver_background,screensaver_color_mode:form.display.screensaver_color_mode,screensaver_color:form.display.screensaver_color,screensaver_pixel_size:form.display.screensaver_pixel_size,screensaver_length:form.display.screensaver_length,screensaver_speed_ms:form.display.screensaver_speed_ms,screensaver_turbo_enabled:form.display.screensaver_turbo_enabled,screensaver_turbo_chance:form.display.screensaver_turbo_chance,night_enabled:form.display.night_enabled,night_brightness:form.display.night_brightness,night_windows:form.display.night_windows};
+   next.display={...(next.display||{}),keep_signal_when_off:form.display.keep_signal_when_off,brightness:form.display.brightness,ui_size:form.display.ui_size,layout_mode:form.display.layout_mode,idle_playing:form.display.idle_playing,idle_stopped:form.display.idle_stopped,idle_steps_configured:true,idle_brightness:form.display.idle_brightness,screensaver_configured:form.display.screensaver_configured,screensaver_style:form.display.screensaver_style,screensaver_gallery_album:form.display.screensaver_gallery_album,screensaver_background:form.display.screensaver_background,screensaver_color_mode:form.display.screensaver_color_mode,screensaver_color:form.display.screensaver_color,screensaver_pixel_size:form.display.screensaver_pixel_size,screensaver_length:form.display.screensaver_length,screensaver_speed_ms:form.display.screensaver_speed_ms,screensaver_turbo_enabled:form.display.screensaver_turbo_enabled,screensaver_turbo_chance:form.display.screensaver_turbo_chance,night_enabled:form.display.night_enabled,night_brightness:form.display.night_brightness,night_windows:form.display.night_windows,night_fade_minutes:form.display.night_fade_minutes,night_place:form.display.night_place};
    next.illumination=form.illumination;
    next.power=form.power;break;
   case 'player':
@@ -3203,7 +3237,7 @@ function restoreImmediateSetting(scope){
  if(scope==='clock-format'){field('clock_format').value=settings.display?.clock_format||'24h';syncClockFormatPreview()}
  if(scope==='content-display'){field('content_display_mode').value=settings.content_display?.mode||'vertical';field('content_search_enabled').checked=!!settings.content_display?.search_enabled;updateContentDisplayPreview()}
  if(scope==='effects')fillEffects(settings.display);
- if(scope==='splash-mode'){field('splash_mode').value=settings.display?.splash_mode||'theme';toggleSplashSourceUI()}
+ if(scope==='splash-mode'){field('splash_mode').value=splashSource(settings.display);toggleSplashSourceUI()}
  if(scope==='app-background'){field('app_background_source').value=settings.display?.app_background_source||'theme';field('app_background_id').value=settings.display?.app_background_id||'';field('app_background_adjustment').value=String(settings.display?.app_background_adjustment!==undefined?settings.display.app_background_adjustment:(settings.display?.app_background_dim!==undefined?-settings.display.app_background_dim:0));toggleAppBackgroundUI()}
  if(scope==='rfid-enabled')field('rfid_enabled').checked=!!settings.rfid?.enabled;
  if(scope==='bluetooth')field('bluetooth_enabled').checked=!!settings.bluetooth?.enabled;
@@ -3301,7 +3335,7 @@ async function persistSettingsScope(scope,button=null,automatic=false){
    if(scope==='clock-format'){field('clock_format').value=settings.display?.clock_format||'24h';syncClockFormatPreview()}
    if(scope==='content-display'){field('content_display_mode').value=settings.content_display?.mode||'vertical';field('content_search_enabled').checked=!!settings.content_display?.search_enabled;updateContentDisplayPreview()}
    if(scope==='effects')fillEffects(settings.display);
-   if(scope==='splash-mode'){field('splash_mode').value=settings.display?.splash_mode||'theme';toggleSplashSourceUI();await loadSplashStatus()}
+   if(scope==='splash-mode'){field('splash_mode').value=splashSource(settings.display);toggleSplashSourceUI();await loadSplashStatus()}
    if(scope==='app-background'){field('app_background_source').value=settings.display?.app_background_source||'theme';field('app_background_id').value=settings.display?.app_background_id||'';field('app_background_adjustment').value=String(settings.display?.app_background_adjustment!==undefined?settings.display.app_background_adjustment:(settings.display?.app_background_dim!==undefined?-settings.display.app_background_dim:0));toggleAppBackgroundUI()}
    if(scope==='spotify'){
     field('spotify_country').value=settings.providers?.spotify?.country||'DE';
@@ -3483,6 +3517,19 @@ function renderRFIDAssignControl(container,targetType,targetId,rfidEnabled,canBi
  container.append(wrap);
  refresh();
 }
+// The number of every release: the one in the title when nearly all titles
+// have one ("Folge 12", "012/…"), or else the place by release date, 1 being
+// the oldest. A release without a number has none in the first case.
+function spotifyReleaseNumbers(items){
+ const word=/(?:^|[^\p{L}])(?:folge|teil|episode|ep\.?|nr\.?|no\.?|vol\.?|volume|band|kapitel|chapter|episodio|cap[ií]tulo|épisode|tome|puntata|aflevering|deel|avsnitt|del)\s*0*(\d{1,4})(?!\d)/iu;
+ const lead=/^\s*0*(\d{1,3})\s*(?:[:\/.–-]|\s–)/u,slash=/(?:^|\s)0*(\d{1,4})\s*\//u;
+ const inTitle=item=>{const hit=word.exec(item.name)||lead.exec(item.name)||slash.exec(item.name);return hit?Number(hit[1]):0};
+ const numbers=new Map(items.map(item=>[item.id,inTitle(item)]));
+ const numbered=[...numbers.values()].filter(Boolean).length;
+ if(items.length&&numbered>=items.length*.8)return {byTitle:true,numbers};
+ const sorted=items.map((item,index)=>({item,index})).sort((a,b)=>String(a.item.release_date||'9999').localeCompare(String(b.item.release_date||'9999'))||a.index-b.index);
+ return {byTitle:false,numbers:new Map(sorted.map(({item},index)=>[item.id,index+1]))};
+}
 // User-owned artist exclusions are edited against cached releases only.
 // No Spotify Web API request is made when this dialog is opened or filtered.
 async function openSpotifyReleasesDialog(artistID,artistName,contentID){
@@ -3508,6 +3555,13 @@ async function openSpotifyReleasesDialog(artistID,artistName,contentID){
  const onlySelected=document.createElement('input');onlySelected.type='checkbox';
  const modeText=document.createElement('span');modeText.textContent=t('spotify_releases_only_selected','Nur ausgewählte Alben verwenden (keine weiteren automatisch laden)');
  modeLabel.append(onlySelected,modeText);dialog.append(modeLabel);
+ const rangeRow=document.createElement('div');rangeRow.className='spotify-releases-actions';
+ const rangeField=(key,fallback)=>{const label=document.createElement('label');const input=document.createElement('input');input.type='number';input.min='1';input.max='9999';input.inputMode='numeric';input.style.width='6em';label.append(document.createTextNode(t(key,fallback)+' '),input);rangeRow.append(label);return input};
+ const rangeFrom=rangeField('spotify_releases_from','Folge von'),rangeTo=rangeField('spotify_releases_to','bis');
+ const rangeApply=document.createElement('button');rangeApply.type='button';rangeApply.textContent=t('spotify_releases_range','Bereich übernehmen');
+ rangeRow.append(rangeApply);
+ const rangeHint=document.createElement('p');rangeHint.className='hint';
+ dialog.append(rangeRow,rangeHint);
  const list=document.createElement('div');list.className='spotify-releases-list';dialog.append(list);
  backdrop.append(dialog);document.body.append(backdrop);
  backdrop.addEventListener('click',e=>{if(e.target===backdrop)backdrop.remove()});
@@ -3519,12 +3573,12 @@ async function openSpotifyReleasesDialog(artistID,artistName,contentID){
  const hidden=item=>onlySelectedActive()? !keys(item).some(key=>excluded.has('allow:'+key)) : keys(item).some(key=>excluded.has(key));
  const save=async next=>{
   if(busy)return false;
-  busy=true;actions.querySelectorAll('button').forEach(button=>button.disabled=true);list.style.pointerEvents='none';
+  busy=true;actions.querySelectorAll('button').forEach(button=>button.disabled=true);rangeApply.disabled=true;list.style.pointerEvents='none';
   try{
    await request(api,{method:'PUT',body:JSON.stringify({excluded:[...next]})});
    excluded=next;return true
   }catch(e){message(e.message,true);return false}
-  finally{busy=false;actions.querySelectorAll('button').forEach(button=>button.disabled=false);list.style.pointerEvents=''}
+  finally{busy=false;actions.querySelectorAll('button').forEach(button=>button.disabled=false);rangeApply.disabled=false;list.style.pointerEvents=''}
  };
  const render=()=>{
   list.replaceChildren();
@@ -3560,7 +3614,26 @@ async function openSpotifyReleasesDialog(artistID,artistName,contentID){
    };
    row.append(name,checkbox);list.append(row)
   });
-  list.append(note)
+  list.append(note);
+  rangeRow.hidden=rangeHint.hidden=!data.items.length;
+  rangeHint.textContent=(spotifyReleaseNumbers(data.items).byTitle?t('spotify_releases_range_title','Es zählt die Nummer im Titel; Alben ohne Nummer werden abgeschaltet.'):t('spotify_releases_range_date','Es zählt die Reihenfolge nach Erscheinungsdatum, 1 ist das älteste Album.'))
+   +' '+t('spotify_releases_range_hint','Ohne „bis“ kommen neue Folgen weiter von selbst dazu, mit „bis“ nicht mehr.');
+ };
+ rangeApply.onclick=async()=>{
+  const from=Number(rangeFrom.value)||1,to=rangeTo.value===''?Infinity:Number(rangeTo.value);
+  if(from<1||!(to>=from)){message(t('spotify_releases_range_wrong','„bis“ muss mindestens so groß sein wie „von“.'),true);return}
+  const {numbers}=spotifyReleaseNumbers(data.items),inside=item=>{const n=numbers.get(item.id);return n>=from&&n<=to};
+  if(!data.items.some(inside)){message(t('spotify_releases_no_matches','Keine passenden Veröffentlichungen.'),true);return}
+  const next=new Set();
+  if(to!==Infinity)next.add('only-selected');
+  for(const item of data.items){
+   if(to!==Infinity){if(inside(item))keys(item).forEach(key=>next.add('allow:'+key))}
+   else if(!inside(item)){
+    next.add(item.id);
+    if(item.id.startsWith('ctx-'))keys(item).filter(key=>key.startsWith('title-')).forEach(key=>next.add(key));
+   }
+  }
+  if(await save(next))render()
  };
  const bulk=async activate=>{
   const next=new Set(excluded);
@@ -6455,7 +6528,7 @@ function showView(name,subview=''){
  if(name==='mqtt')void loadMQTTSettings();
  if(name==='telegram')void loadTelegramSettings();
  if(name==='profiles'){syncProfileAccess();void loadParentProfiles();}
- if(name==='providers'&&requestedSubview==='gallery'){void loadGalleryImmichStatus();void loadGalleryNextcloud()}
+ if(name==='providers'&&requestedSubview==='gallery'){void loadGalleryUpload();void loadGalleryImmichStatus();void loadGalleryNextcloud()}
  document.querySelectorAll('[data-admin-view]').forEach(view=>view.hidden=view.dataset.adminView!==name);
  const activeSubview=name==='settings'
   ?(document.querySelector('[data-admin-view="settings"]').dataset.activeSubview=requestedSubview,
@@ -6637,6 +6710,7 @@ field('parental_schedule_enabled').addEventListener('change',toggleParentalUI);
 field('parental_daily_limits_enabled').addEventListener('change',toggleParentalUI);
 field('parental_sleep_release_mode').addEventListener('change',toggleParentalUI);
 field('parental_game_limits_enabled').addEventListener('change',toggleParentalUI);
+$('display-night-place-search')?.addEventListener('click',()=>void searchNightPlace());
 $('display-add-night-window')?.addEventListener('click',()=>{displayNightWindows.push({enabled:true,weekdays:['mon','tue','wed','thu','fri','sat','sun'],start:'20:00',end:'07:00'});renderDisplayNightWindows();toggleDisplayPowerUI()});
 $('idle-add-playing')?.addEventListener('click',()=>addIdleStep('playing'));
 $('idle-add-stopped')?.addEventListener('click',()=>addIdleStep('stopped'));
@@ -10757,16 +10831,62 @@ async function loadGalleryImmichAlbums(){
  try{
   const result=await request('/api/admin/gallery/immich/albums');
   el.replaceChildren();
-  for(const album of result.albums||[]){
+  const listed=new Set();
+  const heading=(value)=>{const h=document.createElement('strong');h.textContent=value;el.append(h)};
+  const hint=(value)=>{const p=document.createElement('p');p.className='hint';p.textContent=value;el.append(p)};
+  const choice=(id,name,checked,before)=>{
    const label=document.createElement('label');label.className='toggle';
    const input=document.createElement('input');input.type='checkbox';
-   input.dataset.immichAlbum=album.id;
-   input.checked=selected.has(album.id);
+   input.dataset.immichAlbum=id;
+   input.checked=checked;
    const text=document.createElement('span');
-   text.textContent=album.albumName+' ('+album.assetCount+')';
-   label.append(input,text);el.append(label);
+   text.textContent=name;
+   label.append(input,text);
+   if(before)before.before(label);else el.append(label);
+   listed.add(id);
+   return input;
+  };
+  for(const album of result.albums||[])choice(album.id,album.albumName+' ('+album.assetCount+')',selected.has(album.id));
+  if(!(result.albums||[]).length)hint(t('gallery_immich_empty','Keine Alben gefunden.'));
+  heading(t('gallery_immich_more','Favoriten, Erinnerungen und Personen'));
+  choice('favorites',t('gallery_immich_favorites','Favoriten (Fotos mit Herz)'),selected.has('favorites'));
+  if(result.memories_allowed||selected.has('memories'))choice('memories',t('gallery_immich_memories','Erinnerungen (heute vor einem Jahr und früher)'),selected.has('memories'));
+  if(!result.memories_allowed)hint(t('gallery_immich_memories_missing','Für Erinnerungen fehlt dem API-Key das Recht memory.read.'));
+  const people=result.people||[];
+  const names=new Map(people.map(person=>[person.id,person.name]));
+  for(const person of people)choice('people-'+person.id,person.name,selected.has('people-'+person.id));
+  // Chosen earlier: several people together, or someone Immich no longer lists.
+  for(const id of selected){
+   if(listed.has(id)||!id.startsWith('people-'))continue;
+   choice(id,id.slice(7).split('_').map(person=>names.get(person)||t('gallery_immich_person_unknown','Unbekannte Person')).join(' & '),true);
   }
-  if(!(result.albums||[]).length)el.textContent=t('gallery_immich_empty','Keine Alben gefunden.');
+  if(!result.people_allowed)hint(t('gallery_immich_people_missing','Für Personen fehlt dem API-Key das Recht person.read.'));
+  else if(!people.length)hint(t('gallery_immich_people_empty','Keine Personen mit Namen gefunden. Namen vergibst du in Immich.'));
+  if(people.length>1){
+   const row=document.createElement('div');row.className='toolbar';
+   const selects=[0,1,2].map(index=>{
+    const select=document.createElement('select');
+    select.setAttribute('aria-label',t('gallery_immich_together','Gemeinsames Album')+' '+(index+1));
+    select.append(new Option('–',''));
+    for(const person of people)select.append(new Option(person.name,person.id));
+    row.append(select);
+    return select;
+   });
+   const add=document.createElement('button');add.type='button';
+   add.textContent=t('gallery_immich_together_add','Gemeinsames Album hinzufügen');
+   add.addEventListener('click',()=>{
+    const ids=[...new Set(selects.map(select=>select.value).filter(Boolean))];
+    if(ids.length<2){message(t('gallery_immich_together_two','Bitte mindestens zwei Personen wählen.'),true);return}
+    // The same people in another order are the same album.
+    const same=Array.from(el.querySelectorAll('input[data-immich-album^="people-"]')).find(input=>input.dataset.immichAlbum.slice(7).split('_').sort().join()===[...ids].sort().join());
+    const input=same||choice('people-'+ids.join('_'),ids.map(id=>names.get(id)).join(' & '),false,row);
+    if(!input.checked){input.checked=true;input.dispatchEvent(new Event('change',{bubbles:true}))}
+    for(const select of selects)select.value='';
+   });
+   row.append(add);
+   hint(t('gallery_immich_together_hint','Ein gemeinsames Album zeigt die Fotos, auf denen zwei oder drei Personen zusammen sind.'));
+   el.append(row);
+  }
  }catch(err){el.textContent=err.message;message(err.message,true)}
 }
 
@@ -10918,6 +11038,16 @@ async function copyBugReportField(input){
 }
 $('diagnostics-copy-version').addEventListener('click',()=>void copyBugReportField($('diagnostics-report-version')));
 $('diagnostics-copy-hardware').addEventListener('click',()=>void copyBugReportField($('diagnostics-report-hardware')));
+$('fact-sheet-copy').addEventListener('click',async()=>{
+ const button=$('fact-sheet-copy'),sheet=$('fact-sheet-text');
+ button.disabled=true;$('diagnostics-copy-state').textContent='';
+ try{
+  const {text}=await request('/api/admin/diagnostics/fact-sheet',{cache:'no-store'});
+  sheet.value=text;sheet.hidden=false;
+  await copyBugReportField(sheet)
+ }catch(e){$('diagnostics-copy-state').textContent=e.message}
+ finally{button.disabled=false}
+});
 
 // Guided bug reports: no background upload, all data remain in a user-downloaded ZIP.
 $('quick-diagnostics')?.addEventListener('click',()=>navigateAdmin('maintenance','diagnostics'));
