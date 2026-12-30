@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -240,5 +241,28 @@ func TestGalleryKeepsPhotosForWhenTheServerIsAway(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(a.NASIndexDir, "gallery-offline")); !os.IsNotExist(err) {
 		t.Fatal("switching off keeps the copies:", err)
+	}
+}
+
+func TestGalleryKeptPathTakesOnlyKnownSources(t *testing.T) {
+	a := &API{NASIndexDir: "/data"}
+	for _, id := range galleryOnlineIDs {
+		u, err := url.Parse("/api/gallery/" + id + "/image/..%2F..%2Fetc/x?sig=1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		folder, name := a.galleryKeptPath(u)
+		if filepath.Dir(folder) != "/data/gallery-offline/"+id || len(filepath.Base(folder)) != 32 || len(name) != 32 {
+			t.Errorf("%s: folder %q, name %q", id, folder, name)
+		}
+	}
+	for _, address := range []string{"/api/gallery/../image/a/b", "/api/gallery/%2e%2e/image/a/b", "/api/gallery/other/image/a/b", "/api/gallery//image/a/b", "/api/gallery/immich/image", "/etc/passwd"} {
+		u, err := url.Parse(address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if folder, name := a.galleryKeptPath(u); folder != "" || name != "" {
+			t.Errorf("%s: folder %q, name %q", address, folder, name)
+		}
 	}
 }

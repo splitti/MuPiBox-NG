@@ -40,6 +40,10 @@ var galleryOfflinePause = time.Second
 
 var galleryOfflineSizes = []int{0, 250, 500, 1000, 2000, 5000}
 
+// galleryOnlineIDs are the services whose photos can be kept. Only these names
+// become part of a path, never the text of an address.
+var galleryOnlineIDs = []string{"immich", "nextcloud", "photoprism", "synology", "icloud"}
+
 type galleryOfflineRuntime struct {
 	mu      sync.Mutex
 	round   int // counts the changes of the setting; a run of an older one ends
@@ -168,14 +172,18 @@ func (a *API) galleryOfflineLimit() int64 {
 // the gallery is kept: /api/gallery/<source>/<album|image>/<album>/...
 func (a *API) galleryKeptPath(u *url.URL) (folder, name string) {
 	part := strings.Split(strings.TrimPrefix(u.EscapedPath(), "/api/gallery/"), "/")
-	if len(part) < 3 || !gallerySafeName(part[0]) {
+	if len(part) < 3 {
+		return "", ""
+	}
+	source := slices.Index(galleryOnlineIDs, part[0])
+	if source < 0 {
 		return "", ""
 	}
 	hash := func(text string) string {
 		sum := sha256.Sum256([]byte(text))
 		return hex.EncodeToString(sum[:16])
 	}
-	return filepath.Join(a.galleryOfflineDir(), part[0], hash(part[2])), hash(u.EscapedPath() + "?" + u.Query().Encode())
+	return filepath.Join(a.galleryOfflineDir(), galleryOnlineIDs[source], hash(part[2])), hash(u.EscapedPath() + "?" + u.Query().Encode())
 }
 
 func (a *API) galleryKeptFile(address string) (string, int64, bool) {
