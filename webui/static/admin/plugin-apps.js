@@ -202,6 +202,8 @@
     const query=catalogQuery.trim().toLocaleLowerCase();
     return !query||[app.name,app.description,app.author,app.id].some(value=>String(value||'').toLocaleLowerCase().includes(query));
   }
+  // The page "Theme" opens the store with only the themes in it.
+  window.mupiStoreView=group=>{catalogCategory=group;catalogView='all';catalogQuery='';const search=byId('plugin-apps-search');if(search)search.value=''};
   // Themes are offered here; which one the box shows is chosen under Appearance.
   const themeEntries=()=>catalogThemes.catalog.map(pack=>({...pack,theme:true}));
   const localOf=app=>app.theme?catalogThemes.installed.find(item=>item.id===app.id):catalogInstalled.find(item=>item.id===app.id);
@@ -924,13 +926,17 @@
   function themeCard(pack){
     const local=localOf(pack);
     const {card,info}=cardShell(pack);
+    const preview=window.mupiThemePreview;
+    if(preview)card.querySelector('.plugin-catalog-artwork')?.replaceWith(preview.thumb(
+      {id:pack.id,name:pack.name,pack:local,description:pack.description},'player',
+      ()=>[{label:action.textContent,primary:true,run:()=>action.click()}]));
     const outdated=local&&versionCompare(local.version,pack.version)<0;
     info.append(element('small',local&&!outdated?tx('store_theme_installed','Installed'):'','store-state'));
     const actions=element('div',null,'plugin-app-actions');
-    const action=element('button',!local?ct('install'):outdated?ct('update'):tx('store_theme_choose','Choose under Appearance'),'primary store-primary');
+    const action=element('button',!local?ct('install'):outdated?ct('update'):tx('store_theme_choose','Use theme'),'primary store-primary');
     action.type='button';
     action.addEventListener('click',()=>{
-      if(local&&!outdated){navigateAdmin('box','theme');return}
+      if(local&&!outdated){window.mupiThemes.choose(pack.id);navigateAdmin('box','theme');return}
       void runAction(action,async()=>{
         await window.mupiThemes.install(pack);
       });

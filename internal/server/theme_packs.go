@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -31,6 +32,17 @@ func themePackManager() *themepacks.Manager {
 	}
 	x, _ := themeManagers.LoadOrStore(root, &themepacks.Manager{Root: root})
 	return x.(*themepacks.Manager)
+}
+
+func (a *API) removeThemeNightRule(id string) error {
+	settings, err := a.currentSettings()
+	if err != nil {
+		return err
+	}
+	rules := maps.Clone(settings.ThemeNightOverrides)
+	delete(rules, id)
+	settings.ThemeNightOverrides = rules
+	return a.Store.SaveBoxSettings(settings)
 }
 
 func (a *API) registerCommunityThemeRoutes(mux *http.ServeMux) {
@@ -226,8 +238,8 @@ func (a *API) registerCommunityThemeRoutes(mux *http.ServeMux) {
 			problem(w, http.StatusConflict, fmt.Errorf("switch to another theme before removing the active theme"))
 			return
 		}
-		for _, rule := range settings.ThemeNightOverrides {
-			if rule.DayTheme == id || rule.NightTheme == id {
+		for owner, rule := range settings.ThemeNightOverrides {
+			if owner != id && (rule.DayTheme == id || rule.NightTheme == id) {
 				problem(w, http.StatusConflict, fmt.Errorf("remove the theme from day/night assignments before uninstalling"))
 				return
 			}
@@ -239,6 +251,14 @@ func (a *API) registerCommunityThemeRoutes(mux *http.ServeMux) {
 				problem(w, 400, err)
 			}
 			return
+		}
+		// The rule of a removed theme cannot be reached in the admin any more,
+		// but would keep its day and night themes from being uninstalled.
+		if _, ok := settings.ThemeNightOverrides[id]; ok && a.Store != nil {
+			if err := a.removeThemeNightRule(id); err != nil {
+				problem(w, 500, err)
+				return
+			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})

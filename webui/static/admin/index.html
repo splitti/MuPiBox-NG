@@ -62,7 +62,8 @@
 <script src="/admin/store-model.js"></script>
 <script src="/admin/plugin-apps.js" defer></script>
 <script src="/admin/app-security.js" defer></script>
-<script src="/admin/theme-packs.js?v=4" defer></script>
+<script src="/admin/theme-preview.js" defer></script>
+<script src="/admin/theme-packs.js?v=5" defer></script>
 <script src="/admin/community-integrations.js" defer></script>
 <script src="/admin/telemetry.js" defer></script>
 <script src="/admin/notice-settings.js" defer></script>
@@ -343,28 +344,39 @@
  <fieldset><legend data-i18n="system_access_title">Systemzugang (SSH / Konsole)</legend><p class="hint" data-i18n="system_access_hint">Ändert das Linux-Passwort für root, dietpi oder beide Konten. Das Passwort wird nicht in MuPiBox gespeichert.</p><p id="system-password-protection-hint" class="warning-inline" data-i18n="system_access_requires_admin">Zum Ändern von Systempasswörtern muss zuerst ein Admin-Passwort gesetzt werden.</p><label><span data-i18n="system_access_account">Konto</span><select id="system-password-account"><option value="both" data-i18n="system_access_both">Beide (root + dietpi)</option><option value="root">root</option><option value="dietpi">dietpi</option></select></label><label><span data-i18n="system_access_new_password">Neues Systempasswort</span><input id="system-password-new" type="password" autocomplete="new-password" minlength="8" maxlength="100"></label><label><span data-i18n="system_access_confirm_password">Systempasswort wiederholen</span><input id="system-password-confirm" type="password" autocomplete="new-password" minlength="8" maxlength="100"></label><p class="hint" data-i18n="system_access_password_rules">8–100 Zeichen. Doppelpunkte und Zeilenumbrüche sind nicht zulässig.</p><div class="toolbar"><button id="save-system-password" class="primary" type="button" data-i18n="system_access_save">Systempasswort ändern</button></div></fieldset>
 
  <fieldset id="theme-settings"><legend data-i18n="theme">Theme</legend>
-  <label><span data-i18n="theme">Theme</span><select name="theme"><option value="modern-dark">Modern Dark</option><option value="pulse">Pulse</option><option value="arcade-8bit">Commodore Retro (8-Bit)</option><option value="block-world">Block World</option><option value="mupi-kids">MuPi Kids</option><option value="ark-storybook">Pirate Cove · Storybook</option><option value="space">Space Explorer</option><option value="magic">Magic</option><option value="dino">Dino Jungle</option><option value="neon-arcade">Neon Arcade</option><option value="neon-grid">Neon Grid Classic</option><option value="neon-grid-red">Neon Grid Red</option><option value="lcars">LCARS</option><option value="dreamy-pastel">Dreamy Pastel</option><option value="kawaii-pop">Kawaii Pop</option><option value="fairy-garden">Fairy Garden</option><option value="moonwalk">Moonwalk</option><option value="web-hero">Web Hero</option><option value="night-guardian">Night Guardian</option><option value="football">Football</option><option value="classic" data-i18n="terminal_font_classic">Classic</option><option value="ocean">Ocean Explorer</option><option value="vinyl">Retro Radio</option><option value="rainbow">Rainbow</option><option value="custom">Custom Theme</option></select></label>
-  <p class="hint" id="community-theme-selection-hint" data-i18n="community_theme_selection_hint">Community-Themes können unter Inhalte &amp; Dienste → Provider &amp; Dienste → Community-Apps / Plugins installiert werden.</p>
-  <div id="theme-night-settings" class="community-home-category" data-admin-no-dirty hidden>
-   <h3 data-i18n="theme_night_title">Tag- und Nachtansicht</h3>
-   <p class="hint" data-i18n="theme_night_hint">Gilt nur für dieses Theme und wird ohne Neustart übernommen.</p>
-   <label><span data-i18n="theme_night_mode">Umschaltung</span><select id="theme-night-mode"><option value="auto" data-i18n="theme_night_auto">Automatisch nach Uhrzeit</option><option value="day" data-i18n="theme_night_day">Immer Tag</option><option value="night" data-i18n="theme_night_night">Immer Nacht</option></select></label>
-   <details id="theme-night-custom-combination" class="custom-theme-section">
-    <summary data-i18n="theme_night_custom_combination">Erweitert: eigene Theme-Kombination</summary>
-    <p class="hint" data-i18n="theme_night_custom_hint">Standardmäßig werden die zusammengehörigen Tag- und Nachtvarianten dieses Themes verwendet. Optional kannst du sie durch andere installierte Themes ersetzen.</p>
-   <label><span data-i18n="theme_night_day_theme">Theme am Tag</span><select id="theme-night-day-theme"></select></label>
-   <label><span data-i18n="theme_night_night_theme">Theme in der Nacht</span><select id="theme-night-night-theme"></select></label>
-   </details>
-   <label><span data-i18n="theme_night_from">Nacht beginnt</span><input id="theme-night-from" type="time" required></label>
-   <label><span data-i18n="theme_night_until">Tag beginnt</span><input id="theme-night-until" type="time" required></label>
-   <label class="toggle"><input id="theme-night-quiet" type="checkbox"><span data-i18n="theme_night_quiet">Nachtansicht auch bei aktiver Ruhezeit</span></label>
-   <div class="toolbar"><button type="button" class="primary" id="theme-night-save" data-i18n="save">Speichern</button><button type="button" id="theme-night-reset" data-i18n="theme_night_reset">Theme-Vorgaben wiederherstellen</button></div>
+  <label><span data-i18n="theme">Theme</span><select name="theme"><option value="modern-dark">Modern Dark</option><option value="pulse">Pulse</option><option value="arcade-8bit">Commodore Retro (8-Bit)</option><option value="block-world">Block World</option><option value="mupi-kids">MuPi Kids</option><option value="ark-storybook">Pirate Cove · Storybook</option><option value="space">Space Explorer</option><option value="magic">Magic</option><option value="dino">Dino Jungle</option><option value="neon-arcade">Neon Arcade</option><option value="neon-grid">Neon Grid Classic</option><option value="neon-grid-red">Neon Grid Red</option><option value="lcars">LCARS</option><option value="dreamy-pastel">Dreamy Pastel</option><option value="kawaii-pop">Kawaii Pop</option><option value="fairy-garden">Fairy Garden</option><option value="moonwalk">Moonwalk</option><option value="web-hero">Web Hero</option><option value="night-guardian">Night Guardian</option><option value="football">Football</option><option value="classic">Classic</option><option value="ocean">Ocean Explorer</option><option value="vinyl">Retro Radio</option><option value="rainbow">Rainbow</option><option value="custom">Custom Theme</option></select></label>
+  <div id="theme-pictures" class="theme-pictures" data-admin-no-dirty></div>
+  <div id="theme-night-settings" class="community-home-category" data-admin-no-dirty>
+   <h3 data-i18n="theme_night_title">Tag und Nacht</h3>
+   <label><span data-i18n="theme_night_night_theme">In der Nacht</span><select id="theme-night-night-theme"></select></label>
+   <p class="hint" data-i18n="theme_night_hint">Jedes Theme kann nachts durch ein anderes ersetzt werden. Die Wahl gehört zum oben gewählten Theme und gilt sofort.</p>
+   <div id="theme-night-details" hidden>
+    <div class="theme-night-times">
+     <label><span data-i18n="theme_night_from">Nacht beginnt</span><input id="theme-night-from" type="time" required></label>
+     <label><span data-i18n="theme_night_until">Tag beginnt</span><input id="theme-night-until" type="time" required></label>
+    </div>
+    <label class="toggle"><input id="theme-night-quiet" type="checkbox"><span data-i18n="theme_night_quiet">Nachtansicht auch bei aktiver Ruhezeit</span></label>
+    <details id="theme-night-custom-combination" class="custom-theme-section">
+     <summary data-i18n="theme_night_custom_combination">Erweitert</summary>
+     <label><span data-i18n="theme_night_mode">Umschaltung</span><select id="theme-night-mode"><option value="auto" data-i18n="theme_night_auto">Automatisch nach Uhrzeit</option><option value="day" data-i18n="theme_night_day">Immer Tag</option><option value="night" data-i18n="theme_night_night">Immer Nacht</option></select></label>
+     <label><span data-i18n="theme_night_day_theme">Theme am Tag</span><select id="theme-night-day-theme"></select></label>
+     <p class="hint" data-i18n="theme_night_custom_hint">Am Tag gilt das oben gewählte Theme. Hier kannst du stattdessen ein anderes festlegen.</p>
+    </details>
+    <div class="toolbar"><button type="button" id="theme-night-reset" data-i18n="theme_night_reset">Theme-Vorgaben wiederherstellen</button></div>
+   </div>
    <p id="theme-night-status" class="hint" role="status"></p>
   </div>
+  <details id="theme-gallery" class="custom-theme-section" data-admin-no-dirty>
+   <summary data-i18n="theme_gallery_title">Alle Themes mit Bild ansehen</summary>
+   <div id="theme-gallery-grid" class="theme-gallery-grid"></div>
+  </details>
+  <div class="toolbar"><button type="button" id="theme-open-store" data-i18n="theme_more_store">Weitere Themes im Community-Store</button></div>
   <div class="status-icons-choice"><strong data-i18n="status_icons_title">Symbole in der Statusleiste</strong>
    <div class="status-icons-grid"><label class="toggle"><input type="checkbox" name="status_icon_volume" data-status-icon="volume" checked> <span data-i18n="status_icon_volume">Lautstärke</span></label><label class="toggle"><input type="checkbox" name="status_icon_wifi" data-status-icon="wifi" checked> <span data-i18n="status_icon_wifi">WLAN</span></label><label class="toggle"><input type="checkbox" name="status_icon_bluetooth" data-status-icon="bluetooth" checked> <span data-i18n="status_icon_bluetooth">Bluetooth</span></label><label class="toggle"><input type="checkbox" name="status_icon_battery" data-status-icon="battery" checked> <span data-i18n="status_icon_battery">Akku</span></label><label class="toggle"><input type="checkbox" name="status_icon_clock" data-status-icon="clock" checked> <span data-i18n="status_icon_clock">Uhrzeit</span></label><label class="toggle"><input type="checkbox" name="status_power"> <span data-i18n="status_icon_power">Switch off (needs the sleep timer PIN)</span></label></div>
    <small class="hint" data-i18n="status_icons_hint">Wird sofort übernommen. Ausgeblendete Symbole lassen sich auch nicht mehr antippen (Ansage, langes Drücken). Bluetooth und Akku erscheinen nur, wenn vorhanden.</small>
   </div>
+  <details id="theme-mockup" class="custom-theme-section">
+  <summary data-i18n="theme_mockup_title">Nachgestellte Vorschau mit Statussymbolen und Hochformat</summary>
   <div class="theme-preview-label"><strong data-i18n="custom_theme_live_preview">Vorschau</strong><small data-i18n="custom_theme_live_preview_hint">So wirkt das ausgewählte Theme auf der Box. Beim eigenen Theme reagiert die Vorschau sofort auf deine Änderungen.</small></div>
   <label><span data-i18n="display_layout_mode">Oberflächenformat</span><select id="theme-preview-orientation"><option value="landscape" data-i18n="display_preview_landscape">Querformat</option><option value="portrait" data-i18n="display_preview_portrait">Hochformat</option></select></label>
   <div id="theme-preview" class="theme-preview" data-theme="modern-dark" aria-hidden="true">
@@ -380,6 +392,7 @@
    </div>
    <div class="tp-bar"><span class="tp-play">▶</span><span class="tp-now"><strong data-i18n="theme_preview_now_playing">Jetzt läuft</strong><small data-i18n="theme_preview_artist">Künstler</small></span><span class="tp-track"><span></span></span><span class="tp-time">1:42</span></div>
   </div>
+  </details>
   <div id="custom-theme-editor" class="custom-theme-editor" hidden>
    <div class="guide recommended"><strong data-i18n="custom_theme_title">Eigenes Theme</strong><span data-i18n="custom_theme_hint">Passe immer nur einen Bereich an. Die kleinen Beispiele und die Live-Vorschau zeigen sofort, was sich verändert.</span></div>
    <div class="custom-theme-template">

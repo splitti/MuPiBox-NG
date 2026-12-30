@@ -966,6 +966,10 @@ function resolve(id, custom) {
  // No untrusted QML/JavaScript is evaluated. The host has already checked
  // every override and asset path before returning the theme document.
 // Host-validated HH:MM endpoints; start inclusive, end exclusive, box-local time.
+// Built-in themes have no dot in their ID. Their day/night rule is stored
+// under a prefix, because versions before 1.2.1-test.9 only accept dotted keys.
+function nightRuleKey(id) { return id && id.indexOf(".") === -1 ? "builtin." + id : id }
+
 function isNight(rule, minute, quiet) {
     if (rule.mode === "day") return false
     if (rule.mode === "night") return true

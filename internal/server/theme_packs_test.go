@@ -194,11 +194,34 @@ func TestCommunityThemeAdminLifecycle(t *testing.T) {
 		t.Fatalf("missing theme accepted %d %s", r.Code, r.Body)
 	}
 	settings.Theme = "modern-dark"
+	night := store.ThemeNightSettings{Mode: "auto", From: "19:00", Until: "07:00", DuringQuietTime: true}
+	used := night
+	used.NightTheme = "community.test-theme"
+	own := night
+	own.NightTheme = "ocean"
+	// Built-in themes use a dotted key, which older versions accept too.
+	settings.ThemeNightOverrides = map[string]store.ThemeNightSettings{"builtin.modern-dark": used, "community.test-theme": own}
+	payload, _ = json.Marshal(settings)
+	if r = call("PUT", "/api/admin/settings", payload, cookie, "application/json"); r.Code != 200 {
+		t.Fatalf("night theme %d %s", r.Code, r.Body)
+	}
+	if r = call("DELETE", "/api/admin/themes/community.test-theme", nil, cookie, ""); r.Code != 409 {
+		t.Fatalf("night theme of another theme removed %d %s", r.Code, r.Body)
+	}
+	used.NightTheme = "rainbow"
+	settings.ThemeNightOverrides["builtin.modern-dark"] = used
 	payload, _ = json.Marshal(settings)
 	if r = call("PUT", "/api/admin/settings", payload, cookie, "application/json"); r.Code != 200 {
 		t.Fatalf("reset theme %d %s", r.Code, r.Body)
 	}
 	if r = call("DELETE", "/api/admin/themes/community.test-theme", nil, cookie, ""); r.Code != 204 {
 		t.Fatalf("delete %d %s", r.Code, r.Body)
+	}
+	saved, _, err := db.LoadBoxSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, kept := saved.ThemeNightOverrides["community.test-theme"]; kept || saved.ThemeNightOverrides["builtin.modern-dark"].NightTheme != "rainbow" {
+		t.Fatalf("day/night rules after removal: %v", saved.ThemeNightOverrides)
 	}
 }

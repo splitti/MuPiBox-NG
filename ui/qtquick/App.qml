@@ -429,7 +429,7 @@ Item {
     property string uiSize: "large"
     property string themeName: "modern-dark"
     property string configuredThemeName: ""
-    readonly property var scheduledThemeRule: themeNightOverrides[configuredThemeName] || null
+    readonly property var scheduledThemeRule: themeNightOverrides[ThemeDefs.nightRuleKey(configuredThemeName)] || null
     readonly property bool scheduledThemeNight: scheduledThemeRule !== null && ThemeDefs.isNight(scheduledThemeRule, localMinute, parentalControlEnabled && parentalQuietTime)
     readonly property string scheduledThemeName: !configuredThemeName ? "" : (scheduledThemeRule ? ((scheduledThemeNight ? scheduledThemeRule.night_theme : scheduledThemeRule.day_theme) || configuredThemeName) : configuredThemeName)
     onScheduledThemeNameChanged: { if (scheduledThemeName) { themeName=scheduledThemeName; loadCommunityTheme(themeName) } }
@@ -853,9 +853,12 @@ Item {
     property var communityNight: null
     property var themeNightOverrides: ({})
     readonly property var effectiveNightRule: communityNight === null ? null : Object.assign({}, communityNight, themeNightOverrides[themeName] || {})
+    // A theme chosen as the night theme of another one shows its own night
+    // variant; as the day theme of another one it always shows the day variant.
     readonly property bool nightThemeActive: communityThemeID === themeName && communityNight !== null
-        && (!configuredThemeName || configuredThemeName === themeName)
-        && ThemeDefs.isNight(effectiveNightRule, localMinute, parentalControlEnabled && parentalQuietTime)
+        && (!configuredThemeName || configuredThemeName === themeName
+            ? ThemeDefs.isNight(effectiveNightRule, localMinute, parentalControlEnabled && parentalQuietTime)
+            : scheduledThemeNight && scheduledThemeRule.night_theme === themeName)
     readonly property var activeThemeAssets: nightThemeActive
         ? Object.assign({}, communityThemeAssets, communityNight.assets) : communityThemeAssets
     property var themeDef: communityThemeID === themeName
