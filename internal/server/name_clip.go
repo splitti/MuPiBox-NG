@@ -14,7 +14,8 @@ type nameClip struct {
 }
 
 // playNameClip speaks the name of a cover, a category or the clock. A newer
-// one replaces the running one; paused music comes back after the last.
+// one replaces the running one; paused music comes back after the last. With
+// keepMusic the box's own player goes on, quieter while the name is heard.
 func (a *API) playNameClip(path string, keepMusic bool) error {
 	if a.NewAudioBackend == nil {
 		return errors.New("audio backend unavailable")
@@ -39,8 +40,15 @@ func (a *API) playNameClip(path string, keepMusic bool) error {
 		}
 		held.resumePhone = held.resumePhone || next.resumePhone
 	}
+	speakOver := func(speaking bool) {
+		if a.Player != nil {
+			a.Player.SpeakOver(speaking)
+		}
+	}
+	speakOver(keepMusic)
 	backend := a.NewAudioBackend()
 	if err := backend.Load(context.Background(), path, a.currentBoxVolume()); err != nil {
+		speakOver(false)
 		_ = backend.Close()
 		go held.resumeAfter(0)
 		return err
@@ -76,6 +84,7 @@ func (a *API) playNameClip(path string, keepMusic bool) error {
 		defer a.nameClipMu.Unlock()
 		if a.nameClipRunning == clip {
 			a.nameClipRunning = nil
+			speakOver(false)
 			clip.interruption.resumeAfter(0)
 		}
 	}()

@@ -35,8 +35,9 @@ type spotifyStatusResponse struct {
 	// see §4's "do not invent a list" rule.
 	ExternallyOriginated bool   `json:"externally_originated,omitempty"`
 	KnownContentURI      string `json:"known_content_uri,omitempty"`
-	// ContextURI is the album, playlist or show the player reports. The
-	// display's title list follows it, also when a card or button started it.
+	// ContextURI is what the box started or the player reports: an album,
+	// playlist or show. The display's title list follows it, also when a card
+	// or a button started it. See spotifyTitleListContext.
 	ContextURI string `json:"context_uri,omitempty"`
 	// Same names and values as in the box player's status.
 	PlayModes bool   `json:"play_modes,omitempty"`
@@ -79,12 +80,39 @@ func toSpotifyStatusResponse(s spotify.Status) spotifyStatusResponse {
 	return out
 }
 
+// spotifyTitleListContext names the album, playlist or show whose titles
+// belong to a playback the box started. Soloist never reports a context, so
+// the one the box asked for counts (NG#157). Only for the display: status
+// itself stays what the player said.
+func (a *API) spotifyTitleListContext(status spotify.Status) string {
+	a.spotifyProgressMu.Lock()
+	pending, resolved := a.spotifyProgressPendingContext, a.spotifyProgressContext
+	a.spotifyProgressMu.Unlock()
+	if pending != "" {
+		return pending
+	}
+	uri := firstText(status.ContextURI, resolved)
+	kind, id, ok := spotifyContextParts(uri)
+	if !ok || kind != "album" || a.Store == nil || status.Track == nil || status.Track.URI == "" || status.Track.AlbumURI == uri {
+		return uri
+	}
+	contains, known, err := a.Store.SpotifyCachedAlbumContainsTrack(id, status.Track.URI)
+	if err != nil || !known || contains {
+		return uri
+	}
+	// Spotify went on to something else. Only content that was chosen for the
+	// box may be listed; for anything else the display shows no list.
+	return firstText(a.spotifyExternalContent(status), status.Track.URI)
+}
+
 // Spotify reports raw Connect volume, but NG has one accepted box volume.
 // Never expose a rejected activation-volume echo as a UI volume jump.
 func (a *API) spotifyStatusResponse(status spotify.Status) spotifyStatusResponse {
 	response := toSpotifyStatusResponse(status)
 	if status.ExternallyOriginated() {
 		response.KnownContentURI = a.spotifyExternalContent(status)
+	} else if a != nil {
+		response.ContextURI = a.spotifyTitleListContext(status)
 	}
 	if a != nil && a.Player != nil {
 		response.Volume = a.currentBoxVolume()

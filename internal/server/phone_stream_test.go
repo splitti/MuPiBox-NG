@@ -145,6 +145,9 @@ func (p *phoneTools) play(a *API) {
 	links := p.count("pw-link")
 	p.phone(true, "pending", "playing")
 	waitFor(p.t, "the phone to be heard", 5*time.Second, func() bool { return p.count("pw-link") == links+2 && a.nowPlaying().Source == phoneProvider })
+	// Once somebody listens, BlueZ reports the transport as active. A phone that
+	// kept waiting would be connected anew after waitingGrace, and rightly so.
+	p.phone(true, "active", "playing")
 }
 
 func TestPhonePausesTheBoxAndTheBoxThePhone(t *testing.T) {

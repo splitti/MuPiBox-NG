@@ -505,6 +505,7 @@ func run() error {
 	api.StartMuPiHATBatteryMonitor(ctx)
 	api.StartStandbyManager(ctx)
 	api.StartUIWatchdog(ctx)
+	api.StartWiFiWatchdog(ctx)
 	api.StartWLED(ctx)
 	// Route a disconnected selected Bluetooth output back to the local speaker.
 	// Starting after the standby manager lets us distinguish a real disconnect

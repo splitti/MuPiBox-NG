@@ -1135,6 +1135,11 @@
       "mode": 420,
       "path": "ui/qtquick/KenBurnsPhoto.qml"
     },
+    "ui/qtquick/KeyLock.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/KeyLock.qml"
+    },
     "ui/qtquick/ListeningBadge.qml": {
       "input": "source",
       "mode": 420,

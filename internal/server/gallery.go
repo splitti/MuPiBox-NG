@@ -215,6 +215,8 @@ type galleryRuntime struct {
 	video         galleryVideoRuntime
 	photoprism    photoprismRuntime
 	nextcloud     nextcloudRuntime
+	synology      synologyRuntime
+	icloud        icloudRuntime
 }
 
 func gallerySelectedKey(relative string) string {
@@ -1135,6 +1137,8 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 	a.registerGalleryImmichRoutes(mux)
 	a.registerGalleryNextcloudRoutes(mux)
 	a.registerGalleryPhotoprismRoutes(mux)
+	a.registerGallerySynologyRoutes(mux)
+	a.registerGalleryICloudRoutes(mux)
 	a.registerGalleryVideoRoutes(mux)
 	a.registerGalleryLocalRoutes(mux)
 	mux.HandleFunc("GET /api/gallery/albums", func(w http.ResponseWriter, r *http.Request) {
@@ -1175,6 +1179,22 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 			go func() {
 				albums, err := a.galleryPhotoprismAlbums(ctx, cfg)
 				photoprism <- galleryImmichResult{albums: albums, err: err}
+			}()
+		}
+		var synology chan galleryImmichResult
+		if cfg, active := a.synologyActive(); active {
+			synology = make(chan galleryImmichResult, 1)
+			go func() {
+				albums, err := a.gallerySynologyAlbums(ctx, cfg)
+				synology <- galleryImmichResult{albums: albums, err: err}
+			}()
+		}
+		var icloud chan galleryImmichResult
+		if cfg, active := a.icloudActive(); active {
+			icloud = make(chan galleryImmichResult, 1)
+			go func() {
+				albums, err := a.galleryICloudAlbums(ctx, cfg)
+				icloud <- galleryImmichResult{albums: albums, err: err}
 			}()
 		}
 		collectNAS := a.galleryStartNAS(nasFolder, true, videos)
@@ -1230,6 +1250,22 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 			} else {
 				albums = append(albums, result.albums...)
 			}
+		}
+		if synology != nil {
+			if result := <-synology; result.err != nil {
+				unavailable = true
+				warnings = append(warnings, result.err.Error())
+			} else {
+				albums = append(albums, result.albums...)
+			}
+		}
+		if icloud != nil {
+			result := <-icloud
+			if result.err != nil {
+				unavailable = true
+				warnings = append(warnings, result.err.Error())
+			}
+			albums = append(albums, result.albums...)
 		}
 		// The fallback joins the list when a source is unavailable (or there
 		// is nothing at all, unless local photos were deliberately
@@ -1326,6 +1362,10 @@ func (a *API) registerGalleryRoutes(mux *http.ServeMux) {
 				if actual, err := f.Stat(); err == nil && actual.Mode().IsRegular() && os.SameFile(info, actual) && actual.Size() <= galleryFileLimit(name) {
 					w.Header().Set("Cache-Control", "private, max-age=300")
 					w.Header().Set("X-Content-Type-Options", "nosniff")
+					if strings.EqualFold(filepath.Ext(name), ".webp") {
+						writeGalleryPicture(w, r, f) // the display cannot show it
+						return
+					}
 					http.ServeContent(w, r, name, actual.ModTime(), f)
 					return
 				}

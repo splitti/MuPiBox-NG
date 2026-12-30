@@ -274,9 +274,11 @@
   const option=(text,hint,checked)=>{const l=el('label','toggle'),i=el('input');i.type='checkbox';i.checked=checked;l.append(i,el('span','',text));advanced.append(l,el('p','hint',hint));return i};
   const power=option(t('wifi_power_save','Enable Wi-Fi power saving'),t('wifi_power_save_hint',''),control.power_save);
   const deep=String(c.driver||'').startsWith('rtw88')?option(t('rtw88_disable_deep_lps','Disable rtw88 deep power save'),t('rtw88_disable_deep_lps_hint',''),control.disable_rtw88_deep_lps):null;
+  // Only the onboard chip is known to stop answering until a restart.
+  const restart=c.driver==='brcmfmac'?option(t('wifi_watchdog_restart','Restart the box when its Wi-Fi chip no longer answers'),t('wifi_watchdog_restart_hint',''),control.wifi_restart):null;
   advanced.append(button(t('save','Save'),async()=>{
    try{
-    const r=await request('/api/admin/network/preferences',{method:'PUT',body:JSON.stringify({power_save:power.checked,disable_rtw88_deep_lps:deep?deep.checked:control.disable_rtw88_deep_lps})});
+    const r=await request('/api/admin/network/preferences',{method:'PUT',body:JSON.stringify({power_save:power.checked,disable_rtw88_deep_lps:deep?deep.checked:control.disable_rtw88_deep_lps,...(restart?{wifi_restart:restart.checked}:{})})});
     say(r.reboot_required?t('wifi_stability_reboot','Saved. The change counts after a restart.'):tr('saved','Saved.'));refresh()
    }catch(e){say(errorText(e.code||e.message))}
   },'primary'));

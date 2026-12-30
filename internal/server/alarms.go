@@ -225,7 +225,10 @@ const alarmHoldAhead = 24 * time.Hour
 // alarmHoldsPower reports whether switching off now would lose an alarm. It
 // covers only what the box does on its own (idle, sleep timer). Whoever
 // switches it off deliberately still can, and so can a critical battery.
-func (a *API) alarmHoldsPower(now time.Time) bool {
+func (a *API) alarmHoldsPower(now time.Time) bool { return a.alarmWithin(now, alarmHoldAhead) }
+
+// alarmWithin: an alarm rings now or in the given time.
+func (a *API) alarmWithin(now time.Time, ahead time.Duration) bool {
 	r := &a.alarms
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -239,7 +242,7 @@ func (a *API) alarmHoldsPower(now time.Time) bool {
 		return false // without a set clock nothing would ring anyway
 	}
 	_, at, ok := a.nextAlarmLocked(now)
-	return ok && at.Sub(now) <= alarmHoldAhead
+	return ok && at.Sub(now) <= ahead
 }
 
 type uiAlarm struct {

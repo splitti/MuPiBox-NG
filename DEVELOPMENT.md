@@ -631,6 +631,16 @@ only if at least 200 logical pixels are free). It calls the functions of the nor
 existing double speed (`holdFast`, box player only); pulling left steps back once. Not taken over from the Classic
 media control: 4x, winding back, the winding lock, ejecting a CD, the ring colours and the adjustable hold time.
 
+`internal/server/wifi_watchdog.go` can restart the box when the onboard Wi-Fi chip (`brcmfmac`) has
+stopped answering its driver (NG#156). It is off by default (Admin → Network → Advanced). It asks the
+chip for its transmit power once a minute, so a box without a known network in reach is left alone. It
+acts after five failures in a row, only if the chip has answered since the start, never during
+playback, standby, an update or shortly before an alarm, and at most three times a day.
+
+`ui/qtquick/KeyLock.qml` is the key lock (`extras.key_lock`, off by default). It takes all touches until
+its padlock is held for three seconds; without a parents' PIN, holding is always enough. The lock is
+not stored: a restart of the UI releases it.
+
 ## Game sound and a hanging touchscreen UI
 
 - The mixer behind app sound, game sound and piano notes (`internal/server/piano.go`) runs with a 60 ms buffer and writes what is due by the clock, so a late tick leaves no gap. Gain changes must glide; the total is soft limited.

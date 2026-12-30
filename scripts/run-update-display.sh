@@ -4,6 +4,7 @@ set -euo pipefail
 QML="/opt/mupibox-release/current/ui/qtquick/Update.qml"
 QMLSCENE="/usr/lib/qt6/bin/qmlscene"
 DISPLAY_META="/var/lib/mupibox-ng/updates/display-meta.json"
+UI_START="/opt/mupibox-release/current/scripts/ui-start.sh"
 INSTALL_MODE=0
 if [[ -r "$DISPLAY_META" ]] && grep -Eq '"mode"[[:space:]]*:[[:space:]]*"install"' "$DISPLAY_META"; then
     INSTALL_MODE=1
@@ -23,7 +24,7 @@ if [[ -f "$ORIENTATION_HELPER" ]]; then
 fi
 
 run_qml() {
-    "$QMLSCENE" "$QML" &
+    "$@" "$QMLSCENE" "$QML" &
     qml_pid=$!
     stopping=0
 
@@ -50,7 +51,14 @@ run_eglfs() {
     export QT_QPA_EGLFS_HIDECURSOR=1
     export QT_QPA_EGLFS_ALWAYS_SET_MODE=1
     unset QT_QUICK_BACKEND || true
-    run_qml
+    # The same screens as the touch interface, also mirrored. Its own folder
+    # in /run is gone while that service is stopped.
+    export MUPIBOX_KMS_CONFIG=/var/lib/mupibox-ng/updates/display-kms.json
+    if [[ -r "$UI_START" ]]; then
+        run_qml sh "$UI_START"
+    else
+        run_qml
+    fi
 }
 
 run_linuxfb() {

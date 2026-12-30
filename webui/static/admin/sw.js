@@ -51,6 +51,7 @@ const STATIC=[
  '/admin/display-output.js',
  '/admin/gallery-nextcloud.js',
 '/admin/gallery-photoprism.js',
+'/admin/gallery-cloud.js',
 '/admin/gallery-video.js','/admin/retro-skin.js',
  '/admin/spotify-subscriptions.js',
  '/admin/classic-navigation.js',

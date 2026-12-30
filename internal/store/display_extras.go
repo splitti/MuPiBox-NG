@@ -39,6 +39,9 @@ type DisplayExtras struct {
 	// RoundControl puts one round control in place of the player's buttons:
 	// "" off, "classic", "kids" or "neon".
 	RoundControl string `json:"round_control"`
+	// KeyLock shows a padlock that blocks touches until it is held for three
+	// seconds: "" off, "hold", or "pin" to also ask for the parents' PIN.
+	KeyLock string `json:"key_lock"`
 }
 
 const (
@@ -69,7 +72,8 @@ func (v *DisplayExtras) Normalize() error {
 		}
 	}
 	if v.ClockStyle != "" && v.ClockStyle != "analog" || v.Mirror != "" && v.Mirror != "x" && v.Mirror != "y" || v.ReadNames != "" && v.ReadNames != "pause" && v.ReadNames != "keep" ||
-		v.RoundControl != "" && v.RoundControl != "classic" && v.RoundControl != "kids" && v.RoundControl != "neon" {
+		v.RoundControl != "" && v.RoundControl != "classic" && v.RoundControl != "kids" && v.RoundControl != "neon" ||
+		v.KeyLock != "" && v.KeyLock != "hold" && v.KeyLock != "pin" {
 		return errors.New("unknown setting value")
 	}
 	if len(v.StartCategory) > 200 {

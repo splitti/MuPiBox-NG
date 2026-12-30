@@ -51,7 +51,25 @@ shared_values = {
     "RC522 SPI", "MuPiHAT / IC", "Ethernet", "MuPiHAT", "OnOff SHIM",
     "Adafruit I²S", "TIDAL", "NAS", "Debian", "MuPiHAT+", "Offline",
     "LAN", "VPN", "Internet", "DHCP", "Home Assistant", "MQTT", "Telegram", "Port", "Streaming", "Audiobookshelf",
+    "Music Assistant", "Jellyfin", "Sendspin", "ARD Sounds (Audiothek)", "aplay", "mpv",
+    "USB HID", "I2C ARM", "CLK / A GPIO", "Pull", "Active Low", "LED Active Low",
+    "Swap", "Token", "Cover Flow", "Wait-online",
 }
+# Names of products and services stay as they are: a translated name sends
+# people looking for something that does not exist. Short labels only, longer
+# texts may paraphrase.
+product_names = (
+    "Music Assistant", "Jellyfin", "Sendspin", "Soloist", "Audible", "ARD Sounds",
+    "Audiobookshelf", "PhotoPrism", "Nextcloud", "Immich", "WireGuard", "TIDAL",
+    "Home Assistant", "SMB", "mpv", "HID", "WLED",
+)
+for key, value in locales["en"].items():
+    if len(value) > 60:
+        continue
+    for name in product_names:
+        if re.search(rf"(?<![A-Za-z]){re.escape(name)}(?![A-Za-z])", value) and name in locales["de"].get(key, ""):
+            for lang in ("es", "fr", "it", "nl", "sv"):
+                check(name in locales[lang].get(key, ""), f"Admin {lang}: product name {name} translated in {key}")
 for key, value in locales["en"].items():
     if all(locales.get(lang, {}).get(key) == value for lang in ("es", "fr", "it", "nl", "sv")):
         check(value in shared_values, f"Admin: suspicious shared English fallback {key}")

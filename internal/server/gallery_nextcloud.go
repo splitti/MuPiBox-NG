@@ -479,6 +479,10 @@ func (a *API) serveNextcloudPhoto(w http.ResponseWriter, r *http.Request) {
 	defer response.Body.Close()
 	// The display cannot show WebP.
 	contentType := strings.ToLower(strings.Split(response.Header.Get("Content-Type"), ";")[0])
+	if contentType == "image/webp" {
+		writeGalleryPicture(w, r, response.Body)
+		return
+	}
 	if contentType != "image/jpeg" && contentType != "image/png" {
 		problem(w, http.StatusBadGateway, errors.New("unexpected Nextcloud preview format"))
 		return
