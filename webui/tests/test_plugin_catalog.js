@@ -141,7 +141,7 @@ function setup(initialInstalled=[],catalogOffline=false,withPrerequisites=false,
   return{ok:false,status:404,json:async()=>({error:'unexpected route'})};
  };
  window.mupiStore=require('../static/admin/store-model.js');
- window.mupiThemes={load:async()=>({catalog:[...themes.catalog],installed:[...themes.installed]}),
+ window.mupiThemes={choose:id=>routes.push(['choose',id]),load:async()=>({catalog:[...themes.catalog],installed:[...themes.installed]}),
   install:async pack=>themes.installed.push({id:pack.id,name:pack.name,version:pack.version})};
  window.setTimeout=()=>0;
  const de=JSON.parse(fs.readFileSync(path.join(ROOT,'locales','de.json'),'utf8'));
@@ -656,7 +656,7 @@ test('an app for a newer release is shown but cannot be installed or updated',as
  assert.equal(ctx.elements['plugin-apps-update-all'].disabled,true);
 });
 
-test('themes are offered in the store and chosen under Appearance',async()=>{
+test('themes are offered in the store and used from there',async()=>{
  const ctx=setup();
  ctx.themes.catalog=[{id:'community.stars',name:'Sterne',version:'1.0.0',description:'Ein Theme.'}];
  ctx.handlers.DOMContentLoaded();await flush();
@@ -667,9 +667,9 @@ test('themes are offered in the store and chosen under Appearance',async()=>{
  assert.equal(primary(card).textContent,'Installieren');
  await primary(card).click();await flush();
  card=named(ctx,'Sterne');
- assert.equal(primary(card).textContent,'Unter Darstellung wählen');
+ assert.equal(primary(card).textContent,'Theme verwenden');
  await primary(card).click();
- assert.deepEqual(ctx.routes,[['box','theme']]);
+ assert.deepEqual(ctx.routes,[['choose','community.stars'],['box','theme']]);
  assert.equal(ctx.elements['plugin-apps-update-all'].hidden,true,'themes are not part of update all');
 });
 

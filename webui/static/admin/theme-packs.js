@@ -51,62 +51,165 @@
     }
     preview.prepend(canvas);
   }
-  let nightThemeID='';
-  function renderNightSettings(pack,force=false){
-    const panel=$('theme-night-settings');
-    if(!panel)return;
-    panel.hidden=!pack?.night;
-    if(!pack?.night){nightThemeID='';return}
-    if(nightThemeID===pack.id&&!force)return;
-    nightThemeID=pack.id;
-    const saved=typeof settings!=='undefined'?settings?.theme_night_overrides?.[pack.id]:null;
-    const rule=saved||pack.night;
-    for(const [suffix,chosen] of [['day',rule.day_theme],['night',rule.night_theme]]){
-      const select=$('theme-night-'+suffix+'-theme');
-      select.replaceChildren(new Option(t('theme_night_original','Original theme variant'),''));
-      for(const option of document.querySelectorAll('select[name="theme"] option')){
-        if(option.value!==pack.id)select.append(new Option(option.textContent,option.value));
-      }
-      if(chosen&&!Array.from(select.options).some(o=>o.value===chosen))select.append(new Option(chosen,chosen));
-      select.value=chosen||'';
+  // Every theme can have a day/night rule, not only those that bring their own
+  // night variant. Built-in themes have no dot in their ID; the prefix keeps
+  // the stored settings valid for versions before 1.2.1-test.9.
+  const nightKey=id=>id.includes('.')?id:'builtin.'+id;
+  const nightDefaults={mode:'auto',from:'19:00',until:'07:00',duringQuietTime:true};
+  const themeSelect=()=>document.querySelector('select[name="theme"]');
+  const storedRules=()=>(typeof settings!=='undefined'&&settings?.theme_night_overrides)||{};
+  const packOf=id=>installed.find(p=>p.id===id);
+  const nameOf=id=>[...(themeSelect()?.options||[])].find(o=>o.value===id)?.textContent||packOf(id)?.name||id;
+  // The rule that applies, and whether the box changes its look at all.
+  function nightRule(id,pack,rules){
+    const rule={...nightDefaults,day_theme:'',night_theme:'',...(pack?.night||{}),...(rules[nightKey(id)]||{})};
+    return {...rule,changes:!!(pack?.night||rule.day_theme||rule.night_theme)};
+  }
+  // Without a night variant, "the same theme" is no rule at all.
+  function rulesWith(rules,id,pack,rule){
+    const next=Object.assign(Object.create(null),rules);
+    if(!rule||(!pack?.night&&!rule.day_theme&&!rule.night_theme))delete next[nightKey(id)];
+    else next[nightKey(id)]=rule;
+    return next;
+  }
+  function usersOf(id,rules){
+    return Object.entries(rules).filter(([key,rule])=>key!==id&&(rule.day_theme===id||rule.night_theme===id))
+      .map(([key])=>key.replace(/^builtin\./,''));
+  }
+  let nightThemeID='',nightTimer=null;
+  function fillThemeOptions(select,own,first,chosen){
+    select.replaceChildren(new Option(first,''));
+    for(const group of themeSelect().querySelectorAll('optgroup')){
+      const copy=dom('optgroup');copy.label=group.label;
+      for(const option of group.querySelectorAll('option'))if(option.value!==own)copy.append(new Option(option.textContent,option.value));
+      if(copy.children.length)select.append(copy);
     }
-    $('theme-night-custom-combination').open=!!(rule.day_theme||rule.night_theme);
+    if(chosen&&![...select.options].some(o=>o.value===chosen))select.append(new Option(chosen,chosen));
+    select.value=chosen||'';
+  }
+  function renderNightSettings(){
+    const panel=$('theme-night-settings'),id=themeSelect()?.value;
+    if(!panel||!id||nightTimer)return;
+    nightThemeID=id;
+    const pack=packOf(id),rule=nightRule(id,pack,storedRules());
+    fillThemeOptions($('theme-night-night-theme'),id,pack?.night
+      ?t('theme_night_own','This theme’s own night view'):t('theme_night_same','Same theme as during the day'),rule.night_theme);
+    fillThemeOptions($('theme-night-day-theme'),id,t('theme_night_original','The chosen theme'),rule.day_theme);
+    $('theme-night-custom-combination').open=!!rule.day_theme||rule.mode!=='auto';
     $('theme-night-mode').value=rule.mode||'auto';
     $('theme-night-from').value=rule.from;
     $('theme-night-until').value=rule.until;
     $('theme-night-quiet').checked=!!rule.duringQuietTime;
-    $('theme-night-status').textContent='';
+    $('theme-night-reset').hidden=!storedRules()[nightKey(id)];
     syncNightControls();
   }
-  function syncNightControls(){
-    const automatic=$('theme-night-mode').value==='auto';
-    for(const id of ['from','until','quiet'])$('theme-night-'+id).disabled=!automatic;
+  function readNightRule(){
+    return {day_theme:$('theme-night-day-theme').value,night_theme:$('theme-night-night-theme').value,mode:$('theme-night-mode').value,
+      from:$('theme-night-from').value,until:$('theme-night-until').value,duringQuietTime:$('theme-night-quiet').checked};
   }
-  async function saveNightSettings(reset=false){
-    const id=nightThemeID,pack=installed.find(p=>p.id===id);
-    if(!pack?.night)return;
-    const rule={day_theme:$('theme-night-day-theme').value,night_theme:$('theme-night-night-theme').value,mode:$('theme-night-mode').value,from:$('theme-night-from').value,until:$('theme-night-until').value,duringQuietTime:$('theme-night-quiet').checked};
-    if(!reset&&(!rule.from||!rule.until||rule.from===rule.until)){$('theme-night-status').textContent=t('theme_night_invalid','Start and end must differ.');return}
-    const button=$(reset?'theme-night-reset':'theme-night-save');button.disabled=true;
+  function syncNightControls(){
+    const pack=packOf(nightThemeID),rule=readNightRule();
+    const changes=!!(pack?.night||rule.day_theme||rule.night_theme);
+    $('theme-night-details').hidden=!changes;
+    for(const name of ['from','until','quiet'])$('theme-night-'+name).disabled=rule.mode!=='auto';
+    renderPictures(rule,changes);
+  }
+  // Day and night side by side, as the box will show them.
+  function renderPictures(rule,changes){
+    const host=$('theme-pictures');if(!host)return;
+    const figure=(id,label,night)=>{
+      const pack=packOf(id),name=nameOf(id),box=dom('figure');
+      if(window.mupiThemePreview&&id!=='custom')
+        box.append(window.mupiThemePreview.thumb({id,name,pack,description:pack?.description},night&&pack?.night?'night':'player'));
+      const caption=dom('figcaption');caption.append(dom('small',label),dom('strong',name));box.append(caption);
+      return box;
+    };
+    const day=rule.day_theme||nightThemeID,night=rule.night_theme||nightThemeID;
+    if(!changes){host.replaceChildren(figure(day,t('theme_picture_always','Day and night'),false));return}
+    const times=rule.mode==='auto'?' · '+rule.from+'–'+rule.until:'';
+    const pictures=[];
+    if(rule.mode!=='night')pictures.push(figure(day,t('theme_picture_day','During the day'),false));
+    if(rule.mode!=='day')pictures.push(figure(night,t('theme_picture_night','At night')+times,true));
+    host.replaceChildren(...pictures);
+  }
+  function scheduleNightSave(delay){
+    clearTimeout(nightTimer);
+    const id=nightThemeID;
+    nightTimer=setTimeout(()=>{nightTimer=null;void saveNightSettings(id,readNightRule())},delay);
+  }
+  // rule null restores what the theme brings along.
+  async function saveNightSettings(id,rule){
+    const pack=packOf(id),line=$('theme-night-status');
+    if(rule&&(!rule.from||!rule.until||rule.from===rule.until)){line.textContent=t('theme_night_invalid','Start and end must differ.');return false}
+    line.textContent=t('autosave_pending','Saving …');
+    let saved=false;
     await queueSettingsMutation(async()=>{
       try{
         const next=await request('/api/admin/settings');
-        const overrides=Object.assign(Object.create(null),next.theme_night_overrides||{});
-        if(reset)delete overrides[id];else overrides[id]=rule;
-        next.theme_night_overrides=overrides;
+        next.theme_night_overrides=rulesWith(next.theme_night_overrides||{},id,pack,rule);
         const result=await request('/api/admin/settings',{method:'PUT',body:JSON.stringify(next)});
-        settings=result.settings;
-        if(nightThemeID===id){renderNightSettings(pack,true);$('theme-night-status').textContent=t('autosave_saved','Saved')}
-      }catch(e){if(nightThemeID===id)$('theme-night-status').textContent=e.message;message(e.message,true)}
-      finally{button.disabled=false}
+        settings=result.settings;saved=true;
+        line.textContent=t('autosave_saved','Saved');
+      }catch(e){line.textContent=e.message;message(e.message,true)}
     });
+    // A later choice may already be waiting; its own save draws the page.
+    if(saved)stylePreview();
+    return saved;
+  }
+  function flushNightSave(){
+    if(!nightTimer)return;
+    clearTimeout(nightTimer);nightTimer=null;
+    void saveNightSettings(nightThemeID,readNightRule());
+  }
+  // Used by the store, the pop-up and the cards: select and save the theme.
+  function choose(id){
+    const select=themeSelect();
+    if(!select||![...select.options].some(o=>o.value===id))return false;
+    flushNightSave();
+    if(select.value!==id){select.value=id;select.dispatchEvent(new Event('change',{bubbles:true}))}
+    status(t('theme_status_selected'));
+    return true;
+  }
+  function chooseNight(id){
+    const target=$('theme-night-night-theme');if(!target||id===nightThemeID)return;
+    target.value=id;syncNightControls();scheduleNightSave(0);
+    $('theme-night-settings').scrollIntoView({block:'nearest'});
+  }
+  function themeActions(id){
+    const current=themeSelect()?.value;
+    if(id===current)return [];
+    const actions=[{label:t('theme_action_use'),primary:true,run:()=>{choose(id);$('theme-settings')?.scrollIntoView({block:'start'})}}];
+    if(current)actions.push({label:t('theme_action_use_night','Use at night'),run:()=>chooseNight(id)});
+    return actions;
+  }
+  function renderGallery(){
+    const details=$('theme-gallery'),host=$('theme-gallery-grid');
+    if(!details?.open||!host||!window.mupiThemePreview)return;
+    const current=themeSelect().value;
+    host.replaceChildren();
+    for(const option of themeSelect().options){
+      const id=option.value;if(id==='custom')continue;
+      const pack=packOf(id),box=dom('figure');
+      box.append(window.mupiThemePreview.thumb({id,name:option.textContent,pack,description:pack?.description},'player',()=>themeActions(id)));
+      const caption=dom('figcaption');caption.append(dom('strong',option.textContent));
+      if(id===current)caption.append(dom('small',t('theme_gallery_active','Selected')));
+      box.append(caption);host.append(box);
+    }
   }
   function stylePreview() {
     const selected = document.querySelector('select[name="theme"]')?.value;
     const preview = $('theme-preview');
     if (!preview) return;
     const pack = installed.find(p => p.id === selected);
-    renderNightSettings(pack);
+    renderNightSettings();
+    renderGallery();
+    const mockup=$('theme-mockup');
+    if(mockup){
+      // The drawn preview is needed for the editable theme only.
+      if(selected==='custom'&&mockup.dataset.custom!=='true')mockup.open=true;
+      if(selected!=='custom'&&mockup.dataset.custom==='true')mockup.open=false;
+      mockup.dataset.custom=String(selected==='custom');
+    }
     if (!pack) {
       if (previewOverridden) {
         previewVariables.forEach(k => preview.style.removeProperty(k));
@@ -163,7 +266,7 @@
     for(const [key,packs] of Object.entries(groups)){
       if(!packs.length)continue;
       const group=dom('optgroup');group.dataset.communityThemeGroup=key;
-      group.label=key==='paired'?t('theme_group_paired','Day/night themes'):t('theme_group_community','Community themes');
+      group.label=key==='paired'?t('theme_group_paired','With its own night view'):t('theme_group_community','Community themes');
       for(const p of packs){
         const option=dom('option',p.name);
         option.value=p.id;
@@ -180,53 +283,44 @@
     const info = dom('div',null,'plugin-app-details');
     info.append(dom('strong',pack.name));
     info.append(dom('small', 'v'+pack.version+' · '+(pack.author||'Community')));
-    if(pack.night)info.append(dom('small',t('theme_group_paired','Day/night themes')));
+    if(pack.night)info.append(dom('small',t('theme_group_paired','With its own night view')));
     if (pack.description) info.append(dom('p',pack.description));
-    if (pack.preview) {
-      const img = dom('img');
-      img.alt = '';
-      img.loading = 'lazy';
-      img.style.cssText = 'width:160px;max-width:100%;aspect-ratio:5/3;object-fit:cover;border-radius:8px';
-      img.src = '/api/themes/'+encodeURIComponent(pack.id)+'/assets/'+pack.preview;
-      info.prepend(img);
-    }
+    if(window.mupiThemePreview)card.append(window.mupiThemePreview.thumb({id:pack.id,name:pack.name,pack,description:pack.description},'player',()=>themeActions(pack.id)));
     const controls = dom('div',null,'plugin-app-actions');
     {
-      const choose = dom('button',t('theme_action_use'));
-      choose.type='button';
-      choose.addEventListener('click',() => {
-        const select = document.querySelector('select[name="theme"]');
-        if (!select) return;
-        select.value=pack.id;
-        select.dispatchEvent(new Event('change',{bubbles:true}));
-        stylePreview();
-        status(t('theme_status_selected'));
-      });
+      const use = dom('button',t('theme_action_use'));
+      use.type='button';
+      use.addEventListener('click',()=>{choose(pack.id);$('theme-settings')?.scrollIntoView({block:'start'})});
       const remove = dom('button',t('theme_action_remove'));
       remove.type='button'; remove.className='danger';
       remove.addEventListener('click', async () => {
+        if(themeSelect()?.value===pack.id){status(t('theme_remove_active','This theme is in use. Choose another one first.'),true);return}
+        const users=usersOf(pack.id,storedRules());
+        if(users.length){status(t('theme_remove_night','Still used for day or night by: {name}. Choose another theme there first.').replace('{name}',()=>users.map(nameOf).join(', ')),true);return}
         if (!confirm(t('theme_confirm_remove'))) return;
         remove.disabled=true;
         try {
           await req('/api/admin/themes/'+encodeURIComponent(pack.id),{method:'DELETE'});
+          // The server drops the rule of this theme; do not send it again.
+          if(typeof settings!=='undefined'&&settings?.theme_night_overrides)delete settings.theme_night_overrides[pack.id];
           status(t('theme_status_removed'));
           await refreshInstalled();
         } catch(e){status(e.message,true)} finally {remove.disabled=false}
       });
-      controls.append(choose,remove);
+      controls.append(use,remove);
     }
     card.append(info,controls);
     return card;
   }
+  function renderInstalled(){
+    const target=$('community-themes-installed');if(!target)return;
+    target.replaceChildren(...installed.map(cardFor));
+    if (!installed.length) target.append(dom('p',t('theme_empty_installed'),'hint'));
+  }
   async function refreshInstalled() {
     const data=await req('/api/admin/themes');
     installed=Array.isArray(data.themes)?data.themes:[];
-    const target=$('community-themes-installed');
-    if(target){
-      target.replaceChildren();
-      installed.forEach(x=>target.append(cardFor(x)));
-      if (!installed.length) target.append(dom('p',t('theme_empty_installed'),'hint'));
-    }
+    renderInstalled();
     syncSelector();
     // Admin's settings may have arrived before the async option list.
     const settings = await req('/api/admin/settings').catch(()=>null);
@@ -241,6 +335,7 @@
   }
   // The community store offers the themes of the official catalog.
   window.mupiThemes={
+    choose,
     async load(){
       await refreshInstalled();
       const data=await req('/api/admin/themes/catalog');
@@ -279,13 +374,19 @@
     $('community-themes-install')?.addEventListener('click',()=>void install());
     document.querySelector('select[name="theme"]')?.addEventListener('change',()=>{
       userChangedSelection = true;
+      // A time just typed still belongs to the theme shown before.
+      flushNightSave();
       queueMicrotask(stylePreview);
     });
-    $('theme-night-mode')?.addEventListener('change',syncNightControls);
-    $('theme-night-save')?.addEventListener('click',()=>void saveNightSettings());
-    $('theme-night-reset')?.addEventListener('click',()=>void saveNightSettings(true));
-    document.addEventListener('mupibox-admin-ready',()=>{nightThemeID='';void refreshInstalled().catch(e=>status(e.message,true))});
-    void refreshInstalled().catch(e=>status(e.message,true));
+    for(const name of ['night-theme','day-theme','mode','quiet','from','until'])
+      $('theme-night-'+name)?.addEventListener('change',()=>{syncNightControls();scheduleNightSave(name==='from'||name==='until'?700:0)});
+    $('theme-night-reset')?.addEventListener('click',()=>void saveNightSettings(nightThemeID,null));
+    $('theme-gallery')?.addEventListener('toggle',renderGallery);
+    $('theme-mockup')?.addEventListener('toggle',event=>{if(event.target.open)stylePreview()});
+    $('theme-open-store')?.addEventListener('click',()=>{window.mupiStoreView?.('themes');navigateAdmin('providers','plugins')});
+    document.addEventListener('mupibox-admin-locale',()=>queueMicrotask(()=>{renderInstalled();syncSelector()}));
+    document.addEventListener('mupibox-admin-ready',()=>{void refreshInstalled().catch(e=>{syncSelector();status(e.message,true)})});
+    void refreshInstalled().catch(e=>{syncSelector();status(e.message,true)});
   });
   async function refresh(){
     try{await refreshInstalled();status('')}catch(e){status(e.message,true)}

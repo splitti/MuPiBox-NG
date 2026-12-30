@@ -85,4 +85,49 @@ TestCase {
         app.configuredThemeName = ""
     }
 
+    function test_everyThemeCanHaveANightTheme() {
+        app.configuredThemeName = ""
+        app.communityThemeID = ""
+        app.communityNight = null
+        app.parentalControlEnabled = true
+        app.parentalQuietTime = false
+        const rule = {mode:"auto",from:"20:00",until:"08:00",duringQuietTime:true,night_theme:"ocean"}
+        app.themeNightOverrides = {"community.castle":rule, "builtin.dino":rule}
+        for (const id of ["community.castle","dino"]) {
+            app.localMinute = 720
+            app.configuredThemeName = id
+            compare(app.themeName,id)
+            app.localMinute = 1200
+            compare(app.themeName,"ocean")
+            app.parentalQuietTime = true
+            app.localMinute = 720
+            compare(app.themeName,"ocean")
+            app.parentalQuietTime = false
+            compare(app.themeName,id)
+        }
+        app.configuredThemeName = ""
+        app.themeNightOverrides = {}
+    }
+
+    function test_pairedThemeAsNightThemeShowsItsNightVariant() {
+        app.configuredThemeName = ""
+        app.parentalQuietTime = false
+        const rule = {mode:"auto",from:"20:00",until:"08:00",duringQuietTime:false,night_theme:"classic.pair"}
+        app.themeNightOverrides = {"community.castle":rule, "community.second":Object.assign({},rule,{day_theme:"classic.pair",night_theme:"ocean"})}
+        app.localMinute = 1200
+        app.configuredThemeName = "community.castle"
+        compare(app.themeName,"classic.pair")
+        app.communityThemeID = "classic.pair"
+        app.communityThemeTokens = {bg:"#AABBCC"}
+        // The own times of the pair say "day" at 20:00; the choice decides.
+        app.communityNight = {from:"22:00",until:"06:00",tokens:{bg:"#112233"},assets:{}}
+        compare(app.themeDef.bg,"#112233")
+        app.localMinute = 720
+        app.configuredThemeName = "community.second"
+        compare(app.themeName,"classic.pair")
+        app.communityThemeID = "classic.pair"
+        compare(app.themeDef.bg,"#AABBCC")
+        app.configuredThemeName = ""
+        app.themeNightOverrides = {}
+    }
 }
