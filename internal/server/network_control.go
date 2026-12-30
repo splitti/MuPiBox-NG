@@ -55,9 +55,11 @@ type networkControlView struct {
 	Supported bool                `json:"supported"`
 	Adapters  []controlledAdapter `json:"adapters"`
 	// OwnKnown is false if the box cannot tell which adapter this page uses.
-	OwnKnown    bool               `json:"own_known"`
-	PowerSave   bool               `json:"power_save"`
-	NoDeepPower bool               `json:"disable_rtw88_deep_lps"`
+	OwnKnown    bool `json:"own_known"`
+	PowerSave   bool `json:"power_save"`
+	NoDeepPower bool `json:"disable_rtw88_deep_lps"`
+	// WiFiRestart: restart the box when the onboard Wi-Fi chip is dead.
+	WiFiRestart bool               `json:"wifi_restart"`
 	Change      *networkChangeView `json:"change,omitempty"`
 }
 
@@ -627,6 +629,11 @@ func (a *API) answerNetworkControl(w http.ResponseWriter, r *http.Request) {
 	if settings, err := a.currentSettings(); err == nil {
 		view.PowerSave, view.NoDeepPower = settings.WiFi.PowerSave, settings.WiFi.DisableRTW88DeepLPS
 	}
+	if a.Store != nil {
+		if watchdog, err := a.Store.WiFiWatchdog(); err == nil {
+			view.WiFiRestart = watchdog.Restart
+		}
+	}
 	view.Change, err = a.networkChangeStatus(r.Context())
 	view.Supported = err == nil
 	if err != nil && !errors.Is(err, connectivity.ErrNetworkUnsupported) {
@@ -646,6 +653,8 @@ func (a *API) saveNetworkPreferences(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		PowerSave   bool `json:"power_save"`
 		NoDeepPower bool `json:"disable_rtw88_deep_lps"`
+		// Missing in requests of an older page: stays as it is.
+		WiFiRestart *bool `json:"wifi_restart"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		problem(w, http.StatusBadRequest, err)
@@ -671,6 +680,17 @@ func (a *API) saveNetworkPreferences(w http.ResponseWriter, r *http.Request) {
 	if err = a.Store.SaveBoxSettings(settings); err != nil {
 		problem(w, http.StatusBadRequest, err)
 		return
+	}
+	if in.WiFiRestart != nil {
+		watchdog, err := a.Store.WiFiWatchdog()
+		if err == nil {
+			watchdog.Restart = *in.WiFiRestart
+			err = a.Store.SaveWiFiWatchdog(watchdog)
+		}
+		if err != nil {
+			problem(w, http.StatusInternalServerError, err)
+			return
+		}
 	}
 	if err = a.Connectivity.ApplyWiFiProfiles(r.Context(), wifiProfileConfigs(settings.WiFi.Profiles), in.PowerSave); err != nil {
 		problem(w, http.StatusBadGateway, err)

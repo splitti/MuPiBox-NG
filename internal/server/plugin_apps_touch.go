@@ -358,6 +358,7 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 			a.servePluginSharedList(w, id, raw, sharedAssets)
 			return
 		case "audio.recording.play": // approved below, played by the browser
+		case "weather.forecast", "football.data": // read-only; place and club come from the saved settings
 		default:
 			problem(w, 403, errors.New("method not available in a shared app session"))
 			return
@@ -396,6 +397,12 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 			var permissions []string
 			if allowed("storage") {
 				permissions = []string{"storage"}
+				if id == "community.mupi-weather" && allowed("weather") {
+					permissions = append(permissions, "weather")
+				}
+				if id == "community.mupi-football" && allowed("football") {
+					permissions = append(permissions, "football")
+				}
 			}
 			caps := pluginSDKCapabilityList(permissions, false)
 			caps["libraryTrackReferences"] = false

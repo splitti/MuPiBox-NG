@@ -498,6 +498,32 @@ Item {
             statusPowerPin.fail(root.trUi(status === 429 ? "profile.locked" : status === 403 ? "profile.incorrect_pin" : "power.failed"))
         })
     }
+    // Key lock (extras.key_lock): "" off, "hold" or "pin". Only until the next
+    // start, and gone as soon as parents switch the option off.
+    readonly property bool keyLockShown: extras.key_lock === "hold" || extras.key_lock === "pin"
+    property bool keyLocked: false
+    onKeyLockShownChanged: if (!keyLockShown) unlockKeys()
+    onParentalLockedChanged: if (parentalLocked) unlockKeys()
+    function lockKeys() {
+        if (!keyLockShown || parentalLocked) return
+        root.statusVolumePanelVisible = false
+        keyLocked = true
+    }
+    function unlockKeys() { keyLocked = false; keyLockPin.close() }
+    // Without a PIN on the box, holding is enough: nobody gets locked out.
+    function releaseKeys() {
+        if (!keyLocked) return
+        if (extras.key_lock !== "pin" || !touchPINSet) { unlockKeys(); return }
+        keyLockPin.open()
+        keyLockPin.selectedId = "keys"
+    }
+    function checkKeyLockPin(code) {
+        root.requestJson("POST", "/api/parental-control/touch-pin", {pin: code}, function() {
+            root.unlockKeys()
+        }, function(status) {
+            keyLockPin.fail(root.trUi(status === 429 ? "profile.locked" : status === 403 ? "profile.incorrect_pin" : "power.failed"))
+        })
+    }
     function statusIconShown(name) { return root.statusHiddenIcons.indexOf(name) < 0 }
     property int displayIdleBrightness: 20
     property bool displayIdleActive: false
@@ -5510,12 +5536,13 @@ Item {
                 function() { root.spotifyTrackProbeURI = "" })
         }
     }
-    // The box also starts albums on its own (card, button, resume). Only a
-    // changed context counts, so a late report cannot undo a fresh tap.
+    // The box also starts albums on its own (card, button, resume). Two
+    // reports in a row count, so one late report cannot undo a fresh tap and
+    // a wrong list still corrects itself.
     function followSpotifyContext(previous, current) {
         if (!current || current.externally_originated || !(current.playing || current.paused)) return
         var uri = String(current.context_uri || "")
-        if (uri === "" || (previous && uri === String(previous.context_uri || ""))) return
+        if (uri === "" || !previous || uri !== String(previous.context_uri || "")) return
         var container = root.parseSpotifyContainerURI(uri)
         if (!container) {
             if (root.spotifyActiveContentType !== "") root.clearSpotifyActiveContent()
@@ -7555,6 +7582,22 @@ Item {
                         onPressAndHold: if (homeListView.onHome) root.displayPowerMenuOpen = true
                         onClicked: if (root.ttsEnabled) root.speakText("system", "current-time", root.timeSpeechText())
                     }
+                }
+
+                Rectangle {
+                    objectName: "status-key-lock"
+                    Accessible.role: Accessible.Button
+                    Accessible.name: root.trUi("keylock.lock")
+                    Accessible.onPressAction: root.lockKeys()
+                    visible: root.keyLockShown && !root.parentalLocked
+                    width: visible ? 44 : 0
+                    height: 44
+                    radius: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: root.cardColor
+                    border.color: root.lineColor
+                    CategorySymbol { width: 20; height: 20; anchors.centerIn: parent; ink: root.statusTextColor; symbol: "lock" }
+                    MouseArea { anchors.fill: parent; onClicked: root.lockKeys() }
                 }
 
                 // Same menu and confirmation as a long press on Home.
@@ -13846,6 +13889,30 @@ Item {
         textColor: root.textColor
         accentColor: root.accentColor
         onSubmitRequested: function(id, code) { root.checkStatusPowerPin(code) }
+    }
+
+    KeyLock {
+        objectName: "key-lock"
+        z: 946 // above cards and the lock screen, below PIN pads, standby and a ringing alarm
+        locked: root.keyLocked
+        hintText: root.trUi("keylock.hold")
+        fontFamily: root.uiFont
+        cardColor: root.cardColor
+        textColor: root.textColor
+        accentColor: root.accentColor
+        onHeld: root.releaseKeys()
+    }
+    ProfileSwitcher {
+        id: keyLockPin
+        objectName: "key-lock-pin"
+        pinOnly: true
+        z: 950
+        language: root.boxLanguage
+        backgroundColor: root.backgroundColor
+        cardColor: root.cardColor
+        textColor: root.textColor
+        accentColor: root.accentColor
+        onSubmitRequested: function(id, code) { root.checkKeyLockPin(code) }
     }
 
     PhoneCard {

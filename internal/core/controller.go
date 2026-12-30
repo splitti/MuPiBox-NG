@@ -169,6 +169,7 @@ type Controller struct {
 	profileSwitching  bool
 	lastProgressSave  time.Time
 	loadGeneration    atomic.Uint64
+	speechOver        atomic.Bool // see SpeakOver
 	loadCancel        context.CancelFunc
 	// At most one outstanding kernel filesystem probe per kind of medium:
 	// a hanging NAS does not block a stick.
@@ -260,7 +261,7 @@ func (c *Controller) SetMaxVolume(maximum int) error {
 		return nil
 	}
 	c.mu.Unlock()
-	if err := c.backend.Volume(target); err != nil {
+	if err := c.backend.Volume(c.heardVolume(target)); err != nil {
 		return fmt.Errorf("apply reduced max volume: %w", err)
 	}
 	c.mu.Lock()
@@ -268,6 +269,34 @@ func (c *Controller) SetMaxVolume(maximum int) error {
 	c.st.Volume = target
 	c.mu.Unlock()
 	return nil
+}
+
+// SpeakOver makes the music quieter while the box speaks over it and brings it
+// back afterwards. The box volume everybody sees stays what it is. It never
+// waits: a title that loads slowly must not hold up the voice.
+func (c *Controller) SpeakOver(speaking bool) {
+	if c.speechOver.Swap(speaking) == speaking {
+		return
+	}
+	go func() {
+		c.backendMu.Lock()
+		defer c.backendMu.Unlock()
+		c.mu.Lock()
+		volume := c.st.Volume
+		c.mu.Unlock()
+		// Two steps are heard as a fade, not as a jump. The second one asks
+		// again, in case the voice has ended meanwhile.
+		_ = c.backend.Volume((volume*8 + 9) / 10)
+		time.Sleep(60 * time.Millisecond)
+		_ = c.backend.Volume(c.heardVolume(volume))
+	}()
+}
+
+func (c *Controller) heardVolume(volume int) int {
+	if volume > 0 && c.speechOver.Load() {
+		return max(1, volume*6/10)
+	}
+	return volume
 }
 
 // ResumeCurrentAt is only called by the explicit "Zuletzt gehört" route,
@@ -717,7 +746,7 @@ func (c *Controller) load(index int, mode loadMode) error {
 	if detachableProvider(t.Provider) && ctx.Err() != nil {
 		loadErr = detachedError(t.Provider)
 	} else {
-		loadErr = c.backend.Load(ctx, path, volume)
+		loadErr = c.backend.Load(ctx, path, c.heardVolume(volume))
 	}
 	if detachableProvider(t.Provider) && ctx.Err() != nil {
 		if loadErr == nil {
@@ -1311,7 +1340,7 @@ func (c *Controller) Execute(cmd Command) (err error) {
 			target := int(v)
 			c.mu.Unlock()
 
-			if berr := c.backend.Volume(target); berr != nil {
+			if berr := c.backend.Volume(c.heardVolume(target)); berr != nil {
 				return berr
 			}
 

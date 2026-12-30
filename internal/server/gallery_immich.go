@@ -447,6 +447,10 @@ func (a *API) serveImmichPhoto(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadGateway, errors.New("unexpected Immich preview format"))
 		return
 	}
+	if contentType == "image/webp" {
+		writeGalleryPicture(w, r, response.Body)
+		return
+	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, max-age=300")

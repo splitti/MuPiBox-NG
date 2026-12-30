@@ -240,6 +240,13 @@ func TestSecretsOfNewServicesStayInside(t *testing.T) {
 	if err := f.db.SaveGalleryPhotoprism(store.GalleryPhotoprism{URL: "https://photos.example", Password: password}); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.db.SaveGallerySynology(store.GallerySynology{URL: "https://nas.example:5001", Account: "box", Password: password}); err != nil {
+		t.Fatal(err)
+	}
+	const icloudAlbumKey = "0Geheimer-Link_99"
+	if err := f.db.SaveGalleryICloud(store.GalleryICloud{Albums: []store.GalleryICloudAlbum{{Key: icloudAlbumKey, Title: "Urlaub"}}}); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.db.SaveBLEReader(store.BLEReaderSettings{Key: bleKey}); err != nil {
 		t.Fatal(err)
 	}
@@ -263,16 +270,16 @@ func TestSecretsOfNewServicesStayInside(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"/api/admin/gallery/photoprism", "/api/admin/rfid/ble", "/api/admin/settings", "/api/admin/rfid/export"} {
+	for _, path := range []string{"/api/admin/gallery/photoprism", "/api/admin/gallery/synology", "/api/admin/gallery/icloud", "/api/admin/rfid/ble", "/api/admin/settings", "/api/admin/rfid/export"} {
 		code, raw := get(path, true)
 		if code != 200 {
 			t.Errorf("%s: %d", path, code)
 		}
-		leaks(path, raw, password, bleKey)
+		leaks(path, raw, password, bleKey, icloudAlbumKey)
 	}
 	for _, path := range []string{"/api/phone", "/api/status", "/api/settings", "/api/now-playing"} {
 		_, raw := get(path, false)
-		leaks(path, raw, password, bleKey, address)
+		leaks(path, raw, password, bleKey, address, icloudAlbumKey)
 	}
 	code, raw := get("/api/admin/diagnostics/export?minutes=15", true)
 	if code != 200 {
@@ -292,7 +299,7 @@ func TestSecretsOfNewServicesStayInside(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		leaks(file.Name, text, password, bleKey, address, "Testhandy")
+		leaks(file.Name, text, password, bleKey, address, "Testhandy", icloudAlbumKey)
 	}
 	// What a failing phone or photo server could put into the journal.
 	now := time.Now()

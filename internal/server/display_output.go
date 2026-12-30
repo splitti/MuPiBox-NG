@@ -50,15 +50,34 @@ func writeDisplayOutput(dir string, v displayOutputChoice) error {
 	return os.Rename(temporary, path)
 }
 
+// mirrorableOutputs are the screens whose picture another connected screen can
+// show as well. Like scripts/ui-start.sh, it needs the first mode of the chosen
+// screen on the other one.
+func mirrorableOutputs(connectors []displayConnectorStatus) []string {
+	usable := func(c displayConnectorStatus) bool {
+		return c.Connected && len(c.Modes) > 0 && displayOutputConnector.MatchString(c.ID)
+	}
+	out := []string{}
+	for _, chosen := range connectors {
+		if usable(chosen) && slices.ContainsFunc(connectors, func(other displayConnectorStatus) bool {
+			return other.ID != chosen.ID && usable(other) && slices.Contains(other.Modes, chosen.Modes[0])
+		}) {
+			out = append(out, chosen.ID)
+		}
+	}
+	return out
+}
+
 func (a *API) registerDisplayOutputRoutes(mux *http.ServeMux, connectors func() []displayConnectorStatus) {
 	answer := func(w http.ResponseWriter) {
 		connected := []string{}
-		for _, c := range connectors() {
+		all := connectors()
+		for _, c := range all {
 			if c.Connected && displayOutputConnector.MatchString(c.ID) && !slices.Contains(connected, c.ID) {
 				connected = append(connected, c.ID)
 			}
 		}
-		jsonResponse(w, http.StatusOK, map[string]any{"choice": readDisplayOutput(a.SplashStateDir), "connected": connected})
+		jsonResponse(w, http.StatusOK, map[string]any{"choice": readDisplayOutput(a.SplashStateDir), "connected": connected, "mirrorable": mirrorableOutputs(all)})
 	}
 	mux.HandleFunc("GET /api/admin/display/output", func(w http.ResponseWriter, r *http.Request) {
 		if !a.requireAdminProtected(w, r) {

@@ -72,6 +72,7 @@
 <script src="/admin/display-output.js" defer></script>
 <script src="/admin/gallery-nextcloud.js" defer></script>
 <script src="/admin/gallery-photoprism.js" defer></script>
+<script src="/admin/gallery-cloud.js" defer></script>
 <script src="/admin/gallery-video.js" defer></script>
 <script src="/admin/retro-skin.js" defer></script>
 <script src="/admin/spotify-subscriptions.js" defer></script>
@@ -263,6 +264,8 @@
   <label class="toggle"><input id="extras-cover_fullscreen" type="checkbox"> <span data-i18n="display_extras_cover_fullscreen">Zwei Finger nach oben: Kopfzeile ausblenden</span></label>
   <label><span data-i18n="display_extras_round_control">Runder Bedienknopf im Player</span><select id="extras-round_control"><option value="" data-i18n="display_extras_round_off">Aus – normale Tasten</option><option value="classic" data-i18n="display_extras_round_classic">Metall</option><option value="kids" data-i18n="display_extras_round_kids">Bunt</option><option value="neon" data-i18n="display_extras_round_neon">Neon</option></select></label>
   <p class="hint" data-i18n="display_extras_round_hint">Ersetzt Tasten und Fortschrittsbalken. Tippen: Lautstärke, Titel davor und danach, Start und Pause. Rechte Taste nach außen ziehen: doppeltes Tempo, linke: Sprung zurück. Auf dem Ring einen Punkt antippen. Mitte halten: Zufall und Wiederholen. Nicht zusammen mit dem Retro-Player.</p>
+  <label><span data-i18n="display_extras_key_lock">Tastensperre am Display</span><select id="extras-key_lock"><option value="" data-i18n="display_extras_key_lock_off">Aus</option><option value="hold" data-i18n="display_extras_key_lock_hold">An – 3 Sekunden halten entsperrt</option><option value="pin" data-i18n="display_extras_key_lock_pin">An – halten und Eltern-PIN eingeben</option></select></label>
+  <p class="hint" data-i18n="display_extras_key_lock_hint">Ein Schloss in der Statusleiste sperrt das Display. Die Musik läuft weiter; Tasten, Karten und die Verwaltung funktionieren weiterhin. Ohne Eltern-PIN genügt das Halten. Nach einem Neustart ist das Display wieder frei.</p>
   <button type="button" id="extras-save" data-i18n="save">Speichern</button>
  </fieldset>
  <fieldset id="oled-settings" data-admin-no-dirty><legend data-i18n="oled_title">Kleines OLED-Display</legend>
@@ -1285,6 +1288,29 @@
    <button type="button" id="gallery-photoprism-remove" data-i18n="gallery_nextcloud_remove">Verbindung trennen</button>
   </div>
   <div id="gallery-photoprism-albums" class="device-list"></div>
+ </div>
+ <div class="connectivity-block" id="gallery-synology-config" data-admin-no-dirty>
+  <strong data-i18n="gallery_synology_title">Synology-Fotos</strong>
+  <p class="hint" data-i18n="gallery_synology_hint">Zeigt ausgewählte Alben aus Synology Photos (DSM 7), ohne Videos. Lege dafür in DSM ein eigenes Konto an, das nur Synology Photos benutzen darf und keine Anmeldung in zwei Schritten verlangt, und teile die Alben mit ihm. Synology dokumentiert diesen Zugang nicht: Nach einem Update der NAS kann er ausfallen.</p>
+  <label class="toggle"><input id="gallery-synology-enabled" type="checkbox"> <span data-i18n="gallery_synology_enabled">Synology-Alben anzeigen</span></label>
+  <label><span data-i18n="gallery_synology_url">Adresse der Synology</span><input id="gallery-synology-url" type="text" inputmode="url" autocomplete="off" placeholder="https://192.168.1.20:5001" maxlength="300"></label>
+  <label><span data-i18n="gallery_nextcloud_account">Benutzername</span><input id="gallery-synology-account" type="text" autocomplete="off" maxlength="200"></label>
+  <label><span data-i18n="gallery_synology_password">Passwort (leer lassen, um es zu behalten)</span><input id="gallery-synology-password" type="password" autocomplete="new-password" maxlength="200"></label>
+  <p class="hint" id="gallery-synology-status" role="status"></p>
+  <div class="toolbar">
+   <button type="button" id="gallery-synology-save" data-i18n="gallery_nextcloud_save">Anmelden und speichern</button>
+   <button type="button" id="gallery-synology-remove" data-i18n="gallery_nextcloud_remove">Verbindung trennen</button>
+  </div>
+  <div id="gallery-synology-albums" class="device-list"></div>
+ </div>
+ <div class="connectivity-block" id="gallery-icloud-config" data-admin-no-dirty>
+  <strong data-i18n="gallery_icloud_title">Geteilte iCloud-Alben</strong>
+  <p class="hint" data-i18n="gallery_icloud_hint">Zeigt geteilte Alben aus der App „Fotos“, ohne Videos und ohne Apple-Konto auf der Box. Schalte beim geteilten Album auf dem iPhone „Öffentliche Website“ ein und füge den Link hier ein. Jeder mit diesem Link kann das Album sehen. Apple dokumentiert diesen Zugang nicht: Er kann jederzeit ausfallen.</p>
+  <label class="toggle"><input id="gallery-icloud-enabled" type="checkbox"> <span data-i18n="gallery_icloud_enabled">iCloud-Alben anzeigen</span></label>
+  <label><span data-i18n="gallery_icloud_link">Link zum geteilten Album</span><input id="gallery-icloud-link" type="text" inputmode="url" autocomplete="off" placeholder="https://photos.icloud.com/shared/album/…" maxlength="300"></label>
+  <div class="toolbar"><button type="button" id="gallery-icloud-add" data-i18n="gallery_icloud_add">Album hinzufügen</button></div>
+  <p class="hint" id="gallery-icloud-status" role="status"></p>
+  <div id="gallery-icloud-albums" class="device-list"></div>
  </div>
  <div class="connectivity-block" id="gallery-nextcloud-config" data-admin-no-dirty>
   <strong data-i18n="gallery_nextcloud_title">Nextcloud-Fotos</strong>

@@ -57,3 +57,15 @@ test('the service line starts the UI with and without the script', () => {
 // The unit only uses the wrapper when it is part of the installed release.
 const inputs = require('../../release/runtime-inputs.json');
 assert.equal(inputs.files['scripts/ui-start.sh']?.mode, 0o755, 'ui-start.sh is not packaged');
+
+test('the update picture uses the same screens', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-update-'));
+  const script = fs.readFileSync(path.join(__dirname, '../run-update-display.sh'), 'utf8');
+  const part = name => script.match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?^\\}`, 'm'))[0];
+  const start = path.join(dir, 'ui-start.sh');
+  const run = () => execFileSync('bash', ['-c', `set -euo pipefail\nUI_START=${start}\nQMLSCENE=echo\nQML=update.qml\n${part('run_qml')}\n${part('run_eglfs')}\nrun_eglfs`]).toString().trim();
+  assert.equal(run(), 'update.qml', 'an older release has no script');
+  fs.writeFileSync(start, 'echo "$MUPIBOX_KMS_CONFIG"; exec "$@"\n');
+  assert.equal(run(), '/var/lib/mupibox-ng/updates/display-kms.json\nupdate.qml');
+  fs.rmSync(dir, {recursive: true, force: true});
+});

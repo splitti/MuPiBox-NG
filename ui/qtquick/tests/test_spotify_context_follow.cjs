@@ -20,24 +20,53 @@ function box(type,id){
 }
 const playing=uri=>({playing:true,context_uri:uri});
 
+// Feeds the reports one after another, as the poll does.
+function reports(root,...uris){
+  let last=null;
+  for(const uri of uris){const now=playing(uri);follow(root,last,now);last=now}
+}
+
 test('a card that starts another album replaces the list',()=>{
   const root=box('album','nine');
-  follow(root,playing('spotify:album:nine'),playing('spotify:album:one'));
+  reports(root,'spotify:album:nine','spotify:album:one','spotify:album:one','spotify:album:one');
   assert.equal(root.spotifyActiveContentId,'one');
   assert.deepEqual(root.loaded,['album:one']);
 });
 
-test('an unchanged, late report cannot undo a fresh tap',()=>{
+test('a card that starts an album replaces a playlist',()=>{
+  const root=box('playlist','mix');
+  reports(root,'spotify:playlist:mix','spotify:album:one','spotify:album:one');
+  assert.equal(root.spotifyActiveContentType+':'+root.spotifyActiveContentId,'album:one');
+});
+
+test('one late report cannot undo a fresh tap',()=>{
   const root=box('album','new');
-  follow(root,playing('spotify:album:old'),playing('spotify:album:old'));
+  reports(root,'spotify:album:new','spotify:album:old','spotify:album:new','spotify:album:new');
   assert.equal(root.spotifyActiveContentId,'new');
   assert.deepEqual(root.loaded,[]);
 });
 
-test('no context keeps the list, another kind of context clears it',()=>{
+test('a list that was wrong from the start is corrected',()=>{
+  const root=box('album','six');
+  reports(root,'spotify:album:eleven','spotify:album:eleven');
+  assert.equal(root.spotifyActiveContentId,'eleven');
+  assert.deepEqual(root.loaded,['album:eleven']);
+});
+
+test('no context keeps the list, a bare title or an artist clears it',()=>{
   const root=box('album','one');
-  follow(root,playing('spotify:album:one'),playing(''));
+  reports(root,'','','');
   assert.equal(root.spotifyActiveContentId,'one');
-  follow(root,playing('spotify:album:one'),playing('spotify:artist:x'));
+  reports(root,'spotify:track:x','spotify:track:x');
   assert.equal(root.spotifyActiveContentType,'');
+  const other=box('album','one');
+  reports(other,'spotify:artist:x','spotify:artist:x');
+  assert.equal(other.spotifyActiveContentType,'');
+});
+
+test('a phone session is left to its own rule',()=>{
+  const root=box('album','one');
+  const now={playing:true,externally_originated:true,context_uri:'spotify:album:two'};
+  follow(root,now,now);
+  assert.equal(root.spotifyActiveContentId,'one');
 });
