@@ -40,4 +40,24 @@ funcs.applySendspinSnapshot(idle,6,4);
 assert.equal(root.sendspinActive,false,'confirmed stop');
 funcs.applySendspinSnapshot(ma,7,3);
 assert.equal(root.sendspinActive,false,'late response must not resurrect stopped MA');
+
+// A title over a whole minute: the box checks Music Assistant every 2 s, the
+// display asks every 500 ms. The bar runs, never falls back and does not reach
+// the end early.
+const realNow = Date.now;
+let now = 1_000_000;
+Date.now = () => now;
+let shown = 0, sequence = 100;
+for (let ms = 0; ms <= 60000; ms += 500) {
+    now = 1_000_000 + ms;
+    const sample = ms - ms % 2000;
+    funcs.applySendspinSnapshot({sendspin_active:true, sendspin_title:'Title', sendspin_state:'playing',
+        sendspin_media_id:'library://track/1', sendspin_duration_seconds:200,
+        sendspin_position_seconds:sample / 1000, sendspin_sample_ms:1_000_000 + sample}, ++sequence, 4);
+    const position = ProgressClock.positionAt(root.sendspinProgressClock, now, 200);
+    assert(position >= shown - 1e-6, `bar falls back at ${ms} ms: ${shown} -> ${position}`);
+    assert(Math.abs(position - ms / 1000) < 1, `bar is wrong at ${ms} ms: ${position}`);
+    shown = position;
+}
+Date.now = realNow;
 console.log('Issue #213 Sendspin transport polling: OK');

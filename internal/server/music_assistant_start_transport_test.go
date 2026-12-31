@@ -75,6 +75,12 @@ type startTransportMA struct {
 	refuse     bool
 	duringPlay func()
 	controls   []string
+	// reported for the player when set
+	media         map[string]any
+	streamElapsed float64
+	hang          chan struct{}    // the server accepts requests and does not answer
+	starts        []map[string]any // arguments of play_media
+	queue         map[string]any   // answer of player_queues/get
 }
 
 func (m *startTransportMA) received() []string {
@@ -83,7 +89,7 @@ func (m *startTransportMA) received() []string {
 	return slices.Clone(m.controls)
 }
 
-func (m *startTransportMA) answer(command string) (any, bool) {
+func (m *startTransportMA) answer(command string, args map[string]any) (any, bool) {
 	if command == "player_queues/play_media" && m.duringPlay != nil {
 		m.duringPlay()
 	}
@@ -96,11 +102,18 @@ func (m *startTransportMA) answer(command string) (any, bool) {
 				m.state = "playing"
 			}
 		}
-		return []map[string]any{{"player_id": "box", "name": "MuPiBox", "available": true, "volume_level": 30, "state": m.state,
-			"device_info": map[string]any{"mac_address": "02:99:00:00:00:06"}}}, true
+		player := map[string]any{"player_id": "box", "name": "MuPiBox", "available": true, "volume_level": 30, "state": m.state,
+			"device_info": map[string]any{"mac_address": "02:99:00:00:00:06"}}
+		if m.media != nil {
+			player["current_media"], player["elapsed_time"] = m.media, m.streamElapsed
+		}
+		return []map[string]any{player}, true
 	case "player_queues/play_media":
+		m.starts = append(m.starts, args)
 		m.accepted = !m.refuse
 		return nil, !m.refuse
+	case "player_queues/get":
+		return m.queue, true
 	case "player_queues/pause", "player_queues/play", "player_queues/stop", "player_queues/next", "player_queues/previous":
 		action := strings.TrimPrefix(command, "player_queues/")
 		m.controls = append(m.controls, action)
@@ -115,10 +128,18 @@ func newStartTransportAPI(t *testing.T, m *startTransportMA) *API {
 	m.state = "idle"
 	ma := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
-			Command string `json:"command"`
+			Command string         `json:"command"`
+			Args    map[string]any `json:"args"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&request)
-		answer, ok := m.answer(request.Command)
+		m.mu.Lock()
+		hang := m.hang
+		m.mu.Unlock()
+		if hang != nil {
+			<-hang
+			return
+		}
+		answer, ok := m.answer(request.Command, request.Args)
 		if !ok {
 			w.WriteHeader(http.StatusInternalServerError)
 		}

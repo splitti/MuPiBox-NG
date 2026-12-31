@@ -4887,7 +4887,7 @@
   "start_updates_ng_current": "Al día · {version}",
   "start_updates_ng_done": "Listo · {version}. Recargando la página …",
   "start_updates_apps_done": "{count} actualizadas",
-  "start_updates_apps_consent": "{count} necesita tu permiso",
+  "start_updates_apps_consent": "{count} en espera de tu permiso",
   "start_updates_apps_left": "{count} sin actualizar",
   "start_updates_os_dietpi_check": "Comprobando DietPi …",
   "start_updates_os_dietpi_install": "Actualizando DietPi …",

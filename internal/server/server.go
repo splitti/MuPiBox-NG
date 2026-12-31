@@ -613,6 +613,7 @@ type API struct {
 	sendspinProbeMu         sync.Mutex
 	sendspinProbeRefreshMu  sync.Mutex // network/PipeWire I/O never holds sendspinProbeMu
 	sendspinProbeAt         time.Time
+	maPosition              maPositionClock
 	sendspinProbePlaying    bool
 	sendspinProbeAudible    bool // actual running stream; distinct from paused queue ownership
 	sendspinProbeUnknown    bool // fail closed for idle shutdown if both probes fail

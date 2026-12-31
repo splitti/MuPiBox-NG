@@ -178,6 +178,11 @@ func TestMusicAssistantWebPlayerControlsOnlyPhysicalBoxAndSyncsVolume(t *testing
 			}
 			actions = append(actions, command.Command)
 			_, _ = w.Write([]byte("null"))
+		case "player_queues/get": // is there a next title?
+			if command.Args["queue_id"] != "sendspin-local" {
+				t.Errorf("wrong queue: %+v", command.Args)
+			}
+			_, _ = w.Write([]byte("null"))
 		default:
 			t.Errorf("unexpected MA command %s", command.Command)
 		}

@@ -61,6 +61,16 @@ func (a *API) readMAQueueIdentity(ctx context.Context, id string) (maQueueIdenti
 	}
 	return q, nil
 }
+
+// maQueueAtLastItem reports whether nothing follows the current title. If the
+// queue cannot be read, the answer is no.
+func (a *API) maQueueAtLastItem(ctx context.Context, id string) bool {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	q, err := a.readMAQueueIdentity(ctx, id)
+	return err == nil && q.Index != nil && q.Items > 0 && *q.Index == q.Items-1 && q.Repeat == "off"
+}
+
 func (a *API) readMAQueueItems(ctx context.Context, id string, count int) ([]maQueueItemIdentity, error) {
 	if count < 1 || count > 500 {
 		return nil, errors.New("unsupported MA queue size")

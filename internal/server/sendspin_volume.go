@@ -397,8 +397,14 @@ func (a *API) controlLocalMusicAssistant(ctx context.Context, action string) err
 	if err != nil {
 		return err
 	}
+	// Music Assistant accepts "next" on the last title and does nothing. Then
+	// there is no change to wait for, and the title simply plays on.
+	stays := action == "next" && state == "playing" && a.maQueueAtLastItem(ctx, id)
 	if err = maCall(ctx, cfg.ServerURL, token, command, map[string]any{"queue_id": id}, nil); err != nil {
 		return err
+	}
+	if stays {
+		return nil
 	}
 	switch action {
 	case "pause":
@@ -406,15 +412,18 @@ func (a *API) controlLocalMusicAssistant(ctx context.Context, action string) err
 	case "stop":
 		// The RPC acknowledgment is not a stopped stream. Keep the current
 		// source visible until this physical queue confirms termination.
-		for {
+		// The open audio stream says nothing here: the player keeps its
+		// device for 10 s after the last sound. Two reports in a row rule
+		// out a single stale one.
+		for stopped := 0; ; {
 			stopState, stoppedPlayer, stopErr := a.musicAssistantLocalPlayback(ctx)
-			if stopErr == nil && maText(stoppedPlayer["id"]) == id &&
-				(stopState == "idle" || stopState == "stopped" || stopState == "off") {
-				running, probeErr := probeSendspinPipewire(ctx)
-				if probeErr != nil || !running {
+			if stopErr == nil && maText(stoppedPlayer["id"]) == id && sendspinStopped(stopState) {
+				if stopped++; stopped == 2 {
 					a.markSendspinLocalHandoff(player)
 					break
 				}
+			} else {
+				stopped = 0
 			}
 			select {
 			case <-ctx.Done():
