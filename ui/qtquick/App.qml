@@ -39,6 +39,11 @@ Item {
     property string classicSymbolRail: "left"
     property bool classicSymbolRailOnly: false
     property string classicLayout: "stage"
+    // Home starts with one large picture per category, in both interfaces.
+    property bool categoryCards: false
+    property string categoryCardsLayout: "three"
+    // Own pictures of the automatic app groups, see pluginHomeCategories().
+    property var groupCovers: ({})
     property int parentHoldMs: 3000
     property var classicSymbols: ({})
     property var classicHiddenCategories: null
@@ -403,7 +408,7 @@ Item {
         startCategoryDone = true
         var id = extras.start_category || ""
         // The classic home has its own tabs and picks the right one itself.
-        if (id === "" || classicHome || activeCategoryId !== "" || spotifyBrowseStack.length > 0) return
+        if (id === "" || (classicHome && !categoryCards) || activeCategoryId !== "" || spotifyBrowseStack.length > 0) return
         for (var i = 0; i < homeVisibleCategories.length; ++i)
             if (homeVisibleCategories[i].id === id) { openCategory(id); return }
     }
@@ -1286,6 +1291,7 @@ Item {
         for (var category of ["games","creative","learning","tools","other"]) {
             var items=root.pluginHomeItems(category)
             if (items.length>0) output.push({id:"community-"+category,labels:CommunityHome.categoryLabels(category),
+                cover:root.groupCovers["community-"+category]||"",
                 rows:[{id:"community-"+category,items:items}]})
         }
         return output
@@ -4644,9 +4650,11 @@ Item {
             homeRequestRunning = false
             if (data !== null) {
                 var nextCategories = data && data.categories ? data.categories : []
-                var signature = JSON.stringify(nextCategories)
+                var nextGroupCovers = data && data.group_covers ? data.group_covers : ({})
+                var signature = JSON.stringify([nextCategories, nextGroupCovers])
                 if (signature !== homeSignature) {
                     homeSignature = signature
+                    groupCovers = nextGroupCovers
                     categories = nextCategories
                 }
                 homeETag = String(xhr.getResponseHeader("ETag") || "")
@@ -4894,6 +4902,8 @@ Item {
             root.classicSymbolRail = cd?.classic_symbol_rail || "left"
             root.classicSymbolRailOnly = !!cd?.classic_symbol_rail_only
             root.classicLayout = cd?.classic_layout || "stage"
+            root.categoryCards = !!cd?.category_cards
+            root.categoryCardsLayout = cd?.category_cards_layout || "three"
             root.applyStartCategory()
             root.parentHoldMs = 1000 * (cd?.parent_hold_seconds || 3)
             var symbols = (cd && cd.classic_categories) || {}
@@ -7632,7 +7642,7 @@ Item {
         Binding {
             target: homeListView
             property: "model"
-            when: root.classicHome
+            when: root.classicHome || root.categoryCards
             value: null
             restoreMode: Binding.RestoreBindingOrValue
         }
@@ -7640,13 +7650,16 @@ Item {
             id: classicHomeLoader
             anchors.fill: homeListView
             anchors.topMargin: homeListView.topMargin
-            active: root.classicHome
-            visible: homeListView.onHome && root.classicHome
+            active: root.classicHome || root.categoryCards
+            visible: active && (homeListView.onHome || (contentFlick.onCategory && contentFlick.inClassic))
             sourceComponent: ClassicHome {
                 host: root
                 categories: root.homeVisibleCategories
                 symbols: root.classicSymbols
-                hiddenCategories: root.classicHiddenCategories
+                hiddenCategories: root.classicHome ? root.classicHiddenCategories : ({})
+                categoryCards: root.categoryCards
+                cardLayout: root.categoryCardsLayout
+                openedCategory: root.activeCategory
                 headerSlot: classicHeaderSlot
                 railPosition: root.classicSymbolRail
                 allowHeader: !root.classicSymbolRailOnly
@@ -8439,7 +8452,7 @@ Item {
             anchors.right: parent.right
             anchors.bottom: root.miniPlayerSize === "compact" && root.miniPlayerVisible ? parent.bottom : playerBar.top
             readonly property bool onHome: !root.activeCategory && (!root.playerLayerShown || (root.coverLaunchRequested && !root.coverLaunchReveal)) && !(root.spotifyBrowseActive && !root.playerView) && !root.pianoView && !root.tonstudioView && !root.gamesView && !root.coloringBookView && !root.galleryView
-            visible: onHome && !root.classicHome
+            visible: onHome && !root.classicHome && !root.categoryCards
             clip: true
             spacing: 22
             topMargin: root.statusBarTopInset + root.statusBarHeight + 10
@@ -8901,7 +8914,11 @@ Item {
         // list above.
         Flickable {
             id: contentFlick
-            visible: !!root.activeCategory && (!root.playerLayerShown || (root.coverLaunchRequested && !root.coverLaunchReveal)) && !(root.spotifyBrowseActive && !root.playerView) && !root.pianoView && !root.tonstudioView && !root.gamesView && !root.coloringBookView && !root.galleryView
+            objectName: "category-page"
+            // Classic with category cards shows the contents in its own layout.
+            readonly property bool inClassic: root.classicHome && root.categoryCards
+            visible: onCategory && !inClassic
+            readonly property bool onCategory: !!root.activeCategory && (!root.playerLayerShown || (root.coverLaunchRequested && !root.coverLaunchReveal)) && !(root.spotifyBrowseActive && !root.playerView) && !root.pianoView && !root.tonstudioView && !root.gamesView && !root.coloringBookView && !root.galleryView
             anchors.top: statusBar.bottom
             anchors.left: parent.left
             anchors.right: parent.right
@@ -8919,7 +8936,8 @@ Item {
                 spacing: 12
 
                 Repeater {
-                    model: root.categories
+                    // Like the home list: with the app groups the display adds.
+                    model: root.homeVisibleCategories
 
                     delegate: Item {
                         width: categoryColumn.width
@@ -8927,6 +8945,7 @@ Item {
                         // contents only render once it is the open one
                         // (root.activeCategoryId).
                         property bool isActiveCategory: categoryData.id === root.activeCategoryId
+                        objectName: "category-shell-" + categoryData.id
                         // Always the full shell (back button + header) while
                         // active, even with zero items -- an empty category
                         // must never strand the user on a blank screen with

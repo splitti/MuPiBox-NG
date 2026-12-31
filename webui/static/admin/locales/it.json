@@ -4852,5 +4852,16 @@
   "display_extras_key_lock_hint": "Un lucchetto nella barra di stato blocca il display. La musica continua; tasti, carte e amministrazione funzionano ancora. Senza PIN dei genitori basta tenere premuto. Dopo un riavvio il display è di nuovo libero.",
   "display_output_mirror_other_size": "Gli schermi non hanno una risoluzione in comune. Con la duplicazione resta acceso solo quello scelto.",
   "wifi_watchdog_restart": "Riavvia il dispositivo quando il suo chip Wi-Fi non risponde più",
-  "wifi_watchdog_restart_hint": "Utile se il Wi-Fi si interrompe durante copie di grandi dimensioni e torna solo dopo un riavvio. L’assenza di reti conosciute non provoca un riavvio. Il dispositivo non si riavvia mai durante la riproduzione, in standby, prima di una sveglia o durante un aggiornamento, e al massimo tre volte al giorno."
+  "wifi_watchdog_restart_hint": "Utile se il Wi-Fi si interrompe durante copie di grandi dimensioni e torna solo dopo un riavvio. L’assenza di reti conosciute non provoca un riavvio. Il dispositivo non si riavvia mai durante la riproduzione, in standby, prima di una sveglia o durante un aggiornamento, e al massimo tre volte al giorno.",
+  "category_cards": "Schermata iniziale con grandi immagini delle categorie",
+  "category_cards_hint": "La schermata iniziale mostra una grande immagine per categoria. Un tocco ne apre il contenuto. Scegli l’immagine nella categoria, in Contenuto; altrimenti appare la prima copertina. Vale per NG e Classic.",
+  "category_cards_layout": "Disposizione delle categorie",
+  "category_cards_three": "Tre immagini affiancate",
+  "category_cards_stage": "Grande immagine al centro",
+  "category_cards_grid": "Griglia",
+  "category_picture": "Immagine della categoria",
+  "category_picture_choose": "Scegli immagine",
+  "category_picture_hint": "Appare nella schermata iniziale con grandi immagini delle categorie e nella barra delle icone Classic. Le immagini quadrate sono le più adatte.",
+  "category_picture_unreadable": "Questo browser non può aprire l’immagine. Scegline un’altra.",
+  "category_picture_remove": "Rimuovi immagine personale"
 }

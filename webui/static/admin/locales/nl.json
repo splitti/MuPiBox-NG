@@ -4852,5 +4852,16 @@
   "display_extras_key_lock_hint": "Een slotje in de statusbalk vergrendelt het scherm. De muziek gaat door; knoppen, kaarten en het beheer blijven werken. Zonder pincode van de ouders is vasthouden genoeg. Na een herstart is het scherm weer vrij.",
   "display_output_mirror_other_size": "De schermen hebben geen gemeenschappelijke resolutie. Bij spiegelen blijft alleen het gekozen scherm aan.",
   "wifi_watchdog_restart": "De box herstarten als de wifi-chip niet meer antwoordt",
-  "wifi_watchdog_restart_hint": "Helpt als de wifi bij grote kopieën uitvalt en pas na een herstart terugkomt. Geen bekend netwerk in de buurt veroorzaakt geen herstart. De box herstart nooit tijdens het afspelen, in stand-by, voor een wekker of tijdens een update, en hoogstens drie keer per dag."
+  "wifi_watchdog_restart_hint": "Helpt als de wifi bij grote kopieën uitvalt en pas na een herstart terugkomt. Geen bekend netwerk in de buurt veroorzaakt geen herstart. De box herstart nooit tijdens het afspelen, in stand-by, voor een wekker of tijdens een update, en hoogstens drie keer per dag.",
+  "category_cards": "Startscherm met grote categorieafbeeldingen",
+  "category_cards_hint": "Het startscherm toont één grote afbeelding per categorie. Een tik opent de inhoud. Kies de afbeelding bij de categorie onder Inhoud, anders verschijnt de eerste hoes. Geldt voor NG en Classic.",
+  "category_cards_layout": "Indeling van de categorieën",
+  "category_cards_three": "Drie afbeeldingen naast elkaar",
+  "category_cards_stage": "Podium met grote afbeelding in het midden",
+  "category_cards_grid": "Raster",
+  "category_picture": "Afbeelding van de categorie",
+  "category_picture_choose": "Afbeelding kiezen",
+  "category_picture_hint": "Verschijnt op het startscherm met grote categorieafbeeldingen en in de Classic-pictogrambalk. Vierkante afbeeldingen passen het best.",
+  "category_picture_unreadable": "Deze browser kan de afbeelding niet openen. Kies een andere.",
+  "category_picture_remove": "Eigen afbeelding verwijderen"
 }

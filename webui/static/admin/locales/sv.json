@@ -4852,5 +4852,16 @@
   "display_extras_key_lock_hint": "Ett hänglås i statusfältet låser skärmen. Musiken fortsätter; knappar, kort och administrationen fungerar som vanligt. Utan föräldrarnas PIN-kod räcker det att hålla in. Efter en omstart är skärmen fri igen.",
   "display_output_mirror_other_size": "Skärmarna har ingen gemensam upplösning. Vid spegling är därför bara den valda på.",
   "wifi_watchdog_restart": "Starta om boxen när dess wifi-krets inte längre svarar",
-  "wifi_watchdog_restart_hint": "Hjälper när wifi slutar fungera vid stora kopieringar och kommer tillbaka först efter en omstart. Att inget känt nätverk finns i närheten leder inte till omstart. Boxen startar aldrig om under uppspelning, i viloläge, före ett alarm eller under en uppdatering, och högst tre gånger per dag."
+  "wifi_watchdog_restart_hint": "Hjälper när wifi slutar fungera vid stora kopieringar och kommer tillbaka först efter en omstart. Att inget känt nätverk finns i närheten leder inte till omstart. Boxen startar aldrig om under uppspelning, i viloläge, före ett alarm eller under en uppdatering, och högst tre gånger per dag.",
+  "category_cards": "Startsida med stora kategoribilder",
+  "category_cards_hint": "Startsidan visar en stor bild per kategori. Ett tryck öppnar innehållet. Välj bilden vid kategorin under Innehåll, annars visas det första omslaget. Gäller för NG och Classic.",
+  "category_cards_layout": "Kategoriernas placering",
+  "category_cards_three": "Tre bilder i rad",
+  "category_cards_stage": "Scen med stor bild i mitten",
+  "category_cards_grid": "Rutnät",
+  "category_picture": "Kategorins bild",
+  "category_picture_choose": "Välj bild",
+  "category_picture_hint": "Visas på startsidan med stora kategoribilder och i Classic-symbolraden. Kvadratiska bilder passar bäst.",
+  "category_picture_unreadable": "Den här webbläsaren kan inte öppna bilden. Välj en annan.",
+  "category_picture_remove": "Ta bort egen bild"
 }

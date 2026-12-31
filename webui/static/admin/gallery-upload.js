@@ -19,13 +19,13 @@ async function galleryUploadDecode(file){
   const image=new Image();image.src=address;await image.decode();return image
  }
 }
-async function galleryUploadJPEG(file){
+async function galleryUploadJPEG(file,edge=GALLERY_UPLOAD_EDGE,background='#000'){
  const picture=await galleryUploadDecode(file);
  const width=picture.naturalWidth||picture.width,height=picture.naturalHeight||picture.height;
- const scale=Math.min(1,GALLERY_UPLOAD_EDGE/Math.max(width,height));
+ const scale=Math.min(1,edge/Math.max(width,height));
  const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
  const context=canvas.getContext('2d');context.imageSmoothingQuality='high';
- context.fillStyle='#000';context.fillRect(0,0,canvas.width,canvas.height);
+ context.fillStyle=background;context.fillRect(0,0,canvas.width,canvas.height);
  context.drawImage(picture,0,0,canvas.width,canvas.height);
  picture.close?.();
  const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.86));

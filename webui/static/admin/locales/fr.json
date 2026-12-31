@@ -4852,5 +4852,16 @@
   "display_extras_key_lock_hint": "Un cadenas dans la barre d’état verrouille l’écran. La musique continue ; les boutons, les cartes et l’administration fonctionnent toujours. Sans code PIN des parents, il suffit de maintenir. Après un redémarrage, l’écran est de nouveau libre.",
   "display_output_mirror_other_size": "Les écrans n’ont aucune résolution en commun. En mode miroir, seul l’écran choisi reste allumé.",
   "wifi_watchdog_restart": "Redémarrer la box quand sa puce Wi-Fi ne répond plus",
-  "wifi_watchdog_restart_hint": "Utile si le Wi-Fi tombe pendant de grosses copies et ne revient qu’après un redémarrage. L’absence de réseau connu ne provoque pas de redémarrage. La box ne redémarre jamais pendant la lecture, en veille, avant un réveil ou pendant une mise à jour, et au plus trois fois par jour."
+  "wifi_watchdog_restart_hint": "Utile si le Wi-Fi tombe pendant de grosses copies et ne revient qu’après un redémarrage. L’absence de réseau connu ne provoque pas de redémarrage. La box ne redémarre jamais pendant la lecture, en veille, avant un réveil ou pendant une mise à jour, et au plus trois fois par jour.",
+  "category_cards": "Accueil avec de grandes images de catégories",
+  "category_cards_hint": "L’accueil affiche une grande image par catégorie. Un appui ouvre son contenu. Choisissez l’image dans la catégorie, sous Contenu ; sinon la première pochette s’affiche. Valable pour NG et Classic.",
+  "category_cards_layout": "Disposition des catégories",
+  "category_cards_three": "Trois images côte à côte",
+  "category_cards_stage": "Scène avec une grande image au centre",
+  "category_cards_grid": "Grille",
+  "category_picture": "Image de la catégorie",
+  "category_picture_choose": "Choisir une image",
+  "category_picture_hint": "Apparaît sur l’accueil avec de grandes images de catégories et dans la barre d’icônes Classic. Les images carrées conviennent le mieux.",
+  "category_picture_unreadable": "Ce navigateur ne peut pas ouvrir l’image. Choisissez-en une autre.",
+  "category_picture_remove": "Supprimer l’image personnelle"
 }

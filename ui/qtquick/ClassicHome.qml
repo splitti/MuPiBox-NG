@@ -3,11 +3,21 @@ import QtQuick.Controls
 
 Item {
     id: home
+    objectName: "classic-home"
     required property var host
     required property var categories
     required property var symbols
     property var hiddenCategories: null
     property string layout: "stage"
+    // Category cards: first one large picture per category, then the contents
+    // of the opened one. The host owns which category is open.
+    property bool categoryCards: false
+    property string cardLayout: "three"
+    property var openedCategory: null
+    readonly property bool cards: categoryCards && !openedCategory
+    readonly property string shownLayout: cards ? cardLayout : layout
+    // The card to come back to.
+    property string lastCard: ""
     property Item headerSlot
     property string railPosition: "left"
     property bool allowHeader: true
@@ -21,7 +31,7 @@ Item {
                                      && headerSlot.visible && headerSlot.height >= tabSize && headerTabWidth >= 44
     readonly property int tabWidth: inHeader ? headerTabWidth : tabSize
     readonly property bool sideRail: !inHeader && (railPosition === "left" || railPosition === "right")
-    readonly property int titleSpace: 22
+    readonly property int titleSpace: cards ? 34 : 22
     readonly property int coverInset: 10
     property string selectedId: ""
     readonly property var tabs: {
@@ -32,13 +42,43 @@ Item {
     }
     readonly property var currentCategory: tabs.find(c => c.id === selectedId)
         || tabs.find(c => host.extras && c.id === host.extras.start_category) || tabs[0] || null
-    readonly property var items: currentCategory ? host.categoryItems(currentCategory) : []
-    onCurrentCategoryChanged: Qt.callLater(resetCoverPosition)
+    readonly property var shownCategory: categoryCards ? openedCategory : currentCategory
+    readonly property var items: cards ? tabs.map(cardFor) : shownCategory ? host.categoryItems(shownCategory) : []
+    onShownCategoryChanged: if (shownCategory) Qt.callLater(resetCoverPosition)
+    function cardFor(category) {
+        return {category: true, id: category.id, title: host.localized(category.labels, category.id),
+            picture: host.coverUrl(category.cover || "") || firstCover(category),
+            capabilities: {can_tts: true}, speech_source_type: category.speech_source_type || "",
+            speech_source_ref: category.speech_source_ref || ""}
+    }
+    // Every item counts, also one that is offline right now: the picture must
+    // not change when the Wi-Fi drops.
+    function firstCover(category) {
+        for (const row of category.rows || [])
+            for (const item of row.items || []) {
+                const cover = host.coverUrl(item.cover || "")
+                if (cover) return cover
+                const fallback = host.mediaCoverFallback(item)
+                if (String(fallback) !== String(host.coverPlaceholderSource)) return fallback
+            }
+        return ""
+    }
+    // New contents and coming back both start the list again at its beginning.
+    function restoreCard() {
+        if (!cards) return
+        const index = items.findIndex(c => c.id === lastCard)
+        if (index < 0) return
+        if (shownLayout === "grid") { covers.positionViewAtIndex(index, GridView.Contain); return }
+        if (index >= strip.count) return
+        strip.currentIndex = index
+        if (strip.leftMargin > 0) strip.positionViewAtBeginning()
+        else strip.positionViewAtIndex(index, shownLayout === "stage" ? ListView.Center : ListView.Contain)
+    }
     function resetCoverPosition() {
         covers.positionViewAtBeginning()
         if (!strip.count) return
         strip.currentIndex = 0
-        if (home.layout === "stage")
+        if (home.shownLayout === "stage")
             strip.positionViewAtIndex(0, ListView.Center)
         else
             strip.positionViewAtBeginning()
@@ -62,7 +102,7 @@ Item {
         id: bar
         objectName: "classic-symbol-bar"
         parent: home.inHeader ? home.headerSlot : home
-        visible: home.visible && count > 0
+        visible: home.visible && count > 0 && !home.categoryCards
         readonly property real extent: count * home.tabWidth + Math.max(0, count - 1) * home.tabGap
         width: home.sideRail ? home.tabSize : Math.min(extent, Math.max(0, parent.width - (home.inHeader ? 0 : 2 * home.railInset)))
         height: home.sideRail ? Math.min(extent, Math.max(0, parent.height - 2 * home.railInset)) : home.tabSize
@@ -89,7 +129,20 @@ Item {
             Accessible.role: Accessible.PageTab
             Accessible.name: home.host.localized(modelData.labels, modelData.id)
             Accessible.onPressAction: home.selectedId = modelData.id
+            // Only an own picture: a changing album cover would not be a sign
+            // a child can learn.
+            RetryCoverImage {
+                id: tabPicture
+                objectName: "classic-tab-picture"
+                anchors.centerIn: parent
+                width: 40; height: 40
+                requestedSource: home.categoryCards ? "" : home.host.coverUrl(tabButton.modelData.cover || "")
+                asynchronous: true
+                sourceSize: Qt.size(Math.ceil(width * home.host.uiScale), Math.ceil(height * home.host.uiScale))
+                fillMode: Image.PreserveAspectCrop
+            }
             CategorySymbol {
+                visible: tabPicture.status !== Image.Ready
                 anchors.centerIn: parent
                 width: 36; height: width
                 ink: home.inHeader && !tabButton.selected ? home.host.statusTextColor : home.host.textColor
@@ -106,44 +159,54 @@ Item {
         id: covers
         objectName: "classic-covers"
         anchors.fill: parent
-        readonly property real railSpace: !home.inHeader && bar.count > 0 ? home.tabSize + home.railInset : 0
+        readonly property real railSpace: !home.categoryCards && !home.inHeader && bar.count > 0 ? home.tabSize + home.railInset : 0
         anchors.leftMargin: home.railInset + (home.railPosition === "left" ? railSpace : 0)
         anchors.rightMargin: home.railInset + (home.railPosition === "right" ? railSpace : 0)
         anchors.topMargin: home.railInset + (home.railPosition === "above" ? railSpace : 0)
         anchors.bottomMargin: home.railInset + (home.railPosition === "below" ? railSpace : 0)
         clip: true
-        cellWidth: width / Math.max(1, Math.floor(width / 156))
-        cellHeight: cellWidth + 18
+        cellWidth: width / Math.max(1, Math.floor(width / (home.cards ? 230 : 156)))
+        cellHeight: cellWidth + (home.cards ? 28 : 18)
         model: visible ? home.items : null
+        onModelChanged: Qt.callLater(home.restoreCard)
         boundsBehavior: Flickable.StopAtBounds
-        visible: home.layout === "grid"
+        visible: home.shownLayout === "grid"
         delegate: card
     }
 
     ListView {
         id: strip
         objectName: "classic-cover-strip"
-        onMovementStarted: if (home.layout === "stage") home.host.coverMoving()
-        onMovementEnded: if (home.layout === "stage") home.host.coverRested(strip)
+        onMovementStarted: if (home.shownLayout === "stage") home.host.coverMoving()
+        onMovementEnded: {
+            if (home.shownLayout !== "stage") return
+            if (home.cards) home.lastCard = home.items[strip.currentIndex]?.id || ""
+            home.host.coverRested(strip)
+        }
         anchors.fill: covers
-        visible: home.layout !== "grid"
+        visible: home.shownLayout !== "grid"
         clip: true
         orientation: ListView.Horizontal
         // The stage grows to the usable height while leaving both neighbours reachable.
         readonly property real tileHeight: Math.max(0, height - 24) // Leave room for the scrollbar.
-        readonly property real cardWidth: home.layout === "stage"
-            ? Math.max(1, Math.min(width * 0.56, tileHeight - home.titleSpace + home.coverInset)) : width / 3
+        readonly property real cardWidth: home.shownLayout === "stage"
+            ? Math.max(1, Math.min(width * 0.56, tileHeight - home.titleSpace + home.coverInset))
+            : home.cards && count < 3 ? Math.max(width / 3, Math.min(width / Math.max(1, count), tileHeight - home.titleSpace + home.coverInset))
+            : width / 3
+        // One or two children: larger cards in the middle instead of a gap.
+        leftMargin: home.cards && home.shownLayout === "three" ? Math.max(0, (width - count * cardWidth) / 2) : 0
         model: visible ? home.items : null
+        onModelChanged: Qt.callLater(home.restoreCard)
         delegate: card
         boundsBehavior: home.host.extras?.cover_loop ? Flickable.DragOverBounds : Flickable.StopAtBounds
         onDragEnded: home.host.coverDragEnded?.(strip)
         snapMode: ListView.SnapToItem
-        highlightRangeMode: home.layout === "stage" ? ListView.StrictlyEnforceRange : ListView.NoHighlightRange
+        highlightRangeMode: home.shownLayout === "stage" ? ListView.StrictlyEnforceRange : ListView.NoHighlightRange
         preferredHighlightBegin: (width - cardWidth) / 2
         preferredHighlightEnd: preferredHighlightBegin + cardWidth
         highlightMoveDuration: 160
         ScrollBar.horizontal: ScrollBar {
-            policy: home.host.extras?.cover_hide_scrollbar !== true && strip.count > (home.layout === "stage" ? 1 : 3) ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+            policy: home.host.extras?.cover_hide_scrollbar !== true && strip.count > (home.shownLayout === "stage" ? 1 : 3) ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
             interactive: true
         }
     }
@@ -154,16 +217,21 @@ Item {
             id: tile
             required property var modelData
             required property int index
-            width: home.layout === "grid" ? covers.cellWidth : strip.cardWidth
-            height: home.layout === "grid" ? covers.cellHeight : strip.tileHeight
-            scale: home.layout === "stage" && strip.currentIndex !== index ? 0.75 : 1
+            width: home.shownLayout === "grid" ? covers.cellWidth : strip.cardWidth
+            height: home.shownLayout === "grid" ? covers.cellHeight : strip.tileHeight
+            scale: home.shownLayout === "stage" && strip.currentIndex !== index ? 0.75 : 1
             Behavior on scale { NumberAnimation { duration: 130 } }
             Accessible.role: Accessible.Button
             Accessible.name: title.text
             function activate() {
-                if (home.layout === "stage" && strip.currentIndex !== index) {
+                if (home.shownLayout === "stage" && strip.currentIndex !== index) {
                     strip.currentIndex = index
                     home.host.coverRested(strip)
+                    return
+                }
+                if (modelData.category) {
+                    home.lastCard = modelData.id
+                    home.host.openCategory(modelData.id)
                     return
                 }
                 if (!home.host.backendOnline || home.host.pending) return
@@ -171,6 +239,20 @@ Item {
                 else if (home.host.itemAvailable(modelData)) home.host.activateHomeItem(modelData, art)
             }
             Accessible.onPressAction: activate()
+            readonly property bool category: modelData.category === true
+            Rectangle {
+                objectName: "category-card-symbol"
+                visible: tile.category && art.status !== Image.Ready
+                anchors.fill: art
+                radius: 16
+                color: home.host.cardColor
+                CategorySymbol {
+                    anchors.centerIn: parent
+                    width: parent.width * 0.55; height: width
+                    ink: home.host.textColor
+                    symbol: tile.category ? home.symbolFor(home.tabs.find(c => c.id === tile.modelData.id) || tile.modelData) : "music"
+                }
+            }
             RetryCoverImage {
                 id: art
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -178,20 +260,22 @@ Item {
                 anchors.topMargin: Math.max(0, (parent.height - home.titleSpace - height) / 2)
                 width: Math.max(1, Math.min(parent.width - home.coverInset, parent.height - home.titleSpace))
                 height: width
-                requestedSource: home.host.coverUrl(tile.modelData.cover || "")
-                fallbackSource: home.host.coverPlaceholderSource
+                requestedSource: tile.category ? tile.modelData.picture : home.host.coverUrl(tile.modelData.cover || "")
+                fallbackSource: tile.category ? "" : home.host.coverPlaceholderSource
                 asynchronous: true
-                sourceSize.width: Math.ceil(width * home.host.uiScale)
-                fillMode: Image.PreserveAspectFit
-                opacity: home.host.providerLocked(tile.modelData) ? 0.45 : 1
+                readonly property int pixels: Math.ceil(width * home.host.uiScale)
+                sourceSize: Qt.size(pixels, tile.category ? pixels : 0)
+                fillMode: tile.category ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+                opacity: !tile.category && home.host.providerLocked(tile.modelData) ? 0.45 : 1
             }
             Text {
                 id: title
                 anchors { left: parent.left; right: parent.right; top: art.bottom; margins: 2 }
                 text: tile.modelData.title || home.host.trUi("media.untitled")
-                visible: home.host.extras?.cover_hide_names !== true
+                visible: tile.category || home.host.extras?.cover_hide_names !== true
                 color: home.host.textColor
-                font.pixelSize: 15
+                font.pixelSize: tile.category ? 22 : 15
+                font.bold: tile.category
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
             }

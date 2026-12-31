@@ -4852,5 +4852,16 @@
   "display_extras_key_lock_hint": "A padlock in the status bar locks the display. The music goes on; buttons, cards and Admin keep working. Without a parents’ PIN, holding is enough. After a restart the display is unlocked again.",
   "display_output_mirror_other_size": "The screens have no resolution in common. When mirroring, only the chosen one stays on.",
   "wifi_watchdog_restart": "Restart the box when its Wi-Fi chip no longer answers",
-  "wifi_watchdog_restart_hint": "Helps when Wi-Fi fails during large copies and only returns after a restart. No known network in range does not cause a restart. The box never restarts during playback, in standby, before an alarm or during an update, and at most three times a day."
+  "wifi_watchdog_restart_hint": "Helps when Wi-Fi fails during large copies and only returns after a restart. No known network in range does not cause a restart. The box never restarts during playback, in standby, before an alarm or during an update, and at most three times a day.",
+  "category_cards": "Home screen with large category pictures",
+  "category_cards_hint": "The home screen shows one large picture per category. A tap opens its content. Choose the picture at the category under Content, otherwise the first cover appears. Applies to NG and Classic.",
+  "category_cards_layout": "Category layout",
+  "category_cards_three": "Three pictures side by side",
+  "category_cards_stage": "Stage with a large center picture",
+  "category_cards_grid": "Grid",
+  "category_picture": "Category picture",
+  "category_picture_choose": "Choose picture",
+  "category_picture_hint": "Appears on the home screen with large category pictures and in the Classic icon bar. Square pictures fit best.",
+  "category_picture_unreadable": "This browser cannot open the picture. Please choose another one.",
+  "category_picture_remove": "Remove own picture"
 }
