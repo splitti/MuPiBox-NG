@@ -516,6 +516,8 @@ type API struct {
 	nasRescanRequested         atomic.Bool
 	nasMediaConfigMu           sync.Mutex   // serializes NAS configuration changes and local deletion
 	nasMediaWrites             sync.RWMutex // active NAS writers exclude local deletion
+	nasTrashMu                 sync.Mutex   // after nasMediaWrites
+	nasTrashPurged             atomic.Int64
 	nasLocalCopyMu             sync.Mutex
 	nasLocalCopyJobs           map[string]NASLocalCopyStatus
 	nasLocalCopyLastScheduled  map[string]time.Time

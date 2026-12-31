@@ -29,6 +29,31 @@ type NASLocalCopy struct {
 	Path   string `json:"path"`
 	Mode   string `json:"mode"`   // once|sync
 	Target string `json:"target"` // path relative to the local music root
+	// Mirror extends sync: files gone from the NAS also leave the box. It is a
+	// field of its own because older releases refuse unknown modes and would
+	// lose every share after a return.
+	Mirror bool `json:"mirror,omitempty"`
+}
+
+// ModeName is the mode as the admin shows it.
+func (c NASLocalCopy) ModeName() string {
+	if c.Mirror && c.Mode == "sync" {
+		return "mirror"
+	}
+	return c.Mode
+}
+
+// SetMode takes a mode as the admin sends it: once, sync or mirror.
+func (c *NASLocalCopy) SetMode(mode string) error {
+	switch mode {
+	case "once", "sync":
+		c.Mode, c.Mirror = mode, false
+	case "mirror":
+		c.Mode, c.Mirror = "sync", true
+	default:
+		return fmt.Errorf("invalid NAS local copy mode %q", mode)
+	}
+	return nil
 }
 
 type NASMount struct {
