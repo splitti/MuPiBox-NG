@@ -12,6 +12,7 @@ import (
 )
 
 type gateRecorder struct {
+	gate    *spotifyStreamGate
 	mu      sync.Mutex
 	nextID  int
 	calls   []string // "id:mute"
@@ -20,6 +21,7 @@ type gateRecorder struct {
 }
 
 func (r *gateRecorder) install(g *spotifyStreamGate) {
+	r.gate = g
 	g.find = func(context.Context) (int, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -47,7 +49,10 @@ func (r *gateRecorder) install(g *spotifyStreamGate) {
 	}
 }
 
-// waitFor waits until the complete call sequence equals want.
+// waitFor waits until the complete call sequence equals want and the gate has
+// taken note of the last call. The recorder sees a call before the gate does; a
+// request in between would mute the stream a second time (harmless, but the
+// tests count the calls).
 func (r *gateRecorder) waitFor(t *testing.T, want ...string) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
@@ -55,11 +60,14 @@ func (r *gateRecorder) waitFor(t *testing.T, want ...string) {
 		r.mu.Lock()
 		got := strings.Join(r.calls, ",")
 		r.mu.Unlock()
-		if got == strings.Join(want, ",") {
+		r.gate.mu.Lock()
+		idle := !r.gate.running
+		r.gate.mu.Unlock()
+		if idle && got == strings.Join(want, ",") {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("gate calls [%s], want [%s]", got, strings.Join(want, ","))
+			t.Fatalf("gate calls [%s], want [%s] (idle=%v)", got, strings.Join(want, ","), idle)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
