@@ -2854,6 +2854,8 @@
  "standby_enabled": "Power button switches to standby",
  "standby_led_percent": "Button LED in standby %",
  "standby_battery_shutdown": "Still shut down in standby below % battery",
+ "standby_shutdown_minutes": "After standby by button, switch off completely after … minutes (0 = never)",
+ "standby_shutdown_minutes_hint": "If you wake the box before then, the timer stops. When the box goes to standby by itself, the setting under inactivity applies instead.",
  "standby_long_press": "Hold the button for 2 seconds to shut down",
  "standby_no_button": "No power button detected: standby needs a button on the gpio-shutdown overlay (automatic with the MuPiHAT, otherwise in /boot/config.txt).",
  "logs_title": "Logs",

@@ -2848,6 +2848,8 @@
  "standby_enabled": "El botón de encendido pasa a reposo",
  "standby_led_percent": "LED del botón en reposo %",
  "standby_battery_shutdown": "Apagar igualmente en reposo por debajo del % de batería",
+ "standby_shutdown_minutes": "Tras el reposo con el botón, apagar del todo después de … minutos (0 = nunca)",
+ "standby_shutdown_minutes_hint": "Si despiertas la caja antes, el tiempo se detiene. Si la caja entra en reposo por sí sola, se aplica el ajuste de inactividad.",
  "standby_long_press": "Mantener el botón 2 segundos para apagar",
  "standby_no_button": "No se detectó ningún botón de encendido: el modo de espera necesita un botón con el overlay gpio-shutdown (automático con el MuPiHAT, si no en /boot/config.txt).",
  "logs_title": "Registros",

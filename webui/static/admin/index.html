@@ -912,6 +912,8 @@
   <p id="standby-no-button" class="warning-inline" hidden data-i18n="standby_no_button">Keine Ein/Aus-Taste erkannt: Standby braucht eine Taste über das gpio-shutdown-Overlay (beim MuPiHAT automatisch, sonst in /boot/config.txt).</p>
   <label><span data-i18n="standby_led_percent">Tasten-LED im Standby %</span><input name="standby_led_percent" type="number" min="0" max="100"></label>
   <label id="standby-battery-row"><span data-i18n="standby_battery_shutdown">Im Standby trotzdem ausschalten unter % Akku</span><input name="standby_battery_shutdown_percent" type="number" min="5" max="95"></label>
+  <label><span data-i18n="standby_shutdown_minutes">Nach Standby per Taste ganz ausschalten nach … Minuten (0 = nie)</span><input name="standby_shutdown_minutes" type="number" min="0" max="1440"></label>
+  <small data-i18n="standby_shutdown_minutes_hint">Weckst du die Box vorher, läuft die Zeit nicht weiter. Geht die Box von selbst in den Standby, gilt stattdessen die Einstellung unter Inaktivität.</small>
   <label id="standby-long-press-row" class="toggle"><input name="standby_long_press" type="checkbox"> <span data-i18n="standby_long_press">Taste 2 Sekunden halten schaltet aus</span></label>
   <label class="toggle"><input name="standby_touch_wake" type="checkbox"> <span data-i18n="standby_touch_wake">Im Standby durch Tippen auf das Display aufwecken</span></label>
   <small data-i18n="standby_touch_wake_hint">Zusätzlich zur Ein/Aus-Taste weckt ein Tipp auf das Display die Box. Der weckende Tipp löst in der Oberfläche nichts aus. Die Ein/Aus-Taste bleibt nötig und funktioniert wie bisher.</small>

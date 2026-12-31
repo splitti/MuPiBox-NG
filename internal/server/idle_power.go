@@ -164,17 +164,33 @@ func (a *API) idlePowerIf(action string, guard func() bool) error {
 	return errors.New("action must be standby or shutdown")
 }
 
-// scheduleIdleShutdown shuts a box that is still in the same idle standby
-// down after the configured time.
+var (
+	standbyShutdownUnit  = time.Minute
+	standbyShutdownRetry = 5 * time.Minute
+)
+
+// scheduleIdleShutdown shuts a box that is still in the same standby down
+// after the configured time. It serves idle standby and standby by button.
 func (a *API) scheduleIdleShutdown(after time.Duration) {
 	a.standby.mu.Lock()
 	since := a.standby.since
 	a.standby.mu.Unlock()
+	a.shutdownStandbySince(since, after)
+}
+
+// A retry keeps since: a newer standby has its own timer.
+func (a *API) shutdownStandbySince(since time.Time, after time.Duration) {
 	time.AfterFunc(after, func() {
 		a.standby.mu.Lock()
 		same := a.standby.active && a.standby.since.Equal(since)
 		a.standby.mu.Unlock()
-		if !same || a.idleAudioActive(true) {
+		if !same {
+			return
+		}
+		if a.idleAudioActive(true) {
+			// Also when Music Assistant does not answer right now. Giving up
+			// here would leave the box on all night.
+			a.shutdownStandbySince(since, standbyShutdownRetry)
 			return
 		}
 		// A wake may have arrived during the fresh external-player probe.
@@ -187,14 +203,14 @@ func (a *API) scheduleIdleShutdown(after time.Duration) {
 		if a.updateInProgress() {
 			// Switching off now could leave half-installed packages behind.
 			log.Printf("standby: staying on, an update is running")
-			a.scheduleIdleShutdown(5 * time.Minute)
+			a.shutdownStandbySince(since, standbyShutdownRetry)
 			return
 		}
 		if a.alarmHoldsPower(time.Now()) {
 			log.Printf("standby: staying in standby, an alarm is due")
 			return
 		}
-		log.Printf("standby: idle for %s in standby, shutting down", after)
+		log.Printf("standby: still in standby, shutting down")
 		notePowerEvent("idle-shutdown (standby)")
 		if err := a.idleShutdown(false); err != nil {
 			log.Printf("standby: idle shutdown failed: %v", err)

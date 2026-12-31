@@ -2875,6 +2875,8 @@
  "standby_enabled": "Strömknappen växlar till standby",
  "standby_led_percent": "Knappens LED i standby %",
  "standby_battery_shutdown": "Stäng ändå av i standby under % batteri",
+ "standby_shutdown_minutes": "Efter standby med knappen, stäng av helt efter … minuter (0 = aldrig)",
+ "standby_shutdown_minutes_hint": "Om du väcker boxen innan dess stoppas tiden. Går boxen själv till standby gäller i stället inställningen för inaktivitet.",
  "standby_long_press": "Håll knappen i 2 sekunder för att stänga av",
  "standby_no_button": "Ingen strömknapp hittades: standby kräver en knapp via gpio-shutdown-overlayn (automatiskt med MuPiHAT, annars i /boot/config.txt).",
  "logs_title": "Loggar",

@@ -2848,6 +2848,8 @@
  "standby_enabled": "Aan/uit-knop zet in stand-by",
  "standby_led_percent": "Knop-LED in stand-by %",
  "standby_battery_shutdown": "In stand-by toch uitschakelen onder % accu",
+ "standby_shutdown_minutes": "Na stand-by met de knop helemaal uitschakelen na … minuten (0 = nooit)",
+ "standby_shutdown_minutes_hint": "Wek je de box eerder, dan stopt de tijd. Gaat de box vanzelf in stand-by, dan geldt de instelling bij inactiviteit.",
  "standby_long_press": "Houd de knop 2 seconden ingedrukt om uit te schakelen",
  "standby_no_button": "Geen aan/uit-knop gevonden: stand-by heeft een knop via de gpio-shutdown-overlay nodig (automatisch met de MuPiHAT, anders in /boot/config.txt).",
  "logs_title": "Logboeken",

@@ -83,6 +83,10 @@ type PowerSettings struct {
 	// StandbyBatteryShutdownPercent: with a MuPiHAT on battery, a box in
 	// standby still shuts down cleanly at or below this charge.
 	StandbyBatteryShutdownPercent int `json:"standby_battery_shutdown_percent"`
+	// StandbyShutdownMinutes shuts a box down that has been in standby this
+	// long after its button was pressed. 0 (default) keeps it in standby. The
+	// idle sequence has its own shutdown stage.
+	StandbyShutdownMinutes int `json:"standby_shutdown_minutes"`
 	// StandbyLongPressDisabled turns off "hold the power button 3 s to shut
 	// down" while standby owns the button. Only used without a MuPiHAT, whose
 	// own long press already cuts the power. Inverted so that existing
@@ -104,6 +108,9 @@ type PowerSettings struct {
 
 // DefaultStandbyBatteryShutdownPercent applies when no threshold was stored.
 const DefaultStandbyBatteryShutdownPercent = 20
+
+// MaxStandbyShutdownMinutes is one day.
+const MaxStandbyShutdownMinutes = 24 * 60
 
 // EqualizerProfile is attached to a stable output target ID, not a transient PipeWire sink.
 type EqualizerProfile struct {
@@ -2883,6 +2890,9 @@ func ValidateBoxSettings(v BoxSettings) error {
 	}
 	if v.Power.StandbyBatteryShutdownPercent < 5 || v.Power.StandbyBatteryShutdownPercent > 95 {
 		return errors.New("power.standby_battery_shutdown_percent must be 5..95")
+	}
+	if v.Power.StandbyShutdownMinutes < 0 || v.Power.StandbyShutdownMinutes > MaxStandbyShutdownMinutes {
+		return errors.New("power.standby_shutdown_minutes must be 0..1440")
 	}
 	if v.PowerButton.Enabled {
 		if v.MuPiHAT.Enabled || v.OnOffShim.Enabled {

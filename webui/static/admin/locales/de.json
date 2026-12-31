@@ -2854,6 +2854,8 @@
  "standby_enabled": "Ein/Aus-Taste schaltet in den Standby",
  "standby_led_percent": "Tasten-LED im Standby %",
  "standby_battery_shutdown": "Im Standby trotzdem ausschalten unter % Akku",
+ "standby_shutdown_minutes": "Nach Standby per Taste ganz ausschalten nach … Minuten (0 = nie)",
+ "standby_shutdown_minutes_hint": "Weckst du die Box vorher, läuft die Zeit nicht weiter. Geht die Box von selbst in den Standby, gilt stattdessen die Einstellung unter Inaktivität.",
  "standby_long_press": "Taste 2 Sekunden halten schaltet aus",
  "standby_no_button": "Keine Ein/Aus-Taste erkannt: Standby braucht eine Taste über das gpio-shutdown-Overlay (beim MuPiHAT automatisch, sonst in /boot/config.txt).",
  "logs_title": "Protokolle",

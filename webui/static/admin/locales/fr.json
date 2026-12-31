@@ -2848,6 +2848,8 @@
  "standby_enabled": "Le bouton marche/arrêt met en veille",
  "standby_led_percent": "LED du bouton en veille %",
  "standby_battery_shutdown": "Éteindre quand même en veille sous % de batterie",
+ "standby_shutdown_minutes": "Après une mise en veille par le bouton, éteindre complètement après … minutes (0 = jamais)",
+ "standby_shutdown_minutes_hint": "Si vous réveillez la box avant, le délai est annulé. Si la box se met en veille toute seule, c’est le réglage d’inactivité qui s’applique.",
  "standby_long_press": "Maintenir le bouton 2 secondes pour éteindre",
  "standby_no_button": "Aucun bouton marche/arrêt détecté : la veille nécessite un bouton via l’overlay gpio-shutdown (automatique avec le MuPiHAT, sinon dans /boot/config.txt).",
  "logs_title": "Journaux",
