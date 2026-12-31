@@ -184,3 +184,26 @@ func TestIdleStandbyDoesNotTouchMusicAssistant(t *testing.T) {
 		t.Fatalf("Music Assistant received %v", got)
 	}
 }
+
+// The player keeps its audio device open for 10 s after the last sound. A stop
+// that Music Assistant confirms must not be reported as failed meanwhile.
+func TestStopDoesNotWaitForTheAudioDevice(t *testing.T) {
+	ma := &startTransportMA{}
+	api := newStartTransportAPI(t, ma)
+	probeSendspinPipewire = func(context.Context) (bool, error) { return true, nil }
+	ma.mu.Lock()
+	ma.state = "playing"
+	ma.mu.Unlock()
+	api.refreshSendspinActivity()
+	start := time.Now()
+	if err := api.controlLocalMusicAssistant(context.Background(), "stop"); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("stop took %s", took)
+	}
+	api.refreshSendspinActivity()
+	if now := api.nowPlaying(); now.Source == "music-assistant" {
+		t.Errorf("still shown after the stop: %+v", now)
+	}
+}

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the MuPiBox-specific Sendspin player from a pinned upstream source.
-# Downstream changes: cubic gain (mpv parity), monotonic clock/scheduler fixes,
+# Downstream changes: cubic gain (mpv parity), reports of volume 0 and unmute,
+# monotonic clock/scheduler fixes,
 # an idle player that releases its audio device and stops searching for servers,
 # and audio that stays in order with the stream/start and stream/clear messages.
 # Public ARM64 releases bundle the result; no compiler is needed on a user's Pi.
@@ -10,7 +11,7 @@ OUT="$(realpath -m "${1:?usage: build-sendspin-player.sh <binary> <notices>}")"
 NOTICES="$(realpath -m "${2:?missing notices destination}")"
 readonly UPSTREAM_VERSION=v1.8.2
 readonly UPSTREAM_COMMIT=830294f67f2a19607a7cdab0e11a3a3f71bd2749
-readonly VERSION=v1.8.2-mupibox.6
+readonly VERSION=v1.8.2-mupibox.7
 readonly PATCH="$ROOT/patches/sendspin-v1.8.2-mupibox-volume.patch"
 readonly CLOCK_PATCH="$ROOT/patches/sendspin-v1.8.2-mupibox-clock.patch"
 readonly DISCOVERY_PATCH="$ROOT/patches/sendspin-v1.8.2-mupibox-discovery.patch"
@@ -49,6 +50,7 @@ GOFLAGS= go test -mod=readonly ./pkg/discovery
 
 # The actual upstream PCM gain function and its downstream regression tests.
 GOFLAGS= go test -mod=readonly ./pkg/audio/output/volume.go ./pkg/audio/output/volume_test.go
+GOFLAGS= go test -mod=readonly -run PlayerState ./pkg/protocol
 GOFLAGS= go test -mod=readonly ./pkg/sync
 # Uses miniaudio's silent device, so no sound hardware is needed.
 GOFLAGS= go test -mod=readonly -run 'Idle|StaysOpen|StaysClosed' ./pkg/audio/output

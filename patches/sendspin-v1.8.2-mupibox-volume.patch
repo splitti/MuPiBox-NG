@@ -102,3 +102,65 @@ index aff2995..98ec3eb 100644
 +		}
 +	}
 +}
+diff --git a/pkg/protocol/messages.go b/pkg/protocol/messages.go
+index 2819ab7..4791c42 100644
+--- a/pkg/protocol/messages.go
++++ b/pkg/protocol/messages.go
+@@ -91,9 +91,11 @@ type ClientStateMessage struct {
+ 
+ // PlayerState reports the player's current state per spec
+ type PlayerState struct {
+-	State  string `json:"state"`            // "synchronized", "error", or "external_source"
+-	Volume int    `json:"volume,omitempty"` // 0-100, if volume command supported
+-	Muted  bool   `json:"muted,omitempty"`  // if mute command supported
++	State string `json:"state"` // "synchronized", "error", or "external_source"
++	// MuPiBox downstream fix: 0 and false are real values. Left out, the
++	// server keeps the previous volume and never learns of an unmute.
++	Volume int  `json:"volume"` // 0-100
++	Muted  bool `json:"muted"`
+ }
+ 
+ // ServerCommandMessage is sent as server/command with role-specific objects
+diff --git a/pkg/protocol/player_state_test.go b/pkg/protocol/player_state_test.go
+new file mode 100644
+index 0000000..efd0f9e
+--- /dev/null
++++ b/pkg/protocol/player_state_test.go
+@@ -0,0 +1,18 @@
++// ABOUTME: Tests that a client reports silence, not nothing
++package protocol
++
++import (
++	"encoding/json"
++	"testing"
++)
++
++// Without the values the server keeps showing the previous volume.
++func TestPlayerStateReportsZeroVolumeAndUnmute(t *testing.T) {
++	got, err := json.Marshal(PlayerState{State: "synchronized"})
++	if err != nil {
++		t.Fatal(err)
++	}
++	if want := `{"state":"synchronized","volume":0,"muted":false}`; string(got) != want {
++		t.Fatalf("got %s, want %s", got, want)
++	}
++}
+diff --git a/pkg/sendspin/player.go b/pkg/sendspin/player.go
+index 07f6f1f..b78d3ef 100644
+--- a/pkg/sendspin/player.go
++++ b/pkg/sendspin/player.go
+@@ -663,12 +663,13 @@ func (p *Player) RequestFormat(req FormatRequest) error {
+ func (p *Player) EnterExternalSource() error {
+ 	p.stateMu.Lock()
+ 	r := p.receiver
++	s := p.state
+ 	p.stateMu.Unlock()
+ 
+ 	if r == nil || r.client == nil {
+ 		return fmt.Errorf("not connected")
+ 	}
+-	if err := r.client.SendState(protocol.PlayerState{State: "external_source"}); err != nil {
++	if err := r.client.SendState(protocol.PlayerState{State: "external_source", Volume: s.Volume, Muted: s.Muted}); err != nil {
+ 		return err
+ 	}
+ 	p.stateMu.Lock()
