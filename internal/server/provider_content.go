@@ -451,7 +451,11 @@ func (a *API) browseProviderContent(ctx context.Context, target ContentBrowseTar
 		}
 		resp.ParentType, resp.ParentID, resp.Complete, resp.Total = legacy.ParentType, legacy.ParentID, legacy.Complete, legacy.Total
 		for _, child := range legacy.Items {
-			resp.Items = append(resp.Items, contentFromSpotifyChild(target, child))
+			item := contentFromSpotifyChild(target, child)
+			if child.ProviderType == maLibraryType && item.BrowseTarget != nil {
+				item.BrowseTarget.SortMode = target.SortMode // the letters of a long list
+			}
+			resp.Items = append(resp.Items, item)
 		}
 	default:
 		return resp, fmt.Errorf("provider %q does not support browsing", target.Provider)

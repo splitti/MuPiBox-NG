@@ -44,6 +44,7 @@ const STATIC=[
  '/admin/theme-preview.js',
  '/admin/start-updates.js',
  '/admin/nas-trash.js',
+ '/admin/ma-library.js',
  '/admin/plugin-apps.js',
  '/admin/donations.js',
  '/admin/notice-settings.js',
