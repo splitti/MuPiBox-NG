@@ -106,7 +106,7 @@ func (a *API) idlePowerIf(action string, guard func() bool) error {
 	// Refresh the external player graph immediately, even when the UI-state
 	// cache says active or idle; a stale cached result must never shut down
 	// a stream started in the last two seconds.
-	if a.idleAudioActive(true) {
+	if a.idleAudioActive(true) || a.updateInProgress() {
 		return errIdlePowerPlaying
 	}
 	if guard != nil && !guard() {
@@ -182,6 +182,12 @@ func (a *API) scheduleIdleShutdown(after time.Duration) {
 		same = a.standby.active && a.standby.since.Equal(since)
 		a.standby.mu.Unlock()
 		if !same {
+			return
+		}
+		if a.updateInProgress() {
+			// Switching off now could leave half-installed packages behind.
+			log.Printf("standby: staying on, an update is running")
+			a.scheduleIdleShutdown(5 * time.Minute)
 			return
 		}
 		if a.alarmHoldsPower(time.Now()) {

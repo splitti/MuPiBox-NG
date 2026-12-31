@@ -2,6 +2,8 @@ package server
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -161,6 +163,59 @@ func TestBoxLoadsAndKeepsStorePictures(t *testing.T) {
 	github.down = false
 	if r := call("GET", home, "", true); r.Code != 200 || github.asked[file] != 3 {
 		t.Fatalf("new copy %d, asked %d times", r.Code, github.asked[file])
+	}
+}
+
+func TestStoreShowsPicturesFromInsideAnApp(t *testing.T) {
+	github, api, call := pictureTestAPI(t)
+	sum := func(data []byte) string { s := sha256.Sum256(data); return hex.EncodeToString(s[:8]) }
+	second := append(bytes.Clone(storeTestWebP), 1)
+	const root, first = "/api/admin/community-plugin-catalog/community.game/pictures/", "catalog/app-previews/community.game-1.webp"
+	github.files[first] = storeTestWebP
+	github.files["catalog/app-previews/community.game-2.webp"] = second
+	github.files["catalog/app-previews/community.game-3.webp"] = second
+	github.files["catalog/app-previews.json"] = []byte(`{"schema":1,"later":true,"apps":{"community.other":7,"community.game":["` +
+		sum(storeTestWebP) + `","` + sum(second) + `","` + sum([]byte("replaced")) + `"]}}`)
+	if r := call("GET", root+"1", "", false); r.Code == 200 || github.asked[first] != 0 {
+		t.Fatalf("picture without Admin login: %d", r.Code)
+	}
+	if r := call("GET", "/api/admin/plugin-apps/catalog", "", true); r.Code != 200 || !strings.Contains(r.Body.String(), `"previews":["`+sum(storeTestWebP)) {
+		t.Fatalf("catalog without pictures %d %s", r.Code, r.Body)
+	}
+	for number, want := range map[string][]byte{"1": storeTestWebP, "2": second} {
+		for range 2 {
+			if r := call("GET", root+number, "", true); r.Code != 200 || !bytes.Equal(r.Body.Bytes(), want) {
+				t.Fatalf("picture %s: %d %s", number, r.Code, r.Body)
+			}
+		}
+	}
+	if github.asked[first] != 1 {
+		t.Fatalf("asked %d times", github.asked[first])
+	}
+	// Picture 3 is not what the index says: neither shown nor kept.
+	if r := call("GET", root+"3", "", true); r.Code != 502 {
+		t.Fatalf("changed picture %d", r.Code)
+	}
+	if kept, _ := filepath.Glob(filepath.Join(api.NASIndexDir, "catalog-pictures", "*")); len(kept) != 2 {
+		t.Fatalf("kept %q", kept)
+	}
+	for _, url := range []string{root + "0", root + "4", root + "9", root + "x", strings.Replace(root, "game", "other", 1) + "1"} {
+		if r := call("GET", url, "", true); r.Code != 404 {
+			t.Fatalf("%s: %d", url, r.Code)
+		}
+	}
+}
+
+func TestStoreForgetsUnusedPictures(t *testing.T) {
+	p := (&API{NASIndexDir: t.TempDir()}).newCatalogPictures()
+	p.keep("old", storeTestWebP)
+	long := time.Now().Add(-40 * 24 * time.Hour)
+	if err := os.Chtimes(filepath.Join(p.dir, "old"), long, long); err != nil {
+		t.Fatal(err)
+	}
+	p.keep("new", storeTestWebP)
+	if p.kept("old", 0) != nil || p.kept("new", 0) == nil {
+		t.Fatal("unused picture kept or new one lost")
 	}
 }
 

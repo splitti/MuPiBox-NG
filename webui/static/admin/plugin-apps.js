@@ -180,7 +180,7 @@
     return Math.sign(av.length-bv.length);
   }
   let catalogEntries=[], catalogInstalled=[], catalogLikes={}, catalogCounts={}, catalogLikesReady=true;
-  let catalogSort='category', catalogCategory='all', catalogView='all', catalogQuery='', catalogSession=0;
+  let catalogSort='likes', catalogCategory='all', catalogView='all', catalogQuery='', catalogSession=0;
   let catalogThemes={catalog:[],installed:[]}, catalogJob=null, jobTimer=null;
   const openCards=new Set();
   const catalogCollator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
@@ -290,8 +290,9 @@
     'community.mupi-hnefatafl','community.mupi-klavier','community.mupi-wasserschlacht',
     'community.funny-mupi','community.mupi-run-native'
   ]);
-  function catalogArtwork(app){
-    const artwork=element('span',null,'plugin-catalog-artwork');
+  function catalogArtwork(app,actions){
+    const preview=window.mupiThemePreview;
+    const artwork=element(preview?.openApp?'button':'span',null,'plugin-catalog-artwork');
     const id=String(app.id||'');
     const installed=app.cover?app:catalogInstalled.find(local=>local.id===id);
     const cover=String(installed?.cover||'');
@@ -310,6 +311,13 @@
       urls.push('/api/admin/community-plugin-catalog/'+encodeURIComponent(id)+'/icon');
     if(packagedCatalogIcons.has(id))
       urls.push('/admin/icons/community-apps/'+id+'.webp');
+    if(preview?.openApp){
+      const pictures=preview.appPictures(app).length;
+      const label=tx('app_preview_open','Show pictures of {name}').replace('{name}',()=>String(app.name||id));
+      artwork.type='button';artwork.title=label;artwork.setAttribute('aria-label',label);
+      if(pictures)artwork.setAttribute('data-pictures',String(pictures));
+      artwork.addEventListener('click',()=>preview.openApp(app,urls,actions?.()||[]));
+    }
     if(!urls.length){artwork.textContent=String(app.name||id).slice(0,1).toUpperCase();return artwork}
     const img=element('img');img.alt='';img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';
     let next=0;
@@ -915,12 +923,12 @@
     details.append(element('summary',tx('store_details','Details')));
     return details;
   }
-  function cardShell(app,cover){
+  function cardShell(app,cover,actions){
     const card=element('article',null,'plugin-app-card plugin-catalog-card store-card');
     const info=element('div',null,'plugin-app-details');
     info.append(element('strong',String(app.name||app.id)));
     if(app.description)info.append(element('p',String(app.description),'store-summary'));
-    card.append(catalogArtwork(cover?{...app,cover}:app),info);
+    card.append(catalogArtwork(cover?{...app,cover}:app,actions),info);
     return {card,info};
   }
   function themeCard(pack){
@@ -948,7 +956,9 @@
     return card;
   }
   function appCard(app,local,official){
-    const {card,info}=cardShell(app,official?local?.cover:'');
+    let primary;
+    const {card,info}=cardShell(app,official?local?.cover:'',
+      ()=>primary?[{label:primary.textContent,primary:true,run:()=>primary.click()}]:[]);
     const {state,action}=store.cardState({entry:app,local,official,job:jobItem(app),newer:versionCompare});
     const line=element('small',stateText(state,app,local),'store-state');
     line.setAttribute('data-state',state);
@@ -957,7 +967,7 @@
       info.append(element('small',tx('store_update_needs_ng','The update needs MuPiBox NG {version} or newer.').replace('{version}',()=>String(app.minNg||'')),'hint'));
     const warning=readiness(local||app);if(warning)info.append(element('small',warning,'warning-inline'));
     const actions=element('div',null,'plugin-app-actions');
-    if(action)actions.append(primaryButton(action,app,local));
+    if(action){primary=primaryButton(action,app,local);actions.append(primary)}
     if(official)actions.append(likeButton(app));
     card.append(actions);
 
@@ -1405,7 +1415,7 @@
     });
 
     byId('plugin-apps-sort')?.addEventListener('change',event=>{
-      catalogSort=['name','likes','category','status','published','updated'].includes(event.target.value)?event.target.value:'category';
+      catalogSort=['name','likes','category','status','published','updated'].includes(event.target.value)?event.target.value:'likes';
       renderCatalog(catalogEntries,catalogInstalled);
     });
     byId('plugin-apps-search')?.addEventListener('input',event=>{

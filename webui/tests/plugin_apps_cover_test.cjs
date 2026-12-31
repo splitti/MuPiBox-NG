@@ -12,7 +12,7 @@ function render(app,installed=[]){
   addEventListener(event,fn){this.handlers[event]=fn;},
   append(child){this.children.push(child);}
  });
- const run=vm.runInNewContext(code+"; catalogArtwork;",{catalogInstalled,element});
+ const run=vm.runInNewContext(code+"; catalogArtwork;",{catalogInstalled,element,window:{}});
  const card=run(app);
  return {card,img:card.children.find(v=>v.tag==="img")};
 }

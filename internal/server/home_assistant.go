@@ -71,6 +71,9 @@ type uiStateResponse struct {
 	HAPairing *uiMessageState `json:"ha_pairing,omitempty"`
 	// Phone: what a phone plays on the box, for the local QML process only.
 	Phone *phone.Status `json:"phone,omitempty"`
+	// Updating: "apps" or "system" while such an update runs. The local
+	// display then asks to wait.
+	Updating string `json:"updating,omitempty"`
 }
 
 func clampUIMessageDuration(value int) int {

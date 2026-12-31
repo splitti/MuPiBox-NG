@@ -1,7 +1,7 @@
 'use strict';
 // The shell is network-first. Offline copies are scoped to the admin PWA;
 // each worker revision removes its older caches after activation.
-const CACHE='mupibox-admin-v73';
+const CACHE='mupibox-admin-v74';
 const STATIC=[
  '/admin/fonts/IBMPlexMono-Regular.ttf',
  '/admin/',
@@ -42,6 +42,7 @@ const STATIC=[
  '/admin/media-search.js','/admin/usb-media.js',
  '/admin/store-model.js',
  '/admin/theme-preview.js',
+ '/admin/start-updates.js',
  '/admin/plugin-apps.js',
  '/admin/donations.js',
  '/admin/notice-settings.js',
