@@ -1,13 +1,14 @@
 /* Pictures of themes, taken from the real touch display, and their pop-up. */
 (function () {
   'use strict';
-  const REPOSITORY='https://raw.githubusercontent.com/splitti/MuPiBox-NG-Plugins/main/';
   const VIEWS=[['home','Media'],['player','Playback'],['night','Night']];
   const tx=(key,fallback)=>typeof t==='function'?t(key,fallback):fallback;
   const el=(tag,css,text)=>{const node=document.createElement(tag);if(css)node.className=css;if(text!=null)node.textContent=String(text);return node};
 
   // Where a picture may come from, best one first. Only addresses built from a
   // checked theme ID are used; a catalog entry never supplies its own address.
+  // The box loads and keeps the pictures of the catalog, so the browser needs
+  // no connection to GitHub.
   function sources(id,view,pack){
     id=String(id||'');
     if(!/^[a-z][a-z0-9.-]{0,99}$/.test(id)||id==='custom'||!VIEWS.some(([name])=>name===view))return [];
@@ -16,8 +17,7 @@
     const urls=[];
     if(view==='night'&&id==='community.mupi-tagundnacht')urls.push(own);
     if(view==='player'&&pack?.preview)urls.push('/api/themes/'+encodeURIComponent(id)+'/assets/'+pack.preview);
-    urls.push(REPOSITORY+'catalog/theme-previews/'+id+'-'+view+'.webp');
-    if(view==='player')urls.push(REPOSITORY+'themes/'+id+'/assets/preview.jpg');
+    urls.push('/api/admin/themes/catalog/'+encodeURIComponent(id)+'/pictures/'+view);
     return urls;
   }
   function picture(urls,{alt='',lazy=true,found,missing}={}){

@@ -48,6 +48,7 @@ func ratingRemote(ctx context.Context, method,url string,payload any,dest any) e
 }
 
 func (a *API) registerPluginRatingRoutes(mux *http.ServeMux, catalogService *pluginapps.CatalogService) {
+    themeCatalog:=newCommunityThemeCatalogService()
     mux.HandleFunc("GET /api/admin/plugin-apps/catalog/ratings",func(w http.ResponseWriter,r *http.Request){
         if !a.requireAdminProtected(w,r){return}
         w.Header().Set("Cache-Control","no-store")
@@ -83,7 +84,12 @@ func (a *API) registerPluginRatingRoutes(mux *http.ServeMux, catalogService *plu
         }
         official,err:=catalogService.Fetch(r.Context())
         if err!=nil{problem(w,502,errors.New("official catalog unavailable"));return}
-        if _,ok:=official.Find(id);!ok {problem(w,404,errors.New("app not in official catalog"));return}
+        if _,ok:=official.Find(id);!ok {
+            // Themes are rated like apps; their IDs do not overlap.
+            themes,err:=themeCatalog.Fetch(r.Context())
+            if err!=nil{problem(w,502,errors.New("official catalog unavailable"));return}
+            if _,ok:=themes.Find(id);!ok {problem(w,404,errors.New("not in an official catalog"));return}
+        }
 
         // Only an explicit click can create or transfer the random box token.
         token,err:=a.Store.GetOrCreateGlobalRatingToken()

@@ -431,3 +431,17 @@ func (c Catalog) Find(id string) (CatalogEntry, bool) {
 	}
 	return CatalogEntry{}, false
 }
+
+const maxIconBytes = 4 << 20
+
+// ErrNoIcon means that the catalog names no picture for an app.
+var ErrNoIcon = errors.New("app has no catalog picture")
+
+// Icon loads the picture an app has in the catalog. Its path was checked with
+// the catalog; it always lies in the examples of the plugin repository.
+func (s *CatalogService) Icon(ctx context.Context, e CatalogEntry) ([]byte, error) {
+	if !catalogIconRE.MatchString(e.Icon) || strings.Contains(e.Icon, "..") {
+		return nil, ErrNoIcon
+	}
+	return getLimited(ctx, s.client(), "https://raw.githubusercontent.com/splitti/MuPiBox-NG-Plugins/main/"+e.Icon, maxIconBytes)
+}

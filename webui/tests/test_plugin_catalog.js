@@ -340,9 +340,10 @@ test('manual uses a fixed corner book icon without changing card actions or no-R
  assert.match(manual.href,/MuPiBox-NG-Plugins\/blob\/main\/examples\/tic-tac-toe\/README\.md$/);
  assert.equal(manual.target,'_blank');
  assert.equal(manual.rel,'noopener noreferrer');
- assert.equal(documented.children[2].children.length,1,'one main action per card');
+ const buttons=card=>card.children[2].children.map(e=>e.textContent.startsWith('👍')?'rating':'action');
+ assert.deepEqual(buttons(documented),['action','rating'],'one main action per card, the rating next to it');
  assert.equal(traverse(undocumented,e=>e.className==='plugin-app-manual'),null);
- assert.equal(undocumented.children[2].children.length,1);
+ assert.deepEqual(buttons(undocumented),['action','rating']);
  assert.ok(traverse(documented,e=>e.className==='plugin-app-installed-settings'));
  assert.equal(traverse(documented,e=>e.className==='plugin-app-manual').tagName,'A');
  assert.equal(ctx.elements['plugin-apps-catalog'].children.length,3,'each app appears only once');
@@ -665,6 +666,12 @@ test('themes are offered in the store and used from there',async()=>{
  let card=named(ctx,'Sterne');
  assert.equal(traverse(card,e=>e.attributes?.role==='switch'),null);
  assert.equal(primary(card).textContent,'Installieren');
+ const like=()=>traverse(named(ctx,'Sterne').children[2],e=>e.tagName==='BUTTON'&&e.textContent.startsWith('👍'));
+ assert.equal(like().textContent,'👍 0','themes show their rating on the card');
+ await like().click();
+ assert.equal(ctx.likes['community.stars'],true);
+ assert.equal(like().textContent,'👍 1');
+ card=named(ctx,'Sterne');
  await primary(card).click();await flush();
  card=named(ctx,'Sterne');
  assert.equal(primary(card).textContent,'Theme verwenden');

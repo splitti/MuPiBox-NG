@@ -173,7 +173,7 @@ no Spotify host is contacted.
 | --- | --- |
 | Update check: Admin page in use, or Home Assistant asks; installing an update | `releases.mupibox.de`; release history also `api.github.com` |
 | Voluntary statistics (off by default, separate consent) and app ratings | `stat.mupibox.de` |
-| Community apps and theme packs: catalog and downloads | `raw.githubusercontent.com`, `github.com` and its download hosts |
+| Community apps and theme packs: catalog, pictures and downloads (loaded by the box, not by the browser) | `raw.githubusercontent.com`, `github.com` and its download hosts |
 | Spotify | Spotify hosts; daily player update only while Spotify is allowed |
 | Podcasts, web radio, covers | `itunes.apple.com`, `*.api.radio-browser.info`, and the hosts of the chosen content |
 | ARD Sounds | `api.ardaudiothek.de` and its image and audio hosts |
