@@ -148,7 +148,7 @@ func (a *API) uiStateResponse() uiStateResponse {
 		maVolume, maKnown = a.sendspinVolumeSnapshot()
 		maTitle, maArtist, maArtwork, _ = sendspinMetadata(snapshot)
 		maState = snapshotState
-		maPosition, maDuration = sendspinTiming(snapshot)
+		maPosition, maDuration = sendspinTiming(snapshot, sample)
 		maMediaID = sendspinMediaIdentity(snapshot)
 		if !sample.IsZero() {
 			maSampleMS = sample.UnixMilli()

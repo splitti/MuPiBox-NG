@@ -4887,7 +4887,7 @@
   "start_updates_ng_current": "Bijgewerkt · {version}",
   "start_updates_ng_done": "Klaar · {version}. De pagina wordt opnieuw geladen …",
   "start_updates_apps_done": "{count} bijgewerkt",
-  "start_updates_apps_consent": "{count} wacht op je toestemming",
+  "start_updates_apps_consent": "{count} in afwachting van je toestemming",
   "start_updates_apps_left": "{count} niet bijgewerkt",
   "start_updates_os_dietpi_check": "DietPi wordt gecontroleerd …",
   "start_updates_os_dietpi_install": "DietPi wordt bijgewerkt …",

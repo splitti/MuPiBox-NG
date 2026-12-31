@@ -557,7 +557,7 @@ func (a *API) musicAssistantPlayers(ctx context.Context) ([]map[string]any, erro
 		if id == "" {
 			continue
 		}
-		item := map[string]any{"id": id, "name": name, "available": player["available"], "provider": player["provider"], "device_info": player["device_info"], "volume_level": player["volume_level"], "state": firstText(maText(player["playback_state"]), maText(player["state"])), "active_source": player["active_source"], "current_media": player["current_media"], "media_title": player["media_title"], "media_artist": player["media_artist"], "media_image_url": player["media_image_url"], "elapsed_time": player["elapsed_time"], "media_album_name": player["media_album_name"], "media_duration": player["media_duration"]}
+		item := map[string]any{"id": id, "name": name, "available": player["available"], "provider": player["provider"], "device_info": player["device_info"], "volume_level": player["volume_level"], "state": firstText(maText(player["playback_state"]), maText(player["state"])), "active_source": player["active_source"], "current_media": player["current_media"], "media_title": player["media_title"], "media_artist": player["media_artist"], "media_image_url": player["media_image_url"], "elapsed_time": player["elapsed_time"], "elapsed_time_last_updated": player["elapsed_time_last_updated"], "media_album_name": player["media_album_name"], "media_duration": player["media_duration"]}
 		if i == localIndex {
 			item["local"] = true
 			if cpp {
@@ -648,6 +648,10 @@ func (a *API) musicAssistantPlayWithUIResult(ctx context.Context, providerURI, s
 		}
 		args["option"] = "replace"
 		args["radio_mode"] = false
+	} else if localTarget && startURI == "" && store.MusicAssistantTrackURI(providerURI) {
+		// Without an option MA inserts a single title into a queue that is
+		// playing, and "next" then goes on with the album before it.
+		args["option"] = "replace"
 	}
 	if localTarget {
 		// Disable recommendations on the box's queue before it can fill.
@@ -678,7 +682,7 @@ func (a *API) musicAssistantPlayWithUIResult(ctx context.Context, providerURI, s
 			return err
 		}
 	}
-	a.releaseSendspinLocalHandoff()
+	a.releaseSendspinLocalHandoff(localTarget)
 	if localTarget {
 		a.reconcileMusicAssistantStartVolume(ctx, playerID, desired)
 	}

@@ -4887,7 +4887,7 @@
   "start_updates_ng_current": "Alles aktuell · {version}",
   "start_updates_ng_done": "Fertig · {version}. Seite wird neu geladen …",
   "start_updates_apps_done": "{count} aktualisiert",
-  "start_updates_apps_consent": "{count} braucht deine Zustimmung",
+  "start_updates_apps_consent": "{count} noch ohne deine Zustimmung",
   "start_updates_apps_left": "{count} nicht aktualisiert",
   "start_updates_os_dietpi_check": "DietPi wird geprüft …",
   "start_updates_os_dietpi_install": "DietPi wird aktualisiert …",

@@ -73,7 +73,7 @@
   const items=job?.apps||[],count=state=>items.filter(i=>i.state===state).length;
   const consent=items.filter(i=>i.reason==='permissions').length,left=count('failed')+count('skipped')-consent,parts=[];
   parts.push(fill(t('start_updates_apps_done','{count} aktualisiert'),{count:count('done')}));
-  if(consent)parts.push(fill(t('start_updates_apps_consent','{count} braucht deine Zustimmung'),{count:consent}));
+  if(consent)parts.push(fill(t('start_updates_apps_consent','{count} noch ohne deine Zustimmung'),{count:consent}));
   if(left)parts.push(fill(t('start_updates_apps_left','{count} nicht aktualisiert'),{count:left}));
   rows.apps.more.hidden=!(consent||left);
   say('apps',parts.join(' · '),consent||left?'warn':'ok');

@@ -225,9 +225,39 @@ func (a *API) EnterStandby(reason string) error {
 	return a.enterStandbyIf(reason, nil)
 }
 
+// standbyMusicAssistantWait bounds how long an unreachable Music Assistant
+// server can delay standby.
+var standbyMusicAssistantWait = 3 * time.Second
+
+// pauseMusicAssistantForStandby pauses the queue that plays on this box.
+// Standby freezes the player; without the pause Music Assistant would go on
+// reporting a playing title for minutes. Standby never depends on the result.
+func (a *API) pauseMusicAssistantForStandby(wait time.Duration) {
+	if state, _, active := a.sendspinPlaybackSnapshot(); !active || (state != "playing" && state != "buffering") {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- a.controlLocalMusicAssistant(ctx, "pause") }()
+	select {
+	case err := <-done:
+		if err != nil {
+			log.Printf("standby: Music Assistant not paused: %v", err)
+		}
+	case <-ctx.Done():
+		// The command may still wait for a running status check.
+		log.Printf("standby: Music Assistant not paused within %s", wait)
+	}
+}
+
 // An idle transition must not pause newly started playback or enter standby
 // after a wake while the UI was being blanked. Manual standby is unchanged.
 func (a *API) enterStandbyIf(reason string, guard func() bool) error {
+	if guard == nil && !a.StandbyActive() {
+		// Before the standby lock: this waits for the network.
+		a.pauseMusicAssistantForStandby(standbyMusicAssistantWait)
+	}
 	a.standby.mu.Lock()
 	defer a.standby.mu.Unlock()
 	if a.standby.active {

@@ -109,6 +109,7 @@ func (a *API) musicAssistantLocalPlayback(ctx context.Context) (string, map[stri
 		if available, known := p["available"].(bool); known && !available {
 			state = "idle"
 		}
+		a.noteMusicAssistantPosition(state, p)
 		return state, p, nil
 
 	}
@@ -244,18 +245,28 @@ func (a *API) markSendspinLocalHandoff(player map[string]any) {
 
 // A successful explicit box-initiated MA command is new user intent, not
 // a stale response from an earlier MA session.
-func (a *API) releaseSendspinLocalHandoff() {
+//
+// A status that already shows Music Assistant on this box stays valid until the
+// next check, which is due at once. Without it the display would show the
+// paused local title in between, with its cover.
+func (a *API) releaseSendspinLocalHandoff(localTarget bool) {
 	a.sendspinProbeMu.Lock()
 	defer a.sendspinProbeMu.Unlock()
 	a.sendspinProbeGeneration++
+	keep := localTarget && !a.sendspinHandoffBlocked && a.sendspinProbePlaying && a.sendspinProbeMeta != nil &&
+		time.Since(a.sendspinProbeAt) < 3*sendspinProbeCacheDuration
 	a.sendspinHandoffBlocked = false
 	a.sendspinHandoffSawIdle = false
 	a.sendspinHandoffMedia = ""
-	a.sendspinProbeAt = time.Time{}
-	a.sendspinProbePlaying = false
-	a.sendspinProbeAudible = false
+	if keep {
+		a.sendspinProbeAt = time.Now().Add(-sendspinProbeCacheDuration)
+	} else {
+		a.sendspinProbeAt = time.Time{}
+		a.sendspinProbePlaying = false
+		a.sendspinProbeAudible = false
+		a.sendspinProbeMeta = nil
+	}
 	a.sendspinProbeUnknown = false
-	a.sendspinProbeMeta = nil
 	a.sendspinPauseIntent = nil
 	a.sendspinPauseUntil = time.Time{}
 	a.sendspinResumeUntil = time.Time{}

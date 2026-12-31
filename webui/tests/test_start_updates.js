@@ -55,7 +55,7 @@ test('community apps: new permissions are never granted by the button',async()=>
  });
  await p.click('apps');
  assert.deepEqual(p.posts()[0][2].apps.map(a=>[a.id,a.approved_new_permissions]),[['a',[]],['b',[]]]);
- assert.equal(p.at('apps-state').textContent,'1 aktualisiert · 1 braucht deine Zustimmung');
+ assert.equal(p.at('apps-state').textContent,'1 aktualisiert · 1 noch ohne deine Zustimmung');
  assert.equal(p.at('apps-more').hidden,false);p.at('apps-more').onclick();assert.deepEqual(p.log.to,['maintenance','updates']);
 });
 

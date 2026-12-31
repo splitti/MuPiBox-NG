@@ -397,8 +397,14 @@ func (a *API) controlLocalMusicAssistant(ctx context.Context, action string) err
 	if err != nil {
 		return err
 	}
+	// Music Assistant accepts "next" on the last title and does nothing. Then
+	// there is no change to wait for, and the title simply plays on.
+	stays := action == "next" && state == "playing" && a.maQueueAtLastItem(ctx, id)
 	if err = maCall(ctx, cfg.ServerURL, token, command, map[string]any{"queue_id": id}, nil); err != nil {
 		return err
+	}
+	if stays {
+		return nil
 	}
 	switch action {
 	case "pause":
