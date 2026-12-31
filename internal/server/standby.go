@@ -482,6 +482,9 @@ func (a *API) toggleStandby(reason string) {
 			playHardwarePowerButtonSound(a)
 		}
 		_ = a.EnterStandby(reason)
+		if minutes := a.standbySettings().Power.StandbyShutdownMinutes; minutes > 0 && a.StandbyActive() {
+			a.scheduleIdleShutdown(time.Duration(minutes) * standbyShutdownUnit)
+		}
 	}
 }
 

@@ -1532,7 +1532,7 @@ function fillSettings(v){
  field('standby_enabled').checked=!!v.power.standby_enabled;
  field('standby_led_percent').value=Number(v.power.standby_led_percent||0);
  field('standby_battery_shutdown_percent').value=Number(v.power.standby_battery_shutdown_percent||20);
- field('standby_long_press').checked=!v.power.standby_long_press_disabled;field('standby_usb_wifi_off').checked=!!v.power.standby_usb_wifi_off;field('standby_bluetooth_off').checked=!!v.power.standby_bluetooth_off;field('standby_touch_wake').checked=!!v.power.standby_touch_wake;
+ field('standby_shutdown_minutes').value=v.power.standby_shutdown_minutes||0;field('standby_long_press').checked=!v.power.standby_long_press_disabled;field('standby_usb_wifi_off').checked=!!v.power.standby_usb_wifi_off;field('standby_bluetooth_off').checked=!!v.power.standby_bluetooth_off;field('standby_touch_wake').checked=!!v.power.standby_touch_wake;
  updateStandbyRows();
  refreshStandbyButton();
  field('bluetooth_enabled').checked=!!v.bluetooth?.enabled;
@@ -3114,7 +3114,7 @@ max_volume:Number(field('max_volume').value),volume_step_percent:Number(field('v
  illumination:{configured:true,follow_display_idle:field('illumination_follow_display_idle').checked,follow_night:field('illumination_follow_night').checked,active_brightness:Number(field('illumination_active_brightness').value||0),idle_brightness:Number(field('illumination_idle_brightness').value||0)},
  content_display:{...(settings?.content_display||{}),mode:field('content_display_mode').value,search_enabled:field('content_search_enabled').checked,overrides:{...(settings?.content_display?.overrides||{})}},
  player:{...(settings?.player||{}),local_album_tap_mode:field('player_local_album_tap_mode')?.value||settings?.player?.local_album_tap_mode||'direct',local_album_tap_overrides:JSON.parse(field('player_local_album_tap_overrides')?.value||JSON.stringify(settings?.player?.local_album_tap_overrides||{})),mode:field('player_mode').value,mini_player_size:field('mini_player_size').value,cover_launch_animation:field('player_cover_launch_animation').value,source_badges:field('player_source_badges').value,listening_badges:field('player_listening_badges').value,resume_positions:field('player_resume_positions').value,startup_resume:field('player_startup_resume').value,seek_buttons:field('player_seek_buttons').value,seek_step_seconds:Number(field('player_seek_step').value||10),visualizer_style:field('player_visualizer_style').value,visualizer_intensity:field('player_visualizer_intensity').value,visualizer_placement:field('player_visualizer_placement').value,karaoke_enabled:field('karaoke_enabled').checked,karaoke_source:field('karaoke_source').value,karaoke_display:field('karaoke_display').value,karaoke_show_previous:field('karaoke_show_previous').checked,karaoke_show_next:field('karaoke_show_next').checked,karaoke_cache:field('karaoke_cache').checked},
- power:{standby_enabled:field('standby_enabled').checked,standby_led_percent:Number(field('standby_led_percent').value),standby_battery_shutdown_percent:Number(field('standby_battery_shutdown_percent').value),standby_long_press_disabled:!field('standby_long_press').checked,standby_usb_wifi_off:field('standby_usb_wifi_off').checked,standby_bluetooth_off:field('standby_bluetooth_off').checked,standby_touch_wake:field('standby_touch_wake').checked},
+ power:{standby_enabled:field('standby_enabled').checked,standby_led_percent:Number(field('standby_led_percent').value),standby_battery_shutdown_percent:Number(field('standby_battery_shutdown_percent').value),standby_shutdown_minutes:Number(field('standby_shutdown_minutes').value),standby_long_press_disabled:!field('standby_long_press').checked,standby_usb_wifi_off:field('standby_usb_wifi_off').checked,standby_bluetooth_off:field('standby_bluetooth_off').checked,standby_touch_wake:field('standby_touch_wake').checked},
  wifi:{...(settings?.wifi||{})},
  bluetooth:{...(settings?.bluetooth||{}),enabled:field('bluetooth_enabled').checked},
  tts:{...(settings?.tts||{})},
@@ -6170,7 +6170,7 @@ function renderNASMounts(){
   const title=document.createElement('strong');title.textContent=item.name||item.id;
   const localCopy=item.local_copy||{};
   const localCopyText=(localCopy.selected||0)>0
-   ?' · '+t('nas_local_copy_summary','Lokal: {count} Auswahl · {size}').replace('{count}',localCopy.selected||0).replace('{size}',formatBytes(Number(localCopy.local_bytes||0)))
+   ?' · '+t('nas_local_copy_summary','Lokal: {count} Auswahl · {size}').replace('{count}',localCopy.selected||0).replace('{size}',formatBytes(Number(localCopy.local_bytes||0)))+(localCopy.copies||[]).map(copy=>nasMirrorPausedText(copy.code)).filter((text,i,all)=>text&&all.indexOf(text)===i).map(text=>' · '+text).join('')
    :'';
   const detail=document.createElement('small');detail.textContent=nasLocation(item)+' · '+nasStatusText(item)+' · '+((item.media_paths||[]).includes('')?t('nas_selected_whole','Gesamte Freigabe'):t('nas_selected_count','{count} NAS-Medienordner').replace('{count}',(item.media_paths||[]).length))+' · '+t('nas_scan_excluded_count','{count} Scan-Ausschlüsse').replace('{count}',(item.music_exclude_paths||[]).length)+localCopyText;
   text.append(title,document.createElement('br'),detail);
@@ -6241,6 +6241,7 @@ async function loadNASSources(){
 }
 async function loadNASMounts(){
  const data=await request('/api/admin/nas');nasMounts=data.mounts||[];renderNASMounts();renderGalleryNASMounts();
+ if(typeof loadNASTrash==='function')void loadNASTrash();
  void loadGalleryLocalSelection().catch(()=>{});
  await loadNASSources()
 }
@@ -6281,7 +6282,13 @@ function stopNASScanPolling(){if(nasScanPollTimer){clearInterval(nasScanPollTime
 function startNASScanPolling(){stopNASScanPolling();void pollNASScanStatus();nasScanPollTimer=setVisibleInterval(pollNASScanStatus,2000)}
 function stopNASLocalCopyPolling(){if(nasLocalCopyPollTimer){clearInterval(nasLocalCopyPollTimer);nasLocalCopyPollTimer=null}}
 function closeNASBrowser(){stopNASLocalCopyPolling();nasBrowseID='';nasBrowsePath='';$('nas-browser').hidden=true}
-function nasLocalCopyStateLabel(state,progress=0,bytes=0,target=''){
+function nasMirrorPausedText(code){
+ if(code==='mirror_paused_empty')return t('nas_mirror_paused_empty','Spiegeln angehalten: Der NAS-Ordner ist leer. Auf der Box wurde nichts entfernt.');
+ if(code==='mirror_paused_many')return t('nas_mirror_paused_many','Spiegeln angehalten: Auf dem NAS fehlt mehr als die Hälfte der Dateien. Ist das gewollt, drücke „Lokale Kopien aktualisieren“.');
+ return ''
+}
+function nasLocalCopyStateLabel(state,progress=0,bytes=0,target='',code=''){
+ if(state==='error'&&nasMirrorPausedText(code))return nasMirrorPausedText(code);
  if(state==='copying')return t('nas_copy_copying','Kopiert … {progress} %').replace('{progress}',progress||0);
  if(state==='scanning')return t('nas_copy_scanning','Prüfe Dateien …');
  if(state==='queued')return t('nas_copy_queued','Warteschlange');
@@ -6293,6 +6300,7 @@ function nasLocalCopyStateLabel(state,progress=0,bytes=0,target=''){
 function nasLocalCopyModeLabel(mode){
  if(mode==='once')return t('nas_copy_once','Einmal kopieren');
  if(mode==='sync')return t('nas_copy_sync','Lokal halten & synchronisieren');
+ if(mode==='mirror')return t('nas_copy_mirror','NAS spiegeln (auch Löschungen)');
  return t('nas_copy_none','Nicht kopieren')
 }
 function updateNASLocalCopyStatusUI(summary){
@@ -6301,11 +6309,11 @@ function updateNASLocalCopyStatusUI(summary){
  const byPath=new Map(copies.map(item=>[item.path,item]));
  if(rootStatus){
   const root=byPath.get('');
-  rootStatus.textContent=root?nasLocalCopyStateLabel(root.state,root.progress,root.local_bytes,root.target):''
+  rootStatus.textContent=root?nasLocalCopyStateLabel(root.state,root.progress,root.local_bytes,root.target,root.code):''
  }
  document.querySelectorAll('[data-nas-copy-status-path]').forEach(node=>{
   const status=byPath.get(node.dataset.nasCopyStatusPath);
-  if(status)node.textContent=nasLocalCopyStateLabel(status.state,status.progress,status.local_bytes,status.target);
+  if(status)node.textContent=nasLocalCopyStateLabel(status.state,status.progress,status.local_bytes,status.target,status.code);
  });
 }
 async function pollNASLocalCopyStatus(){
@@ -6325,6 +6333,9 @@ async function runNASLocalCopy(id,path=null){
   setTimeout(()=>loadNASMounts().catch(()=>{}),800)
  }catch(error){message(error.message,true)}
 }
+function confirmNASMirror(mode){
+ return mode!=='mirror'||confirm(t('nas_mirror_confirm','Die Box entfernt dann auch Dateien, die auf dem NAS gelöscht wurden. Sie liegen 30 Tage im Papierkorb. Einschalten?'))
+}
 async function setNASLocalCopy(id,path,mode){
  try{
   const data=await request('/api/admin/nas/'+encodeURIComponent(id)+'/local-copy',{method:'POST',body:JSON.stringify({path,mode,delete_local:false})});
@@ -6333,6 +6344,7 @@ async function setNASLocalCopy(id,path,mode){
   if(nasBrowseID===id)await openNASBrowser(id,'');
   if(mode==='once')message(t('nas_copy_once_started','Ordner wird einmalig in die lokale Musikbibliothek kopiert.'));
   else if(mode==='sync')message(t('nas_copy_sync_enabled','Ordner wird lokal kopiert und künftig synchronisiert.'));
+  else if(mode==='mirror')message(t('nas_mirror_enabled','Die Box spiegelt den Ordner jetzt vom NAS.'));
   else message(t('nas_copy_unlinked','NAS-Kopierverknüpfung beendet. Bereits lokale Dateien bleiben erhalten.'))
  }catch(error){message(error.message,true);if(nasBrowseID===id)await openNASBrowser(id,'').catch(()=>{})}
 }
@@ -6341,13 +6353,14 @@ async function copySelectedNASMediaPaths(){
  const paths=item.media_paths||[];
  if(!paths.length){message(t('nas_copy_selected_empty','Bitte zuerst mindestens einen NAS-Medienordner anhaken.'),true);return}
  const mode=$('nas-copy-selected-mode').value||'once';
+ if(!confirmNASMirror(mode))return;
  const summary=paths.length===1?paths[0]:t('nas_copy_selected_count','{count} markierte Ordner').replace('{count}',paths.length);
  if(!confirm(t('nas_copy_selected_confirm','{selection} lokal übernehmen? Die bisherige Lokal-Auswahl wird dadurch ersetzt.').replace('{selection}',summary)))return;
  const button=$('nas-copy-selected');button.disabled=true;
  try{
   const data=await request('/api/admin/nas/'+encodeURIComponent(nasBrowseID)+'/local-copy/selected',{method:'POST',body:JSON.stringify({mode})});
   if(data.mount)Object.assign(item,data.mount,{local_copy:data.local_copy||item.local_copy});
-  message(mode==='sync'?t('nas_copy_selected_sync_started','Markierte Ordner werden lokal kopiert und künftig synchronisiert.'):t('nas_copy_selected_once_started','Markierte Ordner werden einmalig lokal kopiert.'));
+  message(mode==='mirror'?t('nas_mirror_enabled','Die Box spiegelt den Ordner jetzt vom NAS.'):mode==='sync'?t('nas_copy_selected_sync_started','Markierte Ordner werden lokal kopiert und künftig synchronisiert.'):t('nas_copy_selected_once_started','Markierte Ordner werden einmalig lokal kopiert.'));
   await loadNASMounts();
   if(nasBrowseID)await openNASBrowser(nasBrowseID,'')
  }catch(error){message(error.message,true)}
@@ -6355,10 +6368,10 @@ async function copySelectedNASMediaPaths(){
 }
 function nasCopyModeSelect(id,directory){
  const select=document.createElement('select');select.className='nas-tree-copy-mode';
- [['',t('nas_copy_none','Nicht kopieren')],['once',t('nas_copy_once','Einmal kopieren')],['sync',t('nas_copy_sync','Lokal halten & synchronisieren')]].forEach(([value,label])=>{const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option)});
+ [['',t('nas_copy_none','Nicht kopieren')],['once',t('nas_copy_once','Einmal kopieren')],['sync',t('nas_copy_sync','Lokal halten & synchronisieren')],['mirror',t('nas_copy_mirror','NAS spiegeln (auch Löschungen)')]].forEach(([value,label])=>{const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option)});
  select.value=directory.local_copy_mode||'';select.disabled=!!directory.local_copy_inherited;
  select.title=directory.local_copy_inherited?t('nas_copy_inherited','Wird über einen übergeordneten Ordner lokal kopiert'):t('nas_copy_mode','In lokale Musikbibliothek kopieren');
- select.onchange=()=>setNASLocalCopy(id,directory.path,select.value);
+ select.onchange=()=>{if(!confirmNASMirror(select.value)){select.value=directory.local_copy_mode||'';return}setNASLocalCopy(id,directory.path,select.value)};
  return select
 }
 async function setNASMusicExclusion(id,path,enabled){
@@ -6712,6 +6725,7 @@ $('nas-copy-selected').addEventListener('click',copySelectedNASMediaPaths);
 $('nas-local-copy-current').addEventListener('change',()=>{
  const select=$('nas-local-copy-current'),mode=select.value;
  if(mode&&!confirm(t('nas_copy_root_confirm','Wirklich die komplette NAS-Freigabe lokal kopieren? Das kann sehr viele Daten umfassen.'))){select.value='';return}
+ if(!confirmNASMirror(mode)){select.value='';return}
  setNASLocalCopy(nasBrowseID,'',mode)
 });
 $('nas-local-copy-run-current').addEventListener('click',()=>runNASLocalCopy(nasBrowseID,null));
@@ -8939,7 +8953,7 @@ function updateStandbyRows(){
  $('standby-battery-row').hidden=!mupihat;
  $('standby-long-press-row').hidden=false;
  $('standby-mupihat-note').hidden=!(mupihat||standbyHardwarePowerOff);
- ['standby_led_percent','standby_battery_shutdown_percent','standby_long_press','standby_usb_wifi_off','standby_bluetooth_off','standby_touch_wake'].forEach(name=>{field(name).disabled=!enabled});
+ ['standby_led_percent','standby_battery_shutdown_percent','standby_shutdown_minutes','standby_long_press','standby_usb_wifi_off','standby_bluetooth_off','standby_touch_wake'].forEach(name=>{field(name).disabled=!enabled});
 }
 async function refreshStandbyButton(){
  try{

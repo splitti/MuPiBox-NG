@@ -64,6 +64,7 @@
 <script src="/admin/app-security.js" defer></script>
 <script src="/admin/theme-preview.js" defer></script>
 <script src="/admin/start-updates.js" defer></script>
+<script src="/admin/nas-trash.js" defer></script>
 <script src="/admin/theme-packs.js?v=5" defer></script>
 <script src="/admin/community-integrations.js" defer></script>
 <script src="/admin/telemetry.js" defer></script>
@@ -912,6 +913,8 @@
   <p id="standby-no-button" class="warning-inline" hidden data-i18n="standby_no_button">Keine Ein/Aus-Taste erkannt: Standby braucht eine Taste über das gpio-shutdown-Overlay (beim MuPiHAT automatisch, sonst in /boot/config.txt).</p>
   <label><span data-i18n="standby_led_percent">Tasten-LED im Standby %</span><input name="standby_led_percent" type="number" min="0" max="100"></label>
   <label id="standby-battery-row"><span data-i18n="standby_battery_shutdown">Im Standby trotzdem ausschalten unter % Akku</span><input name="standby_battery_shutdown_percent" type="number" min="5" max="95"></label>
+  <label><span data-i18n="standby_shutdown_minutes">Nach Standby per Taste ganz ausschalten nach … Minuten (0 = nie)</span><input name="standby_shutdown_minutes" type="number" min="0" max="1440"></label>
+  <small data-i18n="standby_shutdown_minutes_hint">Weckst du die Box vorher, läuft die Zeit nicht weiter. Geht die Box von selbst in den Standby, gilt stattdessen die Einstellung unter Inaktivität.</small>
   <label id="standby-long-press-row" class="toggle"><input name="standby_long_press" type="checkbox"> <span data-i18n="standby_long_press">Taste 2 Sekunden halten schaltet aus</span></label>
   <label class="toggle"><input name="standby_touch_wake" type="checkbox"> <span data-i18n="standby_touch_wake">Im Standby durch Tippen auf das Display aufwecken</span></label>
   <small data-i18n="standby_touch_wake_hint">Zusätzlich zur Ein/Aus-Taste weckt ein Tipp auf das Display die Box. Der weckende Tipp löst in der Oberfläche nichts aus. Die Ein/Aus-Taste bleibt nötig und funktioniert wie bisher.</small>
@@ -1425,6 +1428,11 @@
    <div id="nas-scan-counts" class="nas-scan-counts"></div>
    <small id="nas-scan-path" class="nas-scan-path"></small>
   </div>
+  <div id="nas-trash" class="connectivity-block" data-admin-no-dirty hidden>
+   <div class="section-head"><strong data-i18n="nas_trash_title">Papierkorb der NAS-Spiegelung</strong><div class="toolbar"><button id="nas-trash-empty" type="button" data-i18n="nas_trash_empty">Papierkorb leeren</button></div></div>
+   <p class="hint" data-i18n="nas_trash_hint">Diese Dateien gibt es auf dem NAS nicht mehr. Nach 30 Tagen löscht die Box sie endgültig, bei wenig Speicherplatz auch früher.</p>
+   <div id="nas-trash-list" class="device-list"></div>
+  </div>
   <div id="nas-editor" class="connectivity-block" hidden>
    <strong id="nas-editor-title" data-i18n="nas_new">Neue NAS-Freigabe</strong>
    <label><span data-i18n="nas_name">Anzeigename</span><input id="nas-name" maxlength="80" placeholder="Musik NAS"></label>
@@ -1458,6 +1466,7 @@
      <select id="nas-copy-selected-mode">
       <option value="once" data-i18n="nas_copy_once">Einmal kopieren</option>
       <option value="sync" data-i18n="nas_copy_sync">Lokal halten &amp; synchronisieren</option>
+      <option value="mirror" data-i18n="nas_copy_mirror">NAS spiegeln (auch Löschungen)</option>
      </select>
     </label>
     <small data-i18n="nas_copy_selected_hint">Verwendet genau die unten angehakten NAS-Medienordner und ersetzt die bisherige Lokal-Auswahl.</small>
@@ -1469,6 +1478,7 @@
       <option value="" data-i18n="nas_copy_none">Nicht kopieren</option>
       <option value="once" data-i18n="nas_copy_once">Einmal kopieren</option>
       <option value="sync" data-i18n="nas_copy_sync">Lokal halten &amp; synchronisieren</option>
+      <option value="mirror" data-i18n="nas_copy_mirror">NAS spiegeln (auch Löschungen)</option>
      </select>
     </label>
     <small id="nas-local-copy-root-status"></small>
@@ -1476,6 +1486,7 @@
    </div>
    <p class="hint" data-i18n="nas_recursive_hint">NAS-Haken: Ordner wird direkt vom NAS gelesen. Lokal-Auswahl: Dateien werden nach /srv/mupibox/music kopiert und danach als normale lokale Medien verwendet.</p>
    <p class="hint" data-i18n="nas_local_copy_hint">„Einmal kopieren“ löst die Kopie nach Abschluss vom NAS. „Lokal halten & synchronisieren“ übernimmt später neue und geänderte Dateien; lokal vorhandene Dateien werden bei einer Löschung auf dem NAS nicht automatisch entfernt.</p>
+   <p class="hint" data-i18n="nas_mirror_hint">„NAS spiegeln“ hält die Kopie genau wie auf dem NAS: Was du dort löschst, umbenennst oder verschiebst, ändert sich auch auf der Box. Entfernte Dateien liegen 30 Tage im Papierkorb. Eigene Dateien der Box bleiben unberührt.</p>
    <p class="hint" data-i18n="nas_scan_exclusions_hint">Musikscan beschleunigen: Das zweite Ankreuzfeld (dritte Spalte) je Ordner schließt diesen gesamten Verzeichnisbaum nur vom Audio-Scan aus – Fotoalben bleiben verfügbar. Bei Auswahl der gesamten Freigabe (/), große Bildordner wie 00_Bilder hier ausschließen. Ordner mit Musik nicht ausschließen!</p>
    <div class="nas-scan-legend"><span data-i18n="nas_scan_exclusions_legend">Spalten: Aufklappen · Musik wählen · Vom Musikscan ausschließen · Lokal kopieren · Ordner</span></div>
    <div id="nas-browser-directories" class="nas-tree" role="tree"></div>

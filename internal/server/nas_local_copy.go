@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -52,6 +53,7 @@ type NASLocalCopyStatus struct {
 	LastCopy    string `json:"last_copy,omitempty"`
 	Target      string `json:"target,omitempty"`
 	Error       string `json:"error,omitempty"`
+	Code        string `json:"code,omitempty"`
 }
 
 type NASLocalCopySummary struct {
@@ -313,6 +315,12 @@ func collectNASLocalCopyTasks(ctx context.Context, source, target string) ([]nas
 	return collectNASLocalCopyTasksAt(ctx, src, dst, source, target)
 }
 func collectNASLocalCopyTasksAt(ctx context.Context, src, dst *os.Root, source, target string) ([]nasLocalCopyTask, int, int64, error) {
+	return scanNASLocalCopy(ctx, src, dst, source, target, nil)
+}
+
+// scanNASLocalCopy fails unless it read the whole folder. seen, if set,
+// receives every file of the NAS.
+func scanNASLocalCopy(ctx context.Context, src, dst *os.Root, source, target string, seen nasCopiedFiles) ([]nasLocalCopyTask, int, int64, error) {
 	tasks := []nasLocalCopyTask{}
 	totalFiles := 0
 	var totalBytes int64
@@ -351,6 +359,9 @@ func collectNASLocalCopyTasksAt(ctx context.Context, src, dst *os.Root, source, 
 		}
 		totalFiles++
 		totalBytes += info.Size()
+		if seen != nil {
+			seen[path] = nasCopiedFile{Size: info.Size(), Mod: info.ModTime().UnixNano()}
+		}
 		if parent, e := nasOpenDir(dst, filepath.Dir(rel), false); e == nil {
 			existing, statErr := parent.Lstat(filepath.Base(rel))
 			parent.Close()
@@ -554,7 +565,7 @@ func (a *API) cancelAllNASLocalCopyJobs(id string) {
 func (a *API) nasLocalCopyStatus(mount store.NASMount, copy store.NASLocalCopy) NASLocalCopyStatus {
 	if status, ok := a.nasLocalCopyJob(mount.ID, copy.Path); ok &&
 		(status.State == "queued" || status.State == "scanning" || status.State == "copying" || status.State == "error") {
-		status.Mode = copy.Mode
+		status.Mode = copy.ModeName()
 		status.Target = copy.Target
 		if manifest, exists := a.loadNASLocalCopyManifest(copy); exists {
 			status.LocalBytes = manifest.Bytes
@@ -564,12 +575,12 @@ func (a *API) nasLocalCopyStatus(mount store.NASMount, copy store.NASLocalCopy) 
 	}
 	if manifest, ok := a.loadNASLocalCopyManifest(copy); ok {
 		return NASLocalCopyStatus{
-			Path: copy.Path, Mode: copy.Mode, State: "copied", Progress: 100,
+			Path: copy.Path, Mode: copy.ModeName(), State: "copied", Progress: 100,
 			LocalBytes: manifest.Bytes, TotalFiles: manifest.Files,
 			LastCopy: manifest.LastCopy, Target: copy.Target,
 		}
 	}
-	return NASLocalCopyStatus{Path: copy.Path, Mode: copy.Mode, State: "waiting", Target: copy.Target}
+	return NASLocalCopyStatus{Path: copy.Path, Mode: copy.ModeName(), State: "waiting", Target: copy.Target}
 }
 
 func (a *API) nasLocalCopySummary(mount store.NASMount) NASLocalCopySummary {
@@ -604,7 +615,9 @@ func (a *API) nasLocalCopySummary(mount store.NASMount) NASLocalCopySummary {
 	return summary
 }
 
-func (a *API) performNASLocalCopy(ctx context.Context, mount store.NASMount, copy store.NASLocalCopy) (manifest NASLocalCopyManifest, err error) {
+// performNASLocalCopy runs one copy. confirmed: a person started it, so mirror
+// mode may also remove a large part of the files.
+func (a *API) performNASLocalCopy(ctx context.Context, mount store.NASMount, copy store.NASLocalCopy, confirmed bool) (manifest NASLocalCopyManifest, err error) {
 	if mounted, _ := nasLocalCopyMounted(mount.ID); !mounted {
 		return manifest, errors.New("NAS share is not mounted")
 	}
@@ -627,21 +640,48 @@ func (a *API) performNASLocalCopy(ctx context.Context, mount store.NASMount, cop
 	}
 	defer dstRoot.Close()
 	a.setNASLocalCopyJob(mount.ID, copy.Path, NASLocalCopyStatus{
-		Path: copy.Path, Mode: copy.Mode, State: "scanning", Target: copy.Target,
+		Path: copy.Path, Mode: copy.ModeName(), State: "scanning", Target: copy.Target,
 	})
-	tasks, totalFiles, sourceBytes, err := collectNASLocalCopyTasksAt(ctx, srcRoot, dstRoot, source, target)
+	seen := nasCopiedFiles{}
+	tasks, totalFiles, sourceBytes, err := scanNASLocalCopy(ctx, srcRoot, dstRoot, source, target, seen)
 	if err != nil {
 		return manifest, err
+	}
+	// Without a usable list nothing counts as copied by the box: it starts
+	// again with the files that are on the NAS now.
+	copied, listErr := readNASCopiedFiles(dstRoot)
+	if listErr != nil {
+		log.Printf("NAS copy: %v; starting a new list", listErr)
+	}
+	obsolete := obsoleteNASFiles(dstRoot, copied, seen)
+	var paused error
+	if copy.Mirror && len(obsolete) > 0 {
+		if err = a.nasSourceStillThere(mount.ID, source, srcRoot); err != nil {
+			return manifest, err
+		}
+		var renamed []string
+		if tasks, renamed, err = mirrorNASRenames(dstRoot, tasks, obsolete); err != nil {
+			return manifest, err
+		}
+		removeEmptyNASDirs(dstRoot, renamed)
+		if totalFiles == 0 {
+			paused = errNASMirrorEmpty
+		} else if !confirmed && len(obsolete) >= nasMirrorManyFiles && len(obsolete) > len(copied)/2 {
+			paused = errNASMirrorMany
+		}
 	}
 	var required int64
 	for _, task := range tasks {
 		required += task.Size
 	}
-	if err = ensureNASLocalCapacity(a.MusicDir, required); err != nil {
+	a.nasTrashMu.Lock()
+	err = a.makeRoomFromNASTrash(required)
+	a.nasTrashMu.Unlock()
+	if err != nil {
 		return manifest, err
 	}
 	status := NASLocalCopyStatus{
-		Path: copy.Path, Mode: copy.Mode, State: "copying", Target: copy.Target,
+		Path: copy.Path, Mode: copy.ModeName(), State: "copying", Target: copy.Target,
 		TotalBytes: required, TotalFiles: len(tasks),
 	}
 	a.setNASLocalCopyJob(mount.ID, copy.Path, status)
@@ -656,24 +696,79 @@ func (a *API) performNASLocalCopy(ctx context.Context, mount store.NASMount, cop
 		status.CopiedFiles++
 		a.setNASLocalCopyJob(mount.ID, copy.Path, status)
 	}
+	if copy.Mirror && paused == nil && len(obsolete) > 0 {
+		// Copying may have taken long. Ask again before removing anything.
+		if err = a.nasSourceStillThere(mount.ID, source, srcRoot); err != nil {
+			return manifest, err
+		}
+		if err = ctx.Err(); err != nil {
+			return manifest, err
+		}
+		a.nasTrashMu.Lock()
+		err = a.trashNASFiles(dstRoot, mount, copy, obsolete)
+		a.nasTrashMu.Unlock()
+		if err != nil {
+			return manifest, err
+		}
+	} else {
+		// Kept, but still known as copied: mirror mode may remove them later.
+		for name, file := range obsolete {
+			seen[name] = file
+		}
+	}
+	if listErr != nil || !sameNASCopiedFiles(copied, seen) {
+		if err = writeNASCopiedFiles(dstRoot, seen); err != nil {
+			return manifest, err
+		}
+	}
 	manifest = NASLocalCopyManifest{
-		MountID: mount.ID, SourcePath: copy.Path, Target: copy.Target, Mode: copy.Mode,
+		MountID: mount.ID, SourcePath: copy.Path, Target: copy.Target, Mode: copy.ModeName(),
 		LastCopy: time.Now().UTC().Format(time.RFC3339), Files: totalFiles, Bytes: sourceBytes, SourceName: mount.Name,
 	}
 	if err = writeNASLocalCopyManifest(dstRoot, manifest); err != nil {
 		return manifest, err
 	}
+	if paused != nil {
+		return manifest, paused
+	}
 	a.setNASLocalCopyJob(mount.ID, copy.Path, NASLocalCopyStatus{
-		Path: copy.Path, Mode: copy.Mode, State: "copied", Progress: 100,
+		Path: copy.Path, Mode: copy.ModeName(), State: "copied", Progress: 100,
 		LocalBytes: sourceBytes, TotalFiles: totalFiles, LastCopy: manifest.LastCopy, Target: copy.Target,
 	})
 	return manifest, nil
 }
 
+// nasSourceStillThere makes sure that the folder read is still the share. A
+// lost connection must not look like deleted files.
+func (a *API) nasSourceStillThere(id, source string, opened *os.Root) error {
+	mounted, err := nasLocalCopyMounted(id)
+	if err != nil {
+		return err
+	}
+	if !mounted {
+		return errors.New("NAS share is not mounted")
+	}
+	before, err := opened.Stat(".")
+	if err != nil {
+		return err
+	}
+	now, err := os.Stat(source)
+	if err != nil {
+		return err
+	}
+	// Inode numbers of network shares are not reliable, the device is.
+	then, thenOK := before.Sys().(*syscall.Stat_t)
+	current, currentOK := now.Sys().(*syscall.Stat_t)
+	if !thenOK || !currentOK || then.Dev != current.Dev {
+		return errors.New("NAS connection changed during the copy")
+	}
+	return nil
+}
+
 func (a *API) queueNASLocalCopy(mount store.NASMount, copy store.NASLocalCopy, force bool) {
 	if mounted, _ := nasLocalCopyMounted(mount.ID); !mounted {
 		a.setNASLocalCopyJob(mount.ID, copy.Path, NASLocalCopyStatus{
-			Path: copy.Path, Mode: copy.Mode, State: "waiting", Target: copy.Target, Error: "NAS share is not mounted",
+			Path: copy.Path, Mode: copy.ModeName(), State: "waiting", Target: copy.Target, Error: "NAS share is not mounted",
 		})
 		return
 	}
@@ -711,7 +806,7 @@ func (a *API) queueNASLocalCopy(mount store.NASMount, copy store.NASLocalCopy, f
 	a.nasLocalCopyLastScheduled[key] = time.Now()
 	jobCtx, cancel := context.WithCancel(a.backgroundContext())
 	a.nasLocalCopyCancels[key] = cancel
-	a.nasLocalCopyJobs[key] = NASLocalCopyStatus{Path: copy.Path, Mode: copy.Mode, State: "queued", Target: copy.Target}
+	a.nasLocalCopyJobs[key] = NASLocalCopyStatus{Path: copy.Path, Mode: copy.ModeName(), State: "queued", Target: copy.Target}
 	a.nasLocalCopyMu.Unlock()
 
 	a.runBackground(func(_ context.Context) {
@@ -730,20 +825,24 @@ func (a *API) queueNASLocalCopy(mount store.NASMount, copy store.NASLocalCopy, f
 			if !found || !current.Enabled || !exists || spec != copy {
 				return NASLocalCopyManifest{}, context.Canceled
 			}
-			return a.performNASLocalCopy(jobCtx, current, spec)
+			return a.performNASLocalCopy(jobCtx, current, spec, force)
 		}()
 		if copyErr != nil {
 			if errors.Is(jobCtx.Err(), context.Canceled) || errors.Is(copyErr, context.Canceled) {
 				return
 			}
+			code := nasMirrorPauseCode(copyErr)
+			if code != "" {
+				_ = a.rescanLibrary() // new files were copied
+			}
 			a.setNASLocalCopyJob(mount.ID, copy.Path, NASLocalCopyStatus{
-				Path: copy.Path, Mode: copy.Mode, State: "error", Target: copy.Target, Error: copyErr.Error(),
+				Path: copy.Path, Mode: copy.ModeName(), State: "error", Target: copy.Target, Error: copyErr.Error(), Code: code,
 			})
 			return
 		}
 		if err := a.rescanLibrary(); err != nil {
 			a.setNASLocalCopyJob(mount.ID, copy.Path, NASLocalCopyStatus{
-				Path: copy.Path, Mode: copy.Mode, State: "error", Target: copy.Target,
+				Path: copy.Path, Mode: copy.ModeName(), State: "error", Target: copy.Target,
 				LocalBytes: manifest.Bytes, LastCopy: manifest.LastCopy, Error: err.Error(),
 			})
 		}
@@ -767,8 +866,8 @@ func (a *API) replaceNASLocalCopiesWithMediaPaths(id, mode string) (store.NASMou
 	a.nasMediaConfigMu.Lock()
 	defer a.nasMediaConfigMu.Unlock()
 	mode = strings.ToLower(strings.TrimSpace(mode))
-	if mode != "once" && mode != "sync" {
-		return store.NASMount{}, errors.New("copy mode must be once or sync")
+	if mode != "once" && mode != "sync" && mode != "mirror" {
+		return store.NASMount{}, errors.New("copy mode must be once, sync or mirror")
 	}
 	mounts, err := a.Store.LoadNASMounts()
 	if err != nil {
@@ -798,7 +897,11 @@ func (a *API) replaceNASLocalCopiesWithMediaPaths(id, mode string) (store.NASMou
 		if target == "" {
 			target = a.uniqueNASLocalCopyTarget(mount, clean)
 		}
-		next = append(next, store.NASLocalCopy{Path: clean, Mode: mode, Target: target})
+		entry := store.NASLocalCopy{Path: clean, Target: target}
+		if err := entry.SetMode(mode); err != nil {
+			return store.NASMount{}, err
+		}
+		next = append(next, entry)
 	}
 	sortNASLocalCopies(next)
 	mount.LocalCopies = next
@@ -825,8 +928,8 @@ func (a *API) updateNASLocalCopy(id, relative, mode string, deleteLocal bool) (s
 		return store.NASMount{}, err
 	}
 	mode = strings.ToLower(strings.TrimSpace(mode))
-	if mode != "" && mode != "off" && mode != "once" && mode != "sync" {
-		return store.NASMount{}, errors.New("copy mode must be off, once or sync")
+	if mode != "" && mode != "off" && mode != "once" && mode != "sync" && mode != "mirror" {
+		return store.NASMount{}, errors.New("copy mode must be off, once, sync or mirror")
 	}
 	mounts, err := a.Store.LoadNASMounts()
 	if err != nil {
@@ -893,7 +996,9 @@ func (a *API) updateNASLocalCopy(id, relative, mode string, deleteLocal bool) (s
 		}
 		for i := range mount.LocalCopies {
 			if mount.LocalCopies[i].Path == relative {
-				mount.LocalCopies[i].Mode = mode
+				if err := mount.LocalCopies[i].SetMode(mode); err != nil {
+					return store.NASMount{}, err
+				}
 			}
 		}
 		filtered := make([]store.NASLocalCopy, 0, len(mount.LocalCopies))

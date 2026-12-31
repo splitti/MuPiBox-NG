@@ -45,7 +45,7 @@ func TestNASLocalCopyBecomesNormalLocalLibrary(t *testing.T) {
 		Mode:   "once",
 		Target: "NAS/Familien NAS/03_Hörbücher/Otfried Preussler",
 	}
-	manifest, err := api.performNASLocalCopy(context.Background(), mount, copySpec)
+	manifest, err := api.performNASLocalCopy(context.Background(), mount, copySpec, true)
 	if err != nil {
 		t.Fatal(err)
 	}

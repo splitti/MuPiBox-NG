@@ -212,6 +212,9 @@ func (a *API) reconcileNAS(parent context.Context, routes map[string]smbRouteSna
 	}
 	statuses := make(map[string]NASRuntimeStatus, len(mounts))
 	changed := false
+	if len(mounts) > 0 {
+		a.maybePurgeNASTrash()
+	}
 	for _, mount := range mounts {
 		previous := a.nasRuntimeStatus(mount.ID)
 		path, _ := connectivity.NASMountPath(mount.ID)
@@ -1210,6 +1213,7 @@ func (a *API) registerNASRoutes(mux *http.ServeMux) {
 		}
 		jsonResponse(w, 200, result)
 	})
+	a.registerNASTrashRoutes(mux)
 	mux.HandleFunc("GET /api/admin/nas/{id}/local-copy/status", func(w http.ResponseWriter, r *http.Request) {
 		mounts, err := a.Store.LoadNASMounts()
 		if err != nil {
