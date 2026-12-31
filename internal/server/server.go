@@ -305,6 +305,7 @@ type API struct {
 	alarmSound                  alarmSounder
 	statusBar                   statusBarRuntime
 	pluginUpdates               pluginUpdateRuntime
+	osUpdate                    osUpdateRuntime
 	notesGuests                 atomic.Int32 // open Lost Notes sessions
 	guests                      guestSessions
 	links                       sync.Mutex   // held while the links browser is open
@@ -2358,6 +2359,7 @@ func (a *API) Handler() http.Handler {
 				state.Alarm = a.ringingAlarm()
 				state.AlarmDue = a.alarmHoldsPower(time.Now())
 				state.StatusBarRevision = a.statusBarRevisionAt(time.Now())
+				state.Updating = a.updateOnDisplay()
 			}
 		}
 		jsonResponse(w, 200, state)

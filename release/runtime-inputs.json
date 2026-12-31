@@ -1045,6 +1045,11 @@
       "mode": 420,
       "path": "ui/qtquick/VideoClip.qml"
     },
+    "ui/qtquick/WaitDots.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/WaitDots.qml"
+    },
     "ui/qtquick/App.qml": {
       "input": "source",
       "mode": 420,
@@ -1264,6 +1269,11 @@
       "input": "source",
       "mode": 420,
       "path": "ui/qtquick/Update.qml"
+    },
+    "ui/qtquick/UpdateWait.qml": {
+      "input": "source",
+      "mode": 420,
+      "path": "ui/qtquick/UpdateWait.qml"
     },
     "ui/qtquick/UsbMediaOverlay.qml": {
       "input": "source",

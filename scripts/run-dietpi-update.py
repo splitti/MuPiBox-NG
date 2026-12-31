@@ -9,11 +9,13 @@ from pathlib import Path
 import subprocess
 import urllib.request
 import sys
+import tempfile
 import time
 
 STATE = Path("/var/lib/mupibox-dietpi-updates")
 LOCK = Path("/run/mupibox-ng-system-updates.lock")
 UPDATER = Path("/boot/dietpi/dietpi-update")
+SERVICES = Path("/boot/dietpi/dietpi-services")
 PENDING = Path("/opt/mupibox-release/state/pending.json")
 VERSION = Path("/boot/dietpi/.version")
 AVAILABLE = Path("/run/dietpi/.update_available")
@@ -101,9 +103,31 @@ def end_maintenance_display(active, mode):
             print("DietPi display restore warning:", error, file=sys.stderr)
 
 
+def restart_stopped_services(output):
+    """DietPi stops cron, file sharing and network discovery before an update.
+
+    It starts them again only after success, so do that after a failure.
+    """
+    try:
+        subprocess.run([str(SERVICES), "start"], check=False, stdin=subprocess.DEVNULL,
+                       stdout=output, stderr=subprocess.STDOUT, timeout=180,
+                       env=dict(os.environ, TERM="dumb"))
+    except (OSError, subprocess.SubprocessError) as error:
+        print("DietPi services could not be started again:", error, file=output)
+
+
 def run_official_updater(output, mode, target):
+    """DietPi's own apt-get calls give up at once while another package
+    installation holds the lock; let them wait for it instead."""
+    with tempfile.NamedTemporaryFile("w", prefix="mupibox-apt-", suffix=".conf") as config:
+        config.write('DPkg::Lock::Timeout "600";\n')
+        config.flush()
+        return stream_official_updater(output, mode, target, config.name)
+
+
+def stream_official_updater(output, mode, target, apt_config):
     """Stream actual DietPi phases to the touchscreen/Admin; never invent %s."""
-    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive", TERM="dumb")
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive", TERM="dumb", APT_CONFIG=apt_config)
     command = [str(UPDATER), "2" if mode == "check" else "1"]
     last_phase = ""
     with subprocess.Popen(command, stdin=subprocess.DEVNULL,
@@ -167,6 +191,8 @@ def main():
                     print("DietPi maintenance display unavailable:", error, file=out)
                 result = run_official_updater(out, mode, target)
                 if result:
+                    if mode == "install":
+                        restart_stopped_services(out)
                     atomic_status(mode, "failed", "DietPi updater returned an error", f"Exit code {result}; see log", target=target)
                     return result
                 atomic_status(mode, "completed", "DietPi check finished" if mode == "check" else "DietPi update finished; check whether a reboot is required", target=target)

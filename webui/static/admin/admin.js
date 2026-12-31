@@ -35,9 +35,15 @@ function adminUpdatePageVisible(){
  const section=document.querySelector('[data-admin-view="maintenance"]');
  return !!section&&!section.hidden&&section.dataset.activeSubview==='updates'
 }
+// A blocking task keeps the page behind it out of reach, also for the keyboard.
+function blockBehindMupiLoading(overlay,on){
+ overlay.classList.toggle('blocking',on);
+ for(const id of ['admin-main','admin-nav','admin-group-nav']){const part=$(id);if(part)part.inert=on}
+}
 function renderMupiLoading(){
  const overlay=$('mupi-loading');
  if(!overlay)return;
+ blockBehindMupiLoading(overlay,false);
  const active=[...mupiLoadingTasks.values()];
  if(!active.length){
   clearTimeout(mupiLoadingDelayTimer);mupiLoadingDelayTimer=null;
@@ -55,6 +61,7 @@ function renderMupiLoading(){
  }
  clearTimeout(mupiLoadingDelayTimer);mupiLoadingDelayTimer=null;
  overlay.hidden=false;
+ blockBehindMupiLoading(overlay,!!task.blocking);
  $('mupi-loading-message').textContent=task.message||t('loading','Wird geladen …');
  $('mupi-loading-detail').textContent=task.detail||'';
  const progress=$('mupi-loading-track'),fill=$('mupi-loading-fill');
@@ -74,10 +81,10 @@ function renderMupiLoading(){
  skip.hidden=active.every(x=>!x.dismissible);
  skip.textContent=t('mupi_loading_background','Im Hintergrund fortsetzen');
 }
-function setMupiLoading(key,active,message='',detail='',percent=null,dismissible=false){
+function setMupiLoading(key,active,message='',detail='',percent=null,dismissible=false,blocking=false){
  if(active){
   const previous=mupiLoadingTasks.get(key);
-  const next={message,detail,percent,dismissible,startedAt:previous?.startedAt??Date.now()};
+  const next={message,detail,percent,dismissible,blocking,startedAt:previous?.startedAt??Date.now()};
   mupiLoadingTasks.set(key,next)
  }else mupiLoadingTasks.delete(key);
  renderMupiLoading()

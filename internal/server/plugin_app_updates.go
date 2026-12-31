@@ -327,8 +327,13 @@ func systemUpdateRunning() error {
 	return nil
 }
 
-// pluginUpdatesIdle refuses system updates while apps are being replaced.
+// pluginUpdatesIdle refuses system updates while apps are being replaced or
+// the one-button system update goes through its steps.
 func (a *API) pluginUpdatesIdle(w http.ResponseWriter) bool {
+	if a.osUpdate.running() {
+		problem(w, http.StatusConflict, errors.New("the system update is running; wait until this is finished"))
+		return false
+	}
 	if a.pluginUpdates.running() {
 		problem(w, http.StatusConflict, errors.New("community apps are being updated; wait until this is finished"))
 		return false
@@ -449,6 +454,10 @@ func (a *API) registerPluginUpdateRoutes(mux *http.ServeMux, service *pluginapps
 		}
 		if err := systemUpdateRunning(); err != nil {
 			problem(w, http.StatusConflict, err)
+			return
+		}
+		if a.osUpdate.running() {
+			problem(w, http.StatusConflict, errors.New("the system update is running"))
 			return
 		}
 		// A restore replaces apps, too. It checks for a running update itself.

@@ -6,7 +6,7 @@ const from = src.indexOf('function refreshUIState()');
 const end = src.indexOf('    // markNetworkUnavailable', from);
 assert(from >= 0 && end > from);
 const refreshSource = src.slice(from, end).trim();
-function apply(oldStandby, oldGeneration, nextStandby, nextGeneration) {
+function apply(oldStandby, oldGeneration, nextStandby, nextGeneration, updating) {
   // refreshUIState polls through root.requestPeriodicPoll (one request in
   // flight per endpoint, #48); stub only what the wake decision touches.
   const root = {
@@ -17,7 +17,7 @@ function apply(oldStandby, oldGeneration, nextStandby, nextGeneration) {
     screensaverActive: false, parentalLocked: false, touchSleepEnabled: false,
     requestPeriodicPoll(path, done) {
       assert.equal(path, '/api/ui-state');
-      done({standby: nextStandby, activity_generation: nextGeneration, restart_generation: 0, statusbar_revision: 7});
+      done({standby: nextStandby, activity_generation: nextGeneration, restart_generation: 0, statusbar_revision: 7, updating});
     },
     wakeDisplay() { this.wakeCount++ },
     updateIdlePlayback() {},
@@ -26,6 +26,7 @@ function apply(oldStandby, oldGeneration, nextStandby, nextGeneration) {
     resetProfileNavigation() {},
     handleScreenshotGeneration() {},
     applyHAPairingDisplay() {},
+    applyUpdateWait(kind) { this.updateWait = kind },
     claimRFIDApp() {},
     claimCommunityTimer() {},
     presentRFIDPlayer() {}
@@ -47,4 +48,19 @@ assert.equal(result.wakeCount, 0, 'standby must stay asleep while active');
 result = apply(false, 2, false, 2);
 assert.equal(result.wakeCount, 0, 'normal polling must not cause spurious wakes');
 assert.equal(result.statusBarApps.revision, 7, 'a new status bar revision reaches the symbols');
+assert.equal(result.updateWait, '', 'no update, no waiting screen');
+assert.equal(apply(false, 2, false, 2, 'apps').updateWait, 'apps');
+
+// The waiting screen lights the display once and never stays without the core.
+const waitFrom = src.indexOf('function applyUpdateWait(kind)');
+const waitSource = src.slice(waitFrom, src.indexOf('    // Without an answer of the core', waitFrom)).trim();
+const box = {updateWait: '', standbyBlack: false, wakeCount: 0, wakeDisplay() { this.wakeCount++ }};
+const expiry = {running: false, restart() { this.running = true }, stop() { this.running = false }};
+const applyWait = new Function('root', 'updateWaitExpiry', 'return (' + waitSource + ')')(box, expiry);
+applyWait('system'); applyWait('system');
+assert.deepEqual([box.updateWait, box.wakeCount, expiry.running], ['system', 1, true]);
+applyWait('');
+assert.deepEqual([box.updateWait, box.wakeCount, expiry.running], ['', 1, false]);
+box.standbyBlack = true; applyWait('apps');
+assert.equal(box.wakeCount, 1, 'standby stays dark');
 console.log('Standby QML thaw/wake lifecycle: OK');

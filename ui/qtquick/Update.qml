@@ -151,7 +151,7 @@ Window {
         scale:root.updateScale
         Rectangle {
             x: 42; width: parent.width - 84
-            y: parent.height - 108; height: 76
+            y: parent.height - 116; height: 84
             radius: root.c64 ? 0 : 16
             color: root.c64 ? "#282477" : "#b0101a24"
             border.width: 2
@@ -160,7 +160,7 @@ Window {
             Text {
                 id: statusText
                 anchors.left: parent.left
-                anchors.right: progressText.left
+                anchors.right: waitDots.left
                 anchors.top: parent.top
                 anchors.topMargin: 10
                 anchors.leftMargin: 18
@@ -172,6 +172,17 @@ Window {
                 font.family: root.c64 ? "monospace" : "sans-serif"
                 font.bold: true
                 elide: Text.ElideRight
+            }
+
+            // A long package can hold the same percentage for minutes.
+            WaitDots {
+                id: waitDots
+                anchors.right: progressText.left
+                anchors.rightMargin: progressText.text === "" ? 0 : 12
+                anchors.verticalCenter: statusText.verticalCenter
+                size: 7
+                color: root.c64 ? "#ffcf4a" : "#ff5cb7"
+                visible: root.state === "running"
             }
 
             Text {
@@ -193,8 +204,9 @@ Window {
                 anchors.topMargin: 2
                 anchors.leftMargin: 18
                 anchors.rightMargin: 18
-                text: root.detailMessage
-                visible: root.detailMessage !== ""
+                text: (root.state === "running" ? trUi("update.please_wait") : "")
+                      + (root.state === "running" && root.detailMessage !== "" ? "  ·  " : "") + root.detailMessage
+                visible: text !== ""
                 color: "#ddffffff"
                 font.pixelSize: root.c64 ? 10 : 12
                 font.family: root.c64 ? "monospace" : "sans-serif"

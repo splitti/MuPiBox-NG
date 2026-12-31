@@ -5059,6 +5059,17 @@ Item {
         })
     }
 
+    // "apps" or "system" while the box updates these: the display asks to wait.
+    property string updateWait: ""
+    function applyUpdateWait(kind) {
+        if (kind !== "" && root.updateWait === "" && !root.standbyBlack) root.wakeDisplay()
+        root.updateWait = kind
+        if (kind !== "") updateWaitExpiry.restart()
+        else updateWaitExpiry.stop()
+    }
+    // Without an answer of the core the display must not stay covered.
+    Timer { id: updateWaitExpiry; interval: 15000; onTriggered: root.updateWait = "" }
+
     // The backend adds ha_pairing to /api/ui-state for this local process
     // only, so the one-time code arrives with the ui-state poll that already
     // runs every 500 ms instead of a second timer of its own.
@@ -5155,6 +5166,7 @@ Item {
             var leavingStandby = root.standbyBlack && !(data && data.standby)
             if (activityChanged || leavingStandby) root.wakeDisplay()
             root.standbyBlack = !!(data && data.standby)
+            root.applyUpdateWait(data && data.updating ? String(data.updating) : "")
             var nextAlarm = data && data.alarm ? data.alarm : null
             if (!root.samePollPayload(root.ringingAlarm, nextAlarm)) {
                 if (nextAlarm && !root.ringingAlarm) root.wakeDisplay()
@@ -14226,6 +14238,18 @@ Item {
         z: 6000
         color: "#000000"
         visible: root.standbyBlack
+    }
+
+    Loader {
+        objectName: "update-wait-loader"
+        anchors.fill: parent
+        z: 4000 // above everything to touch, below display sleep, standby and a ringing alarm
+        active: root.updateWait !== ""
+        sourceComponent: UpdateWait {
+            message: root.trUi(root.updateWait === "apps" ? "update.updating_apps" : "update.updating_system_packages")
+            hint: root.trUi("update.please_wait")
+            fontFamily: root.uiFont
+        }
     }
 
     Rectangle {

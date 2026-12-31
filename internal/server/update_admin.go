@@ -29,6 +29,8 @@ func (a *API) registerUpdateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/admin/system/update/channel", a.updateChannel)
 	mux.HandleFunc("GET /api/admin/system/os-packages", a.osPackageStatus)
 	mux.HandleFunc("POST /api/admin/system/os-packages/start", a.osPackageStart)
+	mux.HandleFunc("GET /api/admin/system/os-update", a.osUpdateStatus)
+	mux.HandleFunc("POST /api/admin/system/os-update", a.osUpdateStart)
 	mux.HandleFunc("GET /api/admin/system/dietpi", a.dietPiUpdateStatus)
 	mux.HandleFunc("POST /api/admin/system/dietpi/start", a.dietPiUpdateStart)
 }

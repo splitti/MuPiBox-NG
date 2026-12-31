@@ -63,7 +63,10 @@ type CatalogEntry struct {
 	// MinNG is the oldest MuPiBox NG release the app runs on.
 	MinNG string `json:"minNg,omitempty"`
 	// Incompatible is set by the box, never by the catalog.
-	Incompatible   bool `json:"incompatible,omitempty"`
+	Incompatible bool `json:"incompatible,omitempty"`
+	// Previews are the checksums of the pictures from inside the app. The
+	// box takes them from their own index, never from the catalog.
+	Previews       []string `json:"previews,omitempty"`
 	notesSignature string
 }
 
@@ -99,6 +102,7 @@ func (s *CatalogService) Cached(ctx context.Context, maxAge time.Duration) (Cata
 	if err != nil {
 		return Catalog{}, err
 	}
+	s.applyPreviews(ctx, &catalog)
 	s.cached, s.cachedAt = catalog, time.Now()
 	return catalog.clone(), nil
 }

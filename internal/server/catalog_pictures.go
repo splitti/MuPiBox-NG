@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -23,6 +24,7 @@ const (
 	catalogPictureFresh   = 24 * time.Hour
 	catalogPictureMissing = 10 * time.Minute
 	catalogPictureTimeout = 15 * time.Second
+	catalogPictureUnused  = 30 * 24 * time.Hour
 )
 
 type catalogPictures struct {
@@ -61,6 +63,13 @@ func (p *catalogPictures) kept(name string, maxAge time.Duration) []byte {
 func (p *catalogPictures) keep(name string, data []byte) {
 	if p.dir == "" || os.MkdirAll(p.dir, 0o750) != nil {
 		return
+	}
+	// Pictures of removed apps or earlier versions do not stay forever.
+	entries, _ := os.ReadDir(p.dir)
+	for _, entry := range entries {
+		if info, err := entry.Info(); err == nil && time.Since(info.ModTime()) > catalogPictureUnused {
+			_ = os.Remove(filepath.Join(p.dir, entry.Name()))
+		}
 	}
 	file, err := os.CreateTemp(p.dir, ".new-*")
 	if err != nil {
@@ -187,6 +196,31 @@ func (a *API) registerPluginIconRoute(mux *http.ServeMux, service *pluginapps.Ca
 				return nil, pluginapps.ErrNoIcon
 			}
 			return service.Icon(ctx, entry)
+		})
+	})
+	mux.HandleFunc("GET /api/admin/community-plugin-catalog/{id}/pictures/{number}", func(w http.ResponseWriter, r *http.Request) {
+		if !a.requireAdminProtected(w, r) {
+			return
+		}
+		id := r.PathValue("id")
+		number, err := strconv.Atoi(r.PathValue("number"))
+		if err != nil || number < 1 || number > pluginapps.MaxPreviews || !pluginapps.CheckID(id) {
+			problem(w, http.StatusNotFound, errCatalogPicture)
+			return
+		}
+		catalog, err := service.Cached(r.Context(), pluginCatalogMaxAge)
+		if err != nil {
+			problem(w, http.StatusBadGateway, errCatalogPicture)
+			return
+		}
+		entry, ok := catalog.Find(id)
+		if !ok || number > len(entry.Previews) {
+			problem(w, http.StatusNotFound, errCatalogPicture)
+			return
+		}
+		// A replaced picture has another checksum and so another name.
+		pictures.serve(w, r, "preview-"+id+"-"+entry.Previews[number-1], func(ctx context.Context) ([]byte, error) {
+			return service.Preview(ctx, entry, number)
 		})
 	})
 }

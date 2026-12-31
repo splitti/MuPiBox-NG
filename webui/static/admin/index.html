@@ -63,6 +63,7 @@
 <script src="/admin/plugin-apps.js" defer></script>
 <script src="/admin/app-security.js" defer></script>
 <script src="/admin/theme-preview.js" defer></script>
+<script src="/admin/start-updates.js" defer></script>
 <script src="/admin/theme-packs.js?v=5" defer></script>
 <script src="/admin/community-integrations.js" defer></script>
 <script src="/admin/telemetry.js" defer></script>
@@ -183,6 +184,23 @@
     <button id="mobile-tts-send" type="button" class="primary mobile-full-button" data-i18n="mobile_tts_send">Nachricht senden</button>
    </section>
   </div>
+ <section id="start-updates" class="quick-health start-updates" aria-labelledby="start-updates-heading">
+  <div class="quick-health-heading"><div><h2 id="start-updates-heading" data-i18n="start_updates_title">Updates</h2><p data-i18n="start_updates_hint">Ein Klick sucht und installiert. Die Musik kann dabei kurz stoppen. Schalte die Box so lange nicht aus.</p></div></div>
+  <div class="start-update-list">
+   <div class="start-update-row">
+    <div class="start-update-text"><strong>MuPiBox NG</strong><span id="start-update-ng-state" role="status" aria-live="polite"></span><progress id="start-update-ng-bar" max="100" hidden aria-labelledby="start-update-ng-state"></progress><button id="start-update-ng-more" type="button" class="start-update-more" hidden data-i18n="start_updates_more">Details ansehen</button></div>
+    <button id="start-update-ng" type="button" class="primary" data-i18n="start_updates_ng">MuPiBox NG aktualisieren</button>
+   </div>
+   <div class="start-update-row">
+    <div class="start-update-text"><strong data-i18n="start_updates_apps_title">Community-Apps</strong><span id="start-update-apps-state" role="status" aria-live="polite"></span><progress id="start-update-apps-bar" max="100" hidden aria-labelledby="start-update-apps-state"></progress><button id="start-update-apps-more" type="button" class="start-update-more" hidden data-i18n="start_updates_more">Details ansehen</button></div>
+    <button id="start-update-apps" type="button" class="primary" data-i18n="start_updates_apps">Community-Apps aktualisieren</button>
+   </div>
+   <div class="start-update-row">
+    <div class="start-update-text"><strong data-i18n="start_updates_os_title">DietPi und alle Pakete</strong><span id="start-update-os-state" role="status" aria-live="polite"></span><progress id="start-update-os-bar" max="100" hidden aria-labelledby="start-update-os-state"></progress><button id="start-update-os-more" type="button" class="start-update-more" hidden data-i18n="start_updates_more">Details ansehen</button></div>
+    <button id="start-update-os" type="button" class="primary" data-i18n="start_updates_os">DietPi aktualisieren</button>
+   </div>
+  </div>
+ </section>
  <section class="quick-health" aria-labelledby="quick-health-heading">
   <div class="quick-health-heading"><div><h2 id="quick-health-heading" data-i18n="quick_health_title">System im Blick</h2><p data-i18n="quick_health_hint">Live-Werte der Box. Akku und Lüfter nur bei erkannter Hardware.</p></div><small id="quick-health-updated" role="status" aria-live="off"></small></div>
   <div class="quick-health-grid">
@@ -1178,8 +1196,8 @@
    <label for="plugin-apps-sort" data-i18n="plugins_catalog_sort_label">Sortieren nach</label>
    <select id="plugin-apps-sort" aria-label="App-Katalog sortieren" data-i18n-aria-label="plugins_catalog_sort_label">
     <option value="name" data-i18n="plugins_catalog_sort_name">Name (A–Z)</option>
-    <option value="likes" data-i18n="plugins_catalog_sort_likes">Likes (meiste zuerst)</option>
-    <option value="category" selected data-i18n="plugins_catalog_sort_category">Kategorie (A–Z)</option>
+    <option value="likes" selected data-i18n="plugins_catalog_sort_likes">Likes (meiste zuerst)</option>
+    <option value="category" data-i18n="plugins_catalog_sort_category">Kategorie (A–Z)</option>
     <option value="status" data-i18n="plugins_catalog_sort_status">Status (Updates zuerst)</option>
     <option value="published" data-i18n="plugins_catalog_sort_published">Veröffentlichung (neueste zuerst)</option>
     <option value="updated" data-i18n="plugins_catalog_sort_updated">Zuletzt aktualisiert (neueste zuerst)</option>

@@ -197,9 +197,7 @@ test('global counts, consented rating and online vote sorting',async()=>{
 
  await like.click();
  assert.equal(ctx.likes['community.tictactoe'],true);
- assert.equal(names()[0],'Klang-Memory');
- const selector=ctx.elements['plugin-apps-sort'];
- selector.listeners.change({target:{value:'likes'}});
+ // The most liked app comes first without choosing anything.
  assert.deepEqual(names(),['Tic Tac Toe','Klang-Memory']);
  const voted=traverse(catalog.children[0],e=>e.tagName==='BUTTON'&&e.textContent.startsWith('👍'));
  assert.equal(voted.attributes['aria-pressed'],'true');
@@ -219,7 +217,7 @@ test('category filter, category sort and localized category labels',async()=>{
  await flush();
  const catalog=ctx.elements['plugin-apps-catalog'];
  const names=()=>catalog.children.map(c=>c.children[1].children[0].textContent);
- assert.deepEqual(names(),['Schach','Klang-Memory','Tic Tac Toe']);
+ assert.deepEqual(names(),['Klang-Memory','Schach','Tic Tac Toe'],'no votes: by name');
  const filter={listeners:{change:({target:{value}})=>chip(ctx,{learning:'Lernen',games:'Spiele',all:'Alle',tools:'Werkzeuge',other:'Sonstiges',creative:'Kreativ'}[value]).click()}};
  filter.listeners.change({target:{value:'learning'}});
  assert.deepEqual(names(),['Klang-Memory']);
@@ -243,16 +241,37 @@ test('category filter, category sort and localized category labels',async()=>{
  assert.deepEqual(names(),['Tic Tac Toe']);
 });
 
-test('category alphabetical is the initial catalog sort and latest updated remains selectable',async()=>{
+test('the cover of an app opens its pictures, with the action of the card',async()=>{
+ const sum='0123456789abcdef',ctx=setup([],false,false,false);
+ ctx.published[0].previews=[sum,sum];
+ const opened=[];
+ ctx.window.mupiThemePreview={appPictures:app=>app.previews||[],openApp:(...args)=>opened.push(args)};
+ ctx.handlers.DOMContentLoaded();await flush();
+ const catalog=ctx.elements['plugin-apps-catalog'];
+ const cover=i=>catalog.children[i].children[0];
+ assert.equal(cover(0).tagName,'BUTTON');
+ assert.equal(cover(0).attributes['data-pictures'],undefined,'nothing to count without pictures');
+ assert.equal(cover(1).attributes['data-pictures'],'2');
+ assert.ok(cover(1).attributes['aria-label'].includes('Tic Tac Toe'));
+ cover(1).click();
+ const [app,covers,actions]=opened[0];
+ assert.equal(app.id,'community.tictactoe');
+ assert.ok(covers.includes('/admin/icons/community-apps/community.tictactoe.webp'));
+ assert.equal(actions.length,1);
+ assert.equal(actions[0].label,'Installieren');
+ assert.equal(actions[0].primary,true);
+});
+
+test('likes are the initial catalog sort and latest updated remains selectable',async()=>{
  const html=fs.readFileSync(path.join(ROOT,'index.html'),'utf8');
- assert.match(html,/<option value="category" selected data-i18n="plugins_catalog_sort_category">/);
+ assert.match(html,/<option value="likes" selected data-i18n="plugins_catalog_sort_likes">/);
  const ctx=setup();
  ctx.published[0].updatedAt='2026-11-18T08:00:00Z'; // Tic Tac Toe
  ctx.published[1].updatedAt='2026-11-12T08:00:00Z'; // Klang-Memory
  ctx.handlers.DOMContentLoaded();
  await flush();
  const names=()=>ctx.elements['plugin-apps-catalog'].children.map(c=>c.children[1].children[0].textContent);
- assert.deepEqual(names(),['Klang-Memory','Tic Tac Toe'],'Categories must default to alphabetical order');
+ assert.deepEqual(names(),['Klang-Memory','Tic Tac Toe'],'Without votes the names decide');
  ctx.elements['plugin-apps-sort'].listeners.change({target:{value:'updated'}});
  assert.deepEqual(names(),['Tic Tac Toe','Klang-Memory']);
  ctx.elements['plugin-apps-sort'].listeners.change({target:{value:'name'}});

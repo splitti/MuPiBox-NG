@@ -60,5 +60,11 @@ const options=[...html.slice(html.indexOf('<select name="theme">'),html.indexOf(
 assert(options.length>20);
 for(const id of options)for(const view of ['home','player'])
   assert(fs.statSync(path.join(root,'theme-previews',`${id}-${view}.webp`)).size>1000,`${id} ${view}`);
+// Pictures of apps come from the box only, by number and checksum.
+const {appPictures}=page.window.mupiThemePreview;
+assert.deepEqual(plain(appPictures({id:'community.game',previews:['0123456789abcdef','fedcba9876543210']})),
+ ['/api/admin/community-plugin-catalog/community.game/pictures/1?v=0123456789abcdef','/api/admin/community-plugin-catalog/community.game/pictures/2?v=fedcba9876543210']);
+for(const app of [{},{id:'community.game'},{id:'../x',previews:['0123456789abcdef']},{id:'community.game',previews:['https://example.com/x.webp']},{id:'community.game',previews:'0123456789abcdef'}])
+ assert.deepEqual(plain(appPictures(app)),[],JSON.stringify(app));
 assert(fs.existsSync(path.join(root,'theme-previews/community.mupi-tagundnacht-night.webp')));
 console.log('Every theme can have a night theme; pictures and rules are checked.');
