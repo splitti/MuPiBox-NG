@@ -4852,5 +4852,16 @@
   "display_extras_key_lock_hint": "Ein Schloss in der Statusleiste sperrt das Display. Die Musik läuft weiter; Tasten, Karten und die Verwaltung funktionieren weiterhin. Ohne Eltern-PIN genügt das Halten. Nach einem Neustart ist das Display wieder frei.",
   "display_output_mirror_other_size": "Die Bildschirme haben keine gemeinsame Auflösung. Beim Spiegeln bleibt deshalb nur der gewählte an.",
   "wifi_watchdog_restart": "Box neu starten, wenn ihr WLAN-Chip nicht mehr antwortet",
-  "wifi_watchdog_restart_hint": "Hilft, wenn das WLAN bei großen Kopien ausfällt und erst nach einem Neustart zurückkommt. Kein bekanntes WLAN in Reichweite löst keinen Neustart aus. Die Box startet nie während der Wiedergabe, im Standby, vor einem Wecker oder während eines Updates neu, und höchstens dreimal am Tag."
+  "wifi_watchdog_restart_hint": "Hilft, wenn das WLAN bei großen Kopien ausfällt und erst nach einem Neustart zurückkommt. Kein bekanntes WLAN in Reichweite löst keinen Neustart aus. Die Box startet nie während der Wiedergabe, im Standby, vor einem Wecker oder während eines Updates neu, und höchstens dreimal am Tag.",
+  "category_cards": "Startseite mit großen Kategorie-Bildern",
+  "category_cards_hint": "Die Startseite zeigt je Kategorie ein großes Bild. Ein Tipp öffnet ihren Inhalt. Das Bild wählst du bei der Kategorie unter Inhalte aus, sonst erscheint das erste Cover. Gilt für NG und Classic.",
+  "category_cards_layout": "Anordnung der Kategorien",
+  "category_cards_three": "Drei Bilder nebeneinander",
+  "category_cards_stage": "Bühne mit großem Bild in der Mitte",
+  "category_cards_grid": "Raster",
+  "category_picture": "Bild der Kategorie",
+  "category_picture_choose": "Bild auswählen",
+  "category_picture_hint": "Erscheint auf der Startseite mit großen Kategorie-Bildern und in der Classic-Symbolleiste. Quadratische Bilder passen am besten.",
+  "category_picture_unreadable": "Dieser Browser kann das Bild nicht öffnen. Bitte wähle ein anderes.",
+  "category_picture_remove": "Eigenes Bild entfernen"
 }

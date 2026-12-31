@@ -9,6 +9,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"strings"
 
 	"mupibox/internal/library"
+	"mupibox/internal/store"
 )
 
 const maxUserMediaArtworkUploadSize = 5 << 20
@@ -107,6 +109,73 @@ func (a *API) automaticCollectionCover(row HomeRowConfig) string {
 	return ""
 }
 
+// communityGroupIDs are the app groups the display builds on its own.
+var communityGroupIDs = []string{"community-games", "community-creative", "community-learning", "community-tools", "community-other"}
+
+func (a *API) communityGroupCovers() map[string]string {
+	var covers map[string]string
+	for _, id := range communityGroupIDs {
+		if cover := a.userMediaArtworkURL("category", id); cover != "" {
+			if covers == nil {
+				covers = map[string]string{}
+			}
+			covers[id] = cover
+		}
+	}
+	return covers
+}
+
+// automaticCategoryCover is the first real cover among a category's contents,
+// the picture its card shows without an own one.
+func (a *API) automaticCategoryCover(id string) string {
+	first := func(items []HomeItem) string {
+		for _, item := range items {
+			if cover := strings.TrimSpace(item.Cover); cover != "" && cover != library.DefaultCover {
+				return cover
+			}
+		}
+		return ""
+	}
+	if id == "__favorites" {
+		items, _, err := a.favoriteItems()
+		if err != nil {
+			return ""
+		}
+		return first(items)
+	}
+	for _, category := range a.currentHomeConfig().Categories {
+		if category.ID != id {
+			continue
+		}
+		for _, row := range category.Rows {
+			if cover := first(a.homeItemsForRow(row)); cover != "" {
+				return cover
+			}
+		}
+	}
+	return ""
+}
+
+// forgetRemovedCategoryPictures deletes the own pictures of categories that
+// are gone: they are often photos of children and nothing shows them anymore.
+func (a *API) forgetRemovedCategoryPictures(previous, current store.Navigation) {
+	if a.ArtworkCache == nil {
+		return
+	}
+	kept := map[string]bool{}
+	for _, category := range current.Categories {
+		kept[category.ID] = true
+	}
+	for _, category := range previous.Categories {
+		if kept[category.ID] {
+			continue
+		}
+		if err := a.ArtworkCache.Delete(userMediaArtworkKey("category", category.ID)); err != nil {
+			log.Printf("remove picture of deleted category: %v", err)
+		}
+	}
+}
+
 type userMediaArtworkStatus struct {
 	Kind           string `json:"kind"`
 	ID             string `json:"id"`
@@ -132,6 +201,12 @@ func (a *API) validateUserMediaArtworkTarget(kind, id string) (string, error) {
 		// up immediately.
 		if len(id) > 160 {
 			return "", errors.New("collection artwork id is too long")
+		}
+		return id, nil
+	case "category":
+		// Same reason as above: the editor may be ahead of the saved list.
+		if len(id) > 160 {
+			return "", errors.New("category artwork id is too long")
 		}
 		return id, nil
 	case "local-directory":
@@ -175,6 +250,8 @@ func (a *API) userMediaArtworkStatus(kind, id string) (userMediaArtworkStatus, e
 		if row, ok := a.collectionRow(normalized); ok {
 			status.FallbackCover = a.automaticCollectionCover(row)
 		}
+	case "category":
+		status.FallbackCover = a.automaticCategoryCover(normalized)
 	case "local-directory":
 		path := normalized
 		if path == "." {

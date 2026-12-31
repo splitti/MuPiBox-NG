@@ -412,6 +412,10 @@ type ContentDisplaySettings struct {
 	ClassicLayout         string            `json:"classic_layout,omitempty"`
 	ParentHoldSeconds     int               `json:"parent_hold_seconds,omitempty"`
 	ClassicHome           bool              `json:"classic_home"`
+	// CategoryCards starts the box with one large picture per category, in
+	// the modern and in the Classic interface. Off keeps the known home view.
+	CategoryCards         bool              `json:"category_cards,omitempty"`
+	CategoryCardsLayout   string            `json:"category_cards_layout,omitempty"`
 	ClassicCategories     map[string]string `json:"classic_categories,omitempty"`
 	// nil retains the old symbol whitelist; an empty map explicitly shows all.
 	ClassicHiddenCategories  map[string]bool   `json:"classic_hidden_categories"`
@@ -3050,6 +3054,11 @@ func ValidateBoxSettings(v BoxSettings) error {
 	case "", "stage", "three", "grid":
 	default:
 		return errors.New("unknown classic cover layout")
+	}
+	switch v.ContentDisplay.CategoryCardsLayout {
+	case "", "stage", "three", "grid":
+	default:
+		return errors.New("unknown category card layout")
 	}
 	if v.ContentDisplay.ParentHoldSeconds < 0 || v.ContentDisplay.ParentHoldSeconds > 10 {
 		return errors.New("parent hold time must be between 1 and 10 seconds")

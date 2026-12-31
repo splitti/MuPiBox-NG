@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="/admin/system-indicators.css">
 <link rel="stylesheet" href="/admin/terminal.css">
 <script src="/library/browser.js" defer></script>
-<script src="/admin/classic-home.js?v=4" defer></script>
+<script src="/admin/classic-home.js?v=5" defer></script>
 <script src="/admin/admin.js" defer></script>
 <script src="/admin/tidal-app.js" defer></script>
 <script src="/admin/wireguard.js" defer></script>
@@ -918,6 +918,13 @@
   <button type="button" id="interface-style-open" data-i18n="interface_settings_open">Bedienoberfläche auswählen</button>
   <input id="classic-home-enabled" type="checkbox" hidden>
   <label><span data-i18n="classic_parent_hold"></span><select id="classic-parent-hold"></select></label>
+  <label class="toggle"><input id="category-cards" type="checkbox"> <span data-i18n="category_cards">Startseite mit großen Kategorie-Bildern</span></label>
+  <p class="hint" data-i18n="category_cards_hint">Die Startseite zeigt je Kategorie ein großes Bild. Ein Tipp öffnet ihren Inhalt. Das Bild wählst du bei der Kategorie unter Inhalte aus, sonst erscheint das erste Cover. Gilt für NG und Classic.</p>
+  <label id="category-cards-layout-row"><span data-i18n="category_cards_layout">Anordnung der Kategorien</span><select id="category-cards-layout">
+   <option value="three" data-i18n="category_cards_three">Drei Bilder nebeneinander</option>
+   <option value="stage" data-i18n="category_cards_stage">Bühne mit großem Bild in der Mitte</option>
+   <option value="grid" data-i18n="category_cards_grid">Raster</option>
+  </select></label>
   <div id="classic-home-options">
    <label><span data-i18n="classic_layout"></span><select id="classic-home-layout">
     <option value="stage" data-i18n="classic_layout_stage"></option>

@@ -105,7 +105,7 @@ func TestAdminSettingsRoundtripsContentDisplay(t *testing.T) {
 	if current.ContentDisplay.ClassicHome {
 		t.Fatal("classic mode must be opt-in")
 	}
-	current.ContentDisplay = store.ContentDisplaySettings{Mode: "horizontal", SearchEnabled: true, Overrides: map[string]string{"radio": "vertical"}, ClassicHome: true, ClassicLayout: "three", ClassicSymbolRail: "right", ClassicSymbolRailOnly: true, ParentHoldSeconds: 7, ClassicCategories: map[string]string{"music": "star", "stories": "book"}, ClassicHiddenCategories: map[string]bool{"radio": true}}
+	current.ContentDisplay = store.ContentDisplaySettings{Mode: "horizontal", SearchEnabled: true, Overrides: map[string]string{"radio": "vertical"}, ClassicHome: true, ClassicLayout: "three", CategoryCards: true, CategoryCardsLayout: "stage", ClassicSymbolRail: "right", ClassicSymbolRailOnly: true, ParentHoldSeconds: 7, ClassicCategories: map[string]string{"music": "star", "stories": "book"}, ClassicHiddenCategories: map[string]bool{"radio": true}}
 	body, err := json.Marshal(current)
 	if err != nil {
 		t.Fatal(err)
@@ -125,6 +125,9 @@ func TestAdminSettingsRoundtripsContentDisplay(t *testing.T) {
 
 	if stored.ContentDisplay.ClassicSymbolRail != "right" || !stored.ContentDisplay.ClassicSymbolRailOnly || stored.ContentDisplay.ClassicLayout != "three" || stored.ContentDisplay.ParentHoldSeconds != 7 || !stored.ContentDisplay.ClassicHome || stored.ContentDisplay.ClassicCategories["music"] != "star" || stored.ContentDisplay.ClassicCategories["stories"] != "book" {
 		t.Fatal("classic category choices did not survive the admin save")
+	}
+	if !stored.ContentDisplay.CategoryCards || stored.ContentDisplay.CategoryCardsLayout != "stage" {
+		t.Fatalf("category cards not kept: %+v", stored.ContentDisplay)
 	}
 	if !stored.ContentDisplay.ClassicHiddenCategories["radio"] {
 		t.Fatal("hidden category did not persist")

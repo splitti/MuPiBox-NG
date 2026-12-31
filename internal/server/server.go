@@ -92,11 +92,16 @@ type HomeRowConfig struct {
 
 type Home struct {
 	Categories []HomeCategory `json:"categories"`
+	// GroupCovers are the own pictures of the automatic app groups. The
+	// display builds those groups itself, so they are not in Categories.
+	GroupCovers map[string]string `json:"group_covers,omitempty"`
 }
 type HomeCategory struct {
 	ID     string            `json:"id"`
 	Labels map[string]string `json:"labels"`
 	Rows   []HomeRow         `json:"rows"`
+	// Cover is the category's own picture, empty without one.
+	Cover string `json:"cover,omitempty"`
 	// SpeechSourceType/SpeechSourceRef mirror HomeItem's fields, always
 	// "category"/<category id> -- the same key registerNavigationSpeech
 	// (tts_content.go) already pre-renders every category label under, so
@@ -1026,7 +1031,10 @@ func (a *API) Home() Home {
 			}}, categories...)
 		}
 	}
-	return Home{Categories: categories}
+	for i := range categories {
+		categories[i].Cover = a.userMediaArtworkURL("category", categories[i].ID)
+	}
+	return Home{Categories: categories, GroupCovers: a.communityGroupCovers()}
 }
 
 // compareNumberRuns compares decimal runs without integer overflow.
@@ -3272,9 +3280,13 @@ func (a *API) Handler() http.Handler {
 			problem(w, 500, err)
 			return
 		}
+		previous, previousErr := a.Store.LoadNavigation()
 		if err := a.Store.SaveNavigation(v); err != nil {
 			problem(w, 400, err)
 			return
+		}
+		if previousErr == nil {
+			a.forgetRemovedCategoryPictures(previous, v)
 		}
 		a.refreshConfiguredPodcastCaches()
 		a.runAutomaticTTSPreRendering(func(ctx context.Context) {

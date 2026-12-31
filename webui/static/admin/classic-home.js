@@ -16,13 +16,20 @@ function fillClassicHome(display) {
  const options = document.getElementById('classic-home-options');
  options.hidden = !enabled.checked;
  enabled.onchange = () => { options.hidden = !enabled.checked; };
-
+ const cards = document.getElementById('category-cards');
+ const cardLayout = document.getElementById('category-cards-layout-row');
+ cards.checked = !!display?.category_cards;
+ document.getElementById('category-cards-layout').value = display?.category_cards_layout || 'three';
+ cardLayout.hidden = !cards.checked;
+ cards.onchange = () => { cardLayout.hidden = !cards.checked; };
 }
 
 function readClassicHome() {
  return {classic_layout: document.getElementById('classic-home-layout').value,
   classic_symbol_rail_only: !document.getElementById('classic-symbol-header').checked,
   classic_symbol_rail: document.getElementById('classic-symbol-rail').value,
+  category_cards: document.getElementById('category-cards').checked,
+  category_cards_layout: document.getElementById('category-cards-layout').value,
   parent_hold_seconds: Number(document.getElementById('classic-parent-hold').value)};
 }
 
@@ -76,6 +83,27 @@ function renderClassicCategorySetting(category) {
   });
  };
  label.append(title,select);wrapper.append(label,status);return wrapper;
+}
+
+// The picture on the category's card. The browser turns and shrinks a photo
+// like one for the gallery, so it is upright on the display and the place
+// where it was taken does not reach the box.
+function categoryPictureEditor(id) {
+ return userMediaArtworkEditor('category',id,'',{
+  title:t('category_picture','Bild der Kategorie'),
+  upload:t('category_picture_choose','Bild auswählen'),
+  remove:t('category_picture_remove','Eigenes Bild entfernen'),
+  hint:t('category_picture_hint','Erscheint auf der Startseite mit großen Kategorie-Bildern und in der Classic-Symbolleiste. Quadratische Bilder passen am besten.'),
+  accept:'image/*',prepare:file=>galleryUploadJPEG(file,1024,'#fff')
+ });
+}
+// Its content loads when opened: the list is drawn again after every change.
+function categoryPictureDetails(id,open) {
+ const details=document.createElement('details'),summary=document.createElement('summary');
+ summary.textContent=t('category_picture','Bild der Kategorie');details.dataset.group='picture-'+id;details.append(summary);
+ const load=()=>{if(details.open&&details.children.length===1)details.append(categoryPictureEditor(id))};
+ details.addEventListener('toggle',load);details.open=open;load();
+ return details;
 }
 
 // Stable virtual categories are managed alongside the shared content editor.
@@ -146,7 +174,7 @@ function renderCommunityCategorySettings(){
   }
   row.append(head);
   const group=communityHomeGroups.find(key=>'community-'+key===entry.id);
-  if(automatic){const classic=renderClassicCategorySetting(entry);if(classic)row.append(classic)}
+  if(automatic){const classic=renderClassicCategorySetting(entry);if(classic)row.append(classic);row.append(categoryPictureDetails(entry.id,opened.has('picture-'+entry.id)))}
   if(group){
    const label=document.createElement('label'),name=document.createElement('span'),select=document.createElement('select');
    name.textContent=t('community_home_group_target','Assign entire app group to');

@@ -4852,5 +4852,16 @@
   "display_extras_key_lock_hint": "Un candado en la barra de estado bloquea la pantalla. La música sigue; los botones, las tarjetas y la administración funcionan igual. Sin PIN de los padres basta con mantener pulsado. Tras reiniciar, la pantalla vuelve a estar libre.",
   "display_output_mirror_other_size": "Las pantallas no tienen ninguna resolución en común. Al duplicar, solo queda encendida la elegida.",
   "wifi_watchdog_restart": "Reiniciar la caja cuando su chip Wi-Fi deje de responder",
-  "wifi_watchdog_restart_hint": "Ayuda cuando el Wi-Fi falla durante copias grandes y solo vuelve tras un reinicio. Que no haya ninguna red conocida al alcance no provoca un reinicio. La caja nunca se reinicia durante la reproducción, en reposo, antes de un despertador ni durante una actualización, y como máximo tres veces al día."
+  "wifi_watchdog_restart_hint": "Ayuda cuando el Wi-Fi falla durante copias grandes y solo vuelve tras un reinicio. Que no haya ninguna red conocida al alcance no provoca un reinicio. La caja nunca se reinicia durante la reproducción, en reposo, antes de un despertador ni durante una actualización, y como máximo tres veces al día.",
+  "category_cards": "Inicio con imágenes grandes de categorías",
+  "category_cards_hint": "El inicio muestra una imagen grande por categoría. Un toque abre su contenido. Elige la imagen en la categoría, en Contenido; si no, aparece la primera portada. Vale para NG y Classic.",
+  "category_cards_layout": "Distribución de las categorías",
+  "category_cards_three": "Tres imágenes en fila",
+  "category_cards_stage": "Escenario con imagen central grande",
+  "category_cards_grid": "Cuadrícula",
+  "category_picture": "Imagen de la categoría",
+  "category_picture_choose": "Elegir imagen",
+  "category_picture_hint": "Aparece en el inicio con imágenes grandes de categorías y en la barra de iconos Classic. Las imágenes cuadradas encajan mejor.",
+  "category_picture_unreadable": "Este navegador no puede abrir la imagen. Elige otra.",
+  "category_picture_remove": "Quitar imagen propia"
 }

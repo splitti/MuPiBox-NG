@@ -4447,18 +4447,18 @@ function podcastAlreadyInCategory(category,feedURL,exceptRowID=''){
 function userMediaArtworkEndpoint(kind,id){
  return '/api/admin/media-artwork?kind='+encodeURIComponent(kind)+'&id='+encodeURIComponent(id)
 }
-function userMediaArtworkEditor(kind,id,provider='local-library'){
+function userMediaArtworkEditor(kind,id,provider='local-library',options={}){
  const box=document.createElement('div');box.className='user-media-artwork-editor';box.style.gridColumn='1/-1';
  const preview=document.createElement('div');preview.className='spotify-preview';
  const image=document.createElement('img');image.className='spotify-item-cover';image.alt='';image.hidden=true;
  const copy=document.createElement('div');copy.style.flex='1';
- const title=document.createElement('strong');title.textContent=t('user_artwork_title','Eigenes Cover');
+ const title=document.createElement('strong');title.textContent=options.title||t('user_artwork_title','Eigenes Cover');
  const state=document.createElement('small');state.className='hint';state.style.display='block';state.textContent=t('user_artwork_loading','Cover wird geladen …');
  copy.append(title,state);preview.append(image,copy);box.append(preview);
  const controls=document.createElement('div');controls.className='toolbar';
- const file=document.createElement('input');file.type='file';file.accept='image/png,image/jpeg,image/gif';file.hidden=true;
- const upload=document.createElement('button');upload.type='button';upload.textContent=t('user_artwork_upload','Eigenes Cover hochladen');
- const remove=document.createElement('button');remove.type='button';remove.textContent=t('user_artwork_remove','Eigenes Cover entfernen');remove.hidden=true;
+ const file=document.createElement('input');file.type='file';file.accept=options.accept||'image/png,image/jpeg,image/gif';file.hidden=true;
+ const upload=document.createElement('button');upload.type='button';upload.textContent=options.upload||t('user_artwork_upload','Eigenes Cover hochladen');
+ const remove=document.createElement('button');remove.type='button';remove.textContent=options.remove||t('user_artwork_remove','Eigenes Cover entfernen');remove.hidden=true;
  upload.onclick=()=>file.click();
  const refresh=async()=>{
   try{
@@ -4475,7 +4475,7 @@ function userMediaArtworkEditor(kind,id,provider='local-library'){
   const selected=file.files?.[0];if(!selected)return;
   upload.disabled=true;remove.disabled=true;
   try{
-   const form=new FormData();form.append('cover',selected);
+   const form=new FormData();form.append('cover',options.prepare?await preparedArtwork(options.prepare,selected):selected);
    await request(userMediaArtworkEndpoint(kind,id),{method:'POST',body:form});
    message(t('user_artwork_saved','Eigenes Cover gespeichert.'));await refresh()
   }catch(error){message(error.message,true)}finally{upload.disabled=false;remove.disabled=false;file.value=''}
@@ -4487,8 +4487,12 @@ function userMediaArtworkEditor(kind,id,provider='local-library'){
   catch(error){message(error.message,true)}finally{upload.disabled=false;remove.disabled=false}
  };
  controls.append(file,upload,remove);box.append(controls);
- const hint=document.createElement('p');hint.className='hint';hint.textContent=t('user_artwork_hint','PNG, JPEG oder GIF bis 5 MB. Das eigene Cover bleibt aktiv, bis du es wieder entfernst.');box.append(hint);
+ const hint=document.createElement('p');hint.className='hint';hint.textContent=options.hint||t('user_artwork_hint','PNG, JPEG oder GIF bis 5 MB. Das eigene Cover bleibt aktiv, bis du es wieder entfernst.');box.append(hint);
  void refresh();return box
+}
+async function preparedArtwork(prepare,file){
+ try{return await prepare(file)}
+ catch(_e){throw Error(t('category_picture_unreadable','Dieser Browser kann das Bild nicht öffnen. Bitte wähle ein anderes.'))}
 }
 function localMediaArtworkManager(row){
  const wrap=document.createElement('div');wrap.className='user-media-artwork-manager';wrap.style.gridColumn='1/-1';
@@ -5803,6 +5807,7 @@ function renderNavigation(){
   const labels=ensureLabels(category);
   grid.append(labeledInput(labels[language]||'',v=>{labels[language]=v;title.textContent=v||labelFor(labels,category.id)},t('name','Name'),{maxLength:160}));
   const classicCategory=renderClassicCategorySetting(category);if(classicCategory)grid.append(classicCategory);
+  if(open)grid.append(categoryPictureEditor(category.id));
   const categoryAdvanced=document.createElement('details');categoryAdvanced.className='media-advanced category-advanced';categoryAdvanced.style.gridColumn='1/-1';
   const categoryAdvancedSummary=document.createElement('summary');categoryAdvancedSummary.textContent=t('advanced_settings','Erweiterte Einstellungen');
   const categoryAdvancedGrid=document.createElement('div');categoryAdvancedGrid.className='category-grid media-advanced-grid';
