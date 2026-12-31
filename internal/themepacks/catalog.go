@@ -78,6 +78,9 @@ func (s *CatalogService) download(ctx context.Context, raw string, max int64) ([
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, ErrNotFound
+	}
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("theme catalog HTTP %d", resp.StatusCode)
 	}

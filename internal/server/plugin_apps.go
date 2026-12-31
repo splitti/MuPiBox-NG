@@ -230,6 +230,7 @@ func (a *API) registerPluginAppsRoutes(mux *http.ServeMux) {
 		return manager.Root == pluginapps.NotesAppsDir && qtguest.Available()
 	}
 	a.registerPluginRatingRoutes(mux, catalogService)
+	a.registerPluginIconRoute(mux, catalogService)
 	a.registerPluginUpdateRoutes(mux, catalogService, manager)
 	mux.HandleFunc("GET /api/admin/plugin-apps/catalog", func(w http.ResponseWriter, r *http.Request) {
 		if !a.requireAdminProtected(w, r) {

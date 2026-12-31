@@ -26,7 +26,7 @@ test("installed card and catalog card use identical package cover",()=>{
 test("uninstalled card chooses vetted official manifest cover before bundled thumbnail",()=>{
  const listed={id:"community.mupi-wasserschlacht",name:"MuPi Water Battle",icon:"examples/mupi-wasserschlacht/cover.jpg"};
  const {img}=render(listed,[]);
- assert.equal(img.src,"https://raw.githubusercontent.com/splitti/MuPiBox-NG-Plugins/main/examples/mupi-wasserschlacht/cover.jpg");
+ assert.equal(img.src,"/api/admin/community-plugin-catalog/community.mupi-wasserschlacht/icon");
  img.handlers.error();
  assert.equal(img.src,"/admin/icons/community-apps/community.mupi-wasserschlacht.webp");
 });

@@ -52,7 +52,8 @@ assert.deepEqual(plain(sources('custom','player')),[]);
 for(const id of ['../x','community/x','https://x.example','',null])assert.deepEqual(plain(sources(id,'player')),[]);
 const installed=sources('community.dark','player',{preview:'assets/preview.jpg'});
 assert.equal(installed[0],'/api/themes/community.dark/assets/assets/preview.jpg');
-assert(installed.slice(1).every(url=>url.startsWith('https://raw.githubusercontent.com/splitti/MuPiBox-NG-Plugins/main/')));
+assert.deepEqual(plain(installed.slice(1)),['/api/admin/themes/catalog/community.dark/pictures/player']);
+assert.deepEqual(plain(sources('community.dark','home')),['/api/admin/themes/catalog/community.dark/pictures/home'],'the box loads the picture, not the browser');
 assert.equal(sources('community.mupi-tagundnacht','night')[0],'/admin/theme-previews/community.mupi-tagundnacht-night.webp');
 // Every built-in theme of the list has its pictures in the package.
 const options=[...html.slice(html.indexOf('<select name="theme">'),html.indexOf('</select>',html.indexOf('<select name="theme">'))).matchAll(/value="([^"]+)"/g)].map(m=>m[1]).filter(id=>id!=='custom');

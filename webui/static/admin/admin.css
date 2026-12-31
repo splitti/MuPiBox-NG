@@ -1786,7 +1786,7 @@ html:not([data-admin-expert="1"]) [data-admin-expert-only="true"]{display:none!i
 .local-upload-results{list-style:none;display:grid;gap:5px;padding:0;margin:0;max-height:140px;overflow:auto}
 .local-upload-results li{overflow-wrap:anywhere;font-size:12px;color:var(--muted);padding:7px 10px;background:var(--panel);border-radius:7px}
 /* Isolated community app manager; installed plugin names always use textContent. */
-.plugin-app-grid{display:grid;gap:12px;margin-top:14px}
+.plugin-app-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:14px}
 .plugin-app-card{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:14px 54px 14px 14px;border:1px solid var(--line, #526273);border-radius:12px;background:var(--surface,rgba(50,70,80,.18))}
 /* The manual is an unobtrusive corner action, never part of the buttons row.
    Reserve the same corner for ALL cards so absent READMEs cannot shift controls. */
@@ -2138,7 +2138,8 @@ html:not([data-admin-expert="1"]) [data-admin-expert-only="true"]{display:none!i
 .store-card-details>*+*{margin-top:8px}
 .store-card-details>small,.store-card-details>.plugin-catalog-trust{display:block}
 @media(min-width:900px){#plugin-apps-catalog{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}#plugin-apps-catalog>.hint{grid-column:1/-1}}
-@media(max-width:700px){.store-card>.plugin-app-actions{width:100%}.store-card .store-primary{width:100%}}
+@media(max-width:700px){.store-card>.plugin-app-actions{width:100%}.store-card .store-primary{flex:1 1 auto}}
+.store-card>.plugin-app-actions button{margin:0}
 .store-dialog{max-width:min(520px,92vw);border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);padding:18px}
 .store-dialog::backdrop{background:rgba(0,0,0,.6)}
 .store-dialog .toolbar{justify-content:flex-end;margin-top:14px}

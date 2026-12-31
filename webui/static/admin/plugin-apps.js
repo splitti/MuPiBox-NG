@@ -143,8 +143,8 @@
   let refreshInFlight = null;
   let catalogPageActive = false;
   const catalogText = {
-    de:{setupFirst:'Installiert, aber noch aus. Bitte zuerst einrichten und dann aktivieren.',needsSetup:'Noch nicht eingerichtet',needsNG:'Benötigt MuPiBox NG {version} oder neuer.',loading:'Offiziellen App-Katalog laden …',empty:'Der Katalog enthält derzeit keine Apps.',unavailable:'Katalog nicht erreichbar. Installierte Apps bleiben nutzbar; für Entwickler steht der Datei-Upload bereit.',installed:'Installiert',install:'Installieren',update:'Aktualisieren',newer:'Neuere lokale Version',approve:'aus dem offiziellen Katalog installieren?',updateConfirm:'auf diese Version aktualisieren?',permissions:'Angeforderte Berechtigungen',trusted:'Offizieller GitHub-Release · SHA-256 geprüft',success:'App aus dem Katalog installiert.',category:'Kategorie',like:'Gefällt mir',unlike:'Like zurücknehmen',likeHint:'Öffentliche Community-Bewertung (ein Like pro Installation)',likeError:'Onlinebewertungen derzeit nicht verfügbar.',ratingConsent:'Freiwillige Onlinebewertung: Für den Schutz gegen Doppelstimmen erzeugt diese MuPiBox eine zufällige Installationskennung und überträgt sie per HTTPS an stat.mupibox.de. Gespeichert wird nur ein verschlüsselungsähnlich geschütztes, pseudonymes Prüfkennzeichen pro App. Keine MAC-Adresse oder Hardware-Seriennummer. Die Teilnahme ist freiwillig und jederzeit löschbar. Details: https://stat.mupibox.de/datenschutz/\n\nBewertung jetzt bestätigen?',ratingErase:'Alle deine Onlinebewertungen dieser MuPiBox vom Server löschen und die lokale Bewertungskennung entfernen? Diese Aktion kann nicht rückgängig gemacht werden.',ratingEraseSuccess:'Alle Onlinebewertungen wurden gelöscht.',noCategoryApps:'Keine Apps in dieser Kategorie.'},
-    en:{setupFirst:'Installed, but still off. Please set it up first, then enable it.',needsSetup:'Not set up yet',needsNG:'Needs MuPiBox NG {version} or newer.',loading:'Loading official app catalog …',empty:'There are no apps in this catalog.',unavailable:'Catalog unavailable. Installed apps still work; manual file upload is available for developers.',installed:'Installed',install:'Install',update:'Update',newer:'Newer local version',approve:'Install from the official catalog?',updateConfirm:'Update to this version?',permissions:'Requested permissions',trusted:'Official GitHub release · SHA-256 verified',success:'App installed from catalog.',category:'Category',like:'Like',unlike:'Unlike',likeHint:'Public community rating (one vote per installation)',likeError:'Online ratings currently unavailable.',ratingConsent:'Voluntary online rating: this MuPiBox generates a random installation token and sends it securely to stat.mupibox.de to prevent duplicate votes. Only a pseudonymous keyed fingerprint per app is stored on the server, never a MAC address or hardware serial. You can delete your votes at any time. Details: https://stat.mupibox.de/datenschutz/\n\nConfirm this rating?',ratingErase:'Delete all online ratings from this MuPiBox and erase the local rating identity?',ratingEraseSuccess:'All online ratings were deleted.',noCategoryApps:'No apps in this category.'},
+    de:{setupFirst:'Installiert, aber noch aus. Bitte zuerst einrichten und dann aktivieren.',needsSetup:'Noch nicht eingerichtet',needsNG:'Benötigt MuPiBox NG {version} oder neuer.',loading:'Offiziellen App-Katalog laden …',empty:'Der Katalog enthält derzeit keine Apps.',unavailable:'Katalog nicht erreichbar. Installierte Apps bleiben nutzbar; für Entwickler steht der Datei-Upload bereit.',installed:'Installiert',install:'Installieren',update:'Aktualisieren',newer:'Neuere lokale Version',approve:'aus dem offiziellen Katalog installieren?',updateConfirm:'auf diese Version aktualisieren?',permissions:'Angeforderte Berechtigungen',trusted:'Offizieller GitHub-Release · SHA-256 geprüft',success:'App aus dem Katalog installiert.',category:'Kategorie',like:'Gefällt mir',unlike:'Like zurücknehmen',likeHint:'Öffentliche Community-Bewertung (ein Like pro Installation)',likeError:'Onlinebewertungen derzeit nicht verfügbar.',ratingConsent:'Freiwillige Onlinebewertung: Für den Schutz gegen Doppelstimmen erzeugt diese MuPiBox eine zufällige Installationskennung und überträgt sie per HTTPS an stat.mupibox.de. Gespeichert wird nur ein verschlüsselungsähnlich geschütztes, pseudonymes Prüfkennzeichen pro App oder Theme. Keine MAC-Adresse oder Hardware-Seriennummer. Die Teilnahme ist freiwillig und jederzeit löschbar. Details: https://stat.mupibox.de/datenschutz/\n\nBewertung jetzt bestätigen?',ratingErase:'Alle deine Onlinebewertungen dieser MuPiBox vom Server löschen und die lokale Bewertungskennung entfernen? Diese Aktion kann nicht rückgängig gemacht werden.',ratingEraseSuccess:'Alle Onlinebewertungen wurden gelöscht.',noCategoryApps:'Keine Apps in dieser Kategorie.'},
+    en:{setupFirst:'Installed, but still off. Please set it up first, then enable it.',needsSetup:'Not set up yet',needsNG:'Needs MuPiBox NG {version} or newer.',loading:'Loading official app catalog …',empty:'There are no apps in this catalog.',unavailable:'Catalog unavailable. Installed apps still work; manual file upload is available for developers.',installed:'Installed',install:'Install',update:'Update',newer:'Newer local version',approve:'Install from the official catalog?',updateConfirm:'Update to this version?',permissions:'Requested permissions',trusted:'Official GitHub release · SHA-256 verified',success:'App installed from catalog.',category:'Category',like:'Like',unlike:'Unlike',likeHint:'Public community rating (one vote per installation)',likeError:'Online ratings currently unavailable.',ratingConsent:'Voluntary online rating: this MuPiBox generates a random installation token and sends it securely to stat.mupibox.de to prevent duplicate votes. Only a pseudonymous keyed fingerprint per app or theme is stored on the server, never a MAC address or hardware serial. You can delete your votes at any time. Details: https://stat.mupibox.de/datenschutz/\n\nConfirm this rating?',ratingErase:'Delete all online ratings from this MuPiBox and erase the local rating identity?',ratingEraseSuccess:'All online ratings were deleted.',noCategoryApps:'No apps in this category.'},
     es:{setupFirst:'Instalada, pero todavía desactivada. Configúrala primero y actívala después.',needsSetup:'Aún sin configurar',needsNG:'Requiere MuPiBox NG {version} o posterior.',loading:'Cargando catálogo oficial …',empty:'El catálogo está vacío.',unavailable:'Catálogo no disponible. Las aplicaciones instaladas siguen funcionando.',installed:'Instalada',install:'Instalar',update:'Actualizar',newer:'Versión local más reciente',approve:'¿Instalar desde el catálogo oficial?',updateConfirm:'¿Actualizar a esta versión?',permissions:'Permisos solicitados',trusted:'GitHub oficial · SHA-256 verificado',success:'Aplicación instalada.',category:'Categoría'},
     fr:{setupFirst:'Installée, mais encore désactivée. Configurez-la d’abord, puis activez-la.',needsSetup:'Pas encore configurée',needsNG:'Nécessite MuPiBox NG {version} ou plus récent.',loading:'Chargement du catalogue officiel …',empty:'Le catalogue est vide.',unavailable:'Catalogue indisponible. Les applications installées restent utilisables.',installed:'Installée',install:'Installer',update:'Mettre à jour',newer:'Version locale plus récente',approve:'Installer depuis le catalogue officiel ?',updateConfirm:'Mettre à jour vers cette version ?',permissions:'Autorisations demandées',trusted:'GitHub officiel · SHA-256 vérifié',success:'Application installée.',category:'Catégorie'},
     it:{setupFirst:'Installata, ma ancora disattivata. Configurala prima, poi attivala.',needsSetup:'Non ancora configurata',needsNG:'Richiede MuPiBox NG {version} o successivo.',loading:'Caricamento catalogo ufficiale …',empty:'Il catalogo è vuoto.',unavailable:'Catalogo non disponibile. Le app installate continuano a funzionare.',installed:'Installata',install:'Installa',update:'Aggiorna',newer:'Versione locale più recente',approve:'Installare dal catalogo ufficiale?',updateConfirm:'Aggiornare a questa versione?',permissions:'Permessi richiesti',trusted:'GitHub ufficiale · SHA-256 verificato',success:'App installata.',category:'Categoria'},
@@ -288,7 +288,7 @@
     'community.mupi-soundquiz','community.mupi-rhythm','community.mupi-muehle',
     'community.mupi-reversi','community.mupi-dame','community.mupi-wuerfelrennen',
     'community.mupi-hnefatafl','community.mupi-klavier','community.mupi-wasserschlacht',
-    'community.funny-mupi'
+    'community.funny-mupi','community.mupi-run-native'
   ]);
   function catalogArtwork(app){
     const artwork=element('span',null,'plugin-catalog-artwork');
@@ -304,10 +304,10 @@
       // This path also answers for apps that are switched off or locked.
       urls.push('/api/admin/plugin-apps/'+encodeURIComponent(id)+'/cover');
     }
-    // Before installation, use an optionally curated cover from our fixed
-    // official repository, then the built-in offline thumbnail as fallback.
+    // Before installation, the box loads the curated cover from our fixed
+    // official repository; the built-in thumbnail is the fallback.
     if(/^examples\/[A-Za-z0-9_-]+\/(?:[A-Za-z0-9_-]+\/){0,3}[A-Za-z0-9_.-]+\.(?:png|jpg|jpeg|webp)$/i.test(icon))
-      urls.push('https://raw.githubusercontent.com/splitti/MuPiBox-NG-Plugins/main/'+icon);
+      urls.push('/api/admin/community-plugin-catalog/'+encodeURIComponent(id)+'/icon');
     if(packagedCatalogIcons.has(id))
       urls.push('/admin/icons/community-apps/'+id+'.webp');
     if(!urls.length){artwork.textContent=String(app.name||id).slice(0,1).toUpperCase();return artwork}
@@ -941,7 +941,7 @@
         await window.mupiThemes.install(pack);
       });
     });
-    actions.append(action);card.append(actions);
+    actions.append(action,likeButton(pack));card.append(actions);
     const details=detailsOf('theme:'+pack.id);
     details.append(element('small',[tr('status')+': '+pack.version,String(pack.author||'Community')].join(' · ')));
     card.append(details);
@@ -958,6 +958,7 @@
     const warning=readiness(local||app);if(warning)info.append(element('small',warning,'warning-inline'));
     const actions=element('div',null,'plugin-app-actions');
     if(action)actions.append(primaryButton(action,app,local));
+    if(official)actions.append(likeButton(app));
     card.append(actions);
 
     const details=detailsOf(app.id);
@@ -978,11 +979,11 @@
     metadata.append(element('small',[tr('status')+': '+available,String(app.author||'')].filter(Boolean).join(' · ')));
     details.append(metadata,element('small',official?ct('trusted'):st('local'),'plugin-catalog-trust'));
     if(official&&local&&versionCompare(local.version,app.version)>0)details.append(element('small',ct('newer'),'hint'));
-    const extra=element('div',null,'plugin-app-actions');
-    if(local)extra.append(enabledSwitch(local));
-    if(official)extra.append(likeButton(app));
-    details.append(extra);
-    if(local)details.append(installedControls(local,action!=='open'));
+    if(local){
+      const extra=element('div',null,'plugin-app-actions');
+      extra.append(enabledSwitch(local));
+      details.append(extra,installedControls(local,action!=='open'));
+    }
     card.append(details);
     appendManual(card,app);
     return card;

@@ -48,6 +48,7 @@ func (a *API) removeThemeNightRule(id string) error {
 func (a *API) registerCommunityThemeRoutes(mux *http.ServeMux) {
 	manager := themePackManager()
 	catalogService := newCommunityThemeCatalogService()
+	a.registerThemePictureRoute(mux, catalogService)
 	mux.HandleFunc("GET /api/admin/themes/catalog", func(w http.ResponseWriter, r *http.Request) {
 		if !a.requireAdminProtected(w, r) {
 			return
