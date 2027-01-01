@@ -328,6 +328,7 @@ type API struct {
 	haMaintenance               haMaintenance
 	libraryScanMu               sync.Mutex
 	haProviders                 haProviderCache
+	maLibrary                   maLibraryCache
 	mediaImportMu               sync.Mutex
 	absImport                   absImportState
 	opticalOperationMu          sync.Mutex

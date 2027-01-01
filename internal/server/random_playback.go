@@ -171,6 +171,13 @@ func (a *API) resolveRandomPlaybackTarget(ctx context.Context) (PlaybackTarget, 
 		if err != nil {
 			continue
 		}
+		if target.Type == maLibraryType {
+			// Otherwise the limit below always keeps the start of the alphabet.
+			for i := len(result.Items) - 1; i > 0; i-- {
+				j := randomIndex(i + 1)
+				result.Items[i], result.Items[j] = result.Items[j], result.Items[i]
+			}
+		}
 		for _, item := range result.Items {
 			collect(item.PlaybackTarget, item.Provider)
 			if item.BrowseTarget != nil && item.BrowseTarget.Type != "album-tracks" && len(folders) < 100 {

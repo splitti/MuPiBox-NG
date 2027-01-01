@@ -3861,7 +3861,7 @@ async function renderExternalContentManager(container,row,provider){
  const list=document.createElement('div');list.className='spotify-items';
 
  function mediaTypeLabel(type){
-  const labels={artist:'type_artist',album:'type_album',track:'type_track',playlist:'type_playlist',radio:'source_radio',audiobook:'type_audible_book',podcast:'source_podcast'};
+  const labels={artist:'type_artist',album:'type_album',track:'type_track',playlist:'type_playlist',radio:'source_radio',audiobook:'type_audible_book',podcast:'source_podcast',library:'ma_library_title'};
   return t(labels[type]||'',type)
  }
  async function loadItems(){
@@ -3878,7 +3878,8 @@ async function renderExternalContentManager(container,row,provider){
     del.onclick=async()=>{try{await request('/api/admin/external/'+provider+'/content/'+encodeURIComponent(item.id),{method:'DELETE'});await loadItems()}catch(e){message(e.message,true)}};
     const again=document.createElement('button');again.type='button';again.textContent=t('external_reassign','Neu zuordnen');
     again.onclick=()=>{reassign=item;searchInput.value=item.name||'';runSearch()};
-    line.append(text,again,del);list.append(line)
+    if(item.media_type==='library')line.append(text,del);else line.append(text,again,del);
+    list.append(line)
     if(provider==='jellyfin'&&['album','playlist','track'].includes(item.media_type)){
      const slot=document.createElement('span');line.append(slot);
      void rfidIsEnabled().then(enabled=>renderRFIDAssignControl(slot,'jellyfin-item',item.media_type+':'+item.provider_id,enabled,true))
@@ -3930,6 +3931,32 @@ async function renderExternalContentManager(container,row,provider){
  searchInput.oninput=()=>{reassign=null};
  searchBtn.onclick=runSearch;searchInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();runSearch()}};
  container.append(hint,saveFirstHint,searchRow,searchStatus,results,listTitle,list);
+ if(provider==='music-assistant'){
+  const more=document.createElement('details'),summary=document.createElement('summary');more.className='media-advanced';
+  summary.textContent=t('ma_library_title','Ganze Bibliothek');more.append(summary);
+  more.ontoggle=()=>{
+   if(!more.open||more.children.length>1)return;
+   more.append(maLibraryPicker({t,request,line:(name,meta,picked)=>{
+    const line=document.createElement('div');line.className='spotify-item-row';
+    const text=document.createElement('div');text.style.flex='1';text.style.minWidth='0';
+    const strong=document.createElement('strong');strong.textContent=name;const small=document.createElement('small');small.textContent=meta;
+    text.append(strong,document.createElement('br'),small);
+    const add=document.createElement('button');add.type='button';add.textContent=t('external_add','Hinzufügen');
+    add.onclick=async()=>{
+     add.disabled=true;
+     try{
+      await request('/api/admin/external/music-assistant/content',{method:'POST',body:JSON.stringify({row_id:row.id,...picked})});
+      message(t('external_added','Hinzugefügt.'));
+      if(await adoptMediaRowLabel(row,picked.name))return;
+      await loadItems()
+     }catch(e){message(e.message,true)}
+     add.disabled=false
+    };
+    line.append(text,add);return line
+   }}).block)
+  };
+  container.append(more)
+ }
  await loadItems()
 }
 
@@ -4931,6 +4958,12 @@ async function openAddMediaWizard(preselectedCategoryID='',preselectedProvider='
    };
    details.append(sectionTitle(t('media_wizard_search','Inhalt suchen'),t('media_wizard_search_choose','Suche starten und anschließend einen Treffer auswählen.')));
    const ui=searchBlock(placeholders[provider],t('media_wizard_search_button','Suchen'));details.append(ui.block);
+   if(provider==='music-assistant')details.append(maLibraryPicker({t,request,
+    line:(name,meta,picked)=>resultLine(name,meta,'',picked),
+    // The counts arrive later: a choice made in the meantime is taken back
+    // with its line, a search result stays chosen.
+    changed:()=>{if(selectedPicked?.media_type==='library')setPicked(null)}
+   }).block);
    const run=()=>runRemoteSearch({
     ui,min:provider==='spotify'?3:2,
     endpoint:q=>provider==='tidal-ma'?'/api/admin/tidal/music-assistant/search?q='+encodeURIComponent(q):provider==='spotify'?'/api/admin/spotify/search?q='+encodeURIComponent(q):'/api/admin/external/'+provider+'/search?q='+encodeURIComponent(q),

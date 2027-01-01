@@ -82,7 +82,8 @@ type maMediaItem struct {
 	Artists   []struct {
 		Name string `json:"name"`
 	} `json:"artists"`
-	Album *struct {
+	Authors maNames `json:"authors"` // audiobooks
+	Album   *struct {
 		Name string `json:"name"`
 	} `json:"album"`
 	Metadata struct {
@@ -334,6 +335,9 @@ func maSubtitle(item maMediaItem) string {
 			parts = append(parts, strings.Join(names, ", "))
 		}
 	}
+	if len(parts) == 0 && len(item.Authors) > 0 {
+		parts = append(parts, strings.Join(item.Authors, ", "))
+	}
 	if item.Album != nil && strings.TrimSpace(item.Album.Name) != "" && item.MediaType == "track" {
 		parts = append(parts, strings.TrimSpace(item.Album.Name))
 	}
@@ -421,6 +425,9 @@ func tidalMAItem(item externalSearchItem) bool {
 }
 
 func (a *API) musicAssistantChildren(ctx context.Context, mediaType, providerID, providerURI, providerSource, sortMode string) (spotifyChildrenResponse, error) {
+	if mediaType == maLibraryType {
+		return a.maLibraryChildren(ctx, providerID, sortMode)
+	}
 	cfg, token, err := a.externalProviderConfig("music-assistant")
 	if err != nil {
 		return spotifyChildrenResponse{}, err
@@ -457,18 +464,11 @@ func (a *API) musicAssistantChildren(ctx context.Context, mediaType, providerID,
 		}
 	}
 	for _, item := range rows {
-		normalized := normalizeMAItem(item, "")
-		if normalized.Name == "" || normalized.ProviderURI == "" {
+		child, ok := maChild(item, "")
+		if !ok {
 			continue
 		}
-		child := spotifyChild{
-			ProviderType: normalized.MediaType, ProviderID: normalized.ProviderID, ProviderURI: normalized.ProviderURI,
-			Name: normalized.Name, Subtitle: normalized.Subtitle, Cover: normalized.Cover,
-			DurationMS:       int64(item.Duration * 1000),
-			Capabilities:     musicAssistantAlbumCapabilities(cfg, normalized.MediaType, normalized.ProviderURI),
-			ExternalProvider: "music-assistant", ExternalSource: normalized.Source,
-			SpeechSourceType: "music-assistant-" + normalized.MediaType, SpeechSourceRef: normalized.ProviderURI,
-		}
+		child.Capabilities = musicAssistantAlbumCapabilities(cfg, child.ProviderType, child.ProviderURI)
 		resp.Items = append(resp.Items, child)
 	}
 	// Album lists have no user-defined playback sequence. Tracks and playlists
@@ -935,7 +935,7 @@ func externalCapabilities(provider, mediaType string) MediaCapabilities {
 	switch provider {
 	case "music-assistant":
 		switch mediaType {
-		case "artist":
+		case "artist", maLibraryType:
 			return MediaCapabilities{CanBrowse: true, HasArtwork: true, CanTTS: true}
 		case "album", "playlist":
 			return MediaCapabilities{CanBrowse: true, CanPlay: true, HasArtwork: true, CanTTS: true}
@@ -1001,7 +1001,7 @@ func (a *API) externalContentItemsForRow(row HomeRowConfig) []HomeItem {
 			home.ExternalBrowse = &ExternalBrowseTarget{
 				Provider: item.Provider, MediaType: item.MediaType, ProviderID: item.ProviderID, ProviderURI: item.ProviderURI, Source: item.Source,
 			}
-			if item.Provider == "music-assistant" && item.MediaType == "artist" {
+			if item.Provider == "music-assistant" && (item.MediaType == "artist" || item.MediaType == maLibraryType) {
 				normalizeHomeItemTargets(&home)
 				home.BrowseTarget.SortMode = row.SortMode
 			}
@@ -1222,6 +1222,7 @@ func (a *API) proxyJellyfinAudio(w http.ResponseWriter, r *http.Request, itemID 
 }
 
 func (a *API) registerExternalMediaRoutes(mux *http.ServeMux) {
+	a.registerMALibraryRoutes(mux)
 	mux.HandleFunc("GET /api/admin/external/{provider}/status", func(w http.ResponseWriter, r *http.Request) {
 		provider := r.PathValue("provider")
 		if !externalProviderValid(provider) {
@@ -1419,11 +1420,16 @@ func (a *API) registerExternalMediaRoutes(mux *http.ServeMux) {
 			problem(w, http.StatusBadRequest, err)
 			return
 		}
-		item, err := a.Store.InsertExternalContentItem(store.ExternalContentItem{
+		title := store.ExternalContentItem{
 			RowID: body.RowID, Provider: provider, MediaType: body.MediaType,
 			ProviderID: body.ProviderID, ProviderURI: body.ProviderURI, Source: body.Source,
 			Name: body.Name, Subtitle: body.Subtitle, ArtworkURL: body.Cover,
-		})
+		}
+		if err := checkMALibraryItem(&title); err != nil {
+			problem(w, http.StatusBadRequest, err)
+			return
+		}
+		item, err := a.Store.InsertExternalContentItem(title)
 		if err != nil {
 			problem(w, http.StatusBadRequest, err)
 			return
@@ -1456,10 +1462,15 @@ func (a *API) registerExternalMediaRoutes(mux *http.ServeMux) {
 			problem(w, http.StatusNotFound, errors.New("content item not found"))
 			return
 		}
-		item, err := a.Store.ReassignExternalContentItem(old.ID, store.ExternalContentItem{
-			MediaType: body.MediaType, ProviderID: body.ProviderID, ProviderURI: body.ProviderURI, Source: body.Source,
+		title := store.ExternalContentItem{
+			Provider: old.Provider, MediaType: body.MediaType, ProviderID: body.ProviderID, ProviderURI: body.ProviderURI, Source: body.Source,
 			Name: body.Name, Subtitle: body.Subtitle, ArtworkURL: body.Cover,
-		})
+		}
+		if err := checkMALibraryItem(&title); err != nil {
+			problem(w, http.StatusBadRequest, err)
+			return
+		}
+		item, err := a.Store.ReassignExternalContentItem(old.ID, title)
 		if err != nil {
 			code := http.StatusBadRequest
 			if errors.Is(err, store.ErrExternalContentExists) {

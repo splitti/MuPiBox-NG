@@ -2375,7 +2375,7 @@ Item {
         root.galleryPhotoIndex = prev.galleryPhotoIndex || 0
         if (prev.spotifyBrowseStack.length > 0) {
             var top = prev.spotifyBrowseStack[prev.spotifyBrowseStack.length - 1]
-            root.fetchSpotifyChildren(top.type, top.id, top.provider || "spotify", top.path || "", top.uri || "", top.source || "")
+            root.fetchSpotifyChildren(top.type, top.id, top.provider || "spotify", top.path || "", top.uri || "", top.source || "", top.sort_mode || "")
         } else {
             root.spotifyBrowseItems = []
             root.spotifyBrowseError = ""
@@ -2616,10 +2616,11 @@ Item {
         spotifyBrowseStack = spotifyBrowseStack.slice(0, spotifyBrowseStack.length - 1)
         if (spotifyBrowseStack.length > 0) {
             var top = spotifyBrowseStack[spotifyBrowseStack.length - 1]
-            fetchSpotifyChildren(top.type, top.id, top.provider || "spotify", top.path || "", top.uri || "", top.source || "")
+            fetchSpotifyChildren(top.type, top.id, top.provider || "spotify", top.path || "", top.uri || "", top.source || "", top.sort_mode || "")
         } else {
             spotifyBrowseItems = []
             spotifyBrowseError = ""
+            spotifyBrowseLoading = false
         }
     }
     // ROADMAP.md §15.6 (Phase 11 unified context/status bar): a single
@@ -2867,15 +2868,19 @@ Item {
         if (loadMore) endpoint += "&load_more=1&known_count=" + encodeURIComponent(root.spotifyBrowseItems.length)
         return endpoint
     }
+    // A large Music Assistant library takes a while the first time. Its answer
+    // must not replace what the child has opened since.
+    function staleBrowseAnswer(target) {
+        if (target.type !== "album-tracks" && target.type !== "library") return false
+        var top = root.spotifyBrowseStack[root.spotifyBrowseStack.length - 1]
+        return !top || top.type !== target.type || top.id !== target.id || top.provider !== target.provider
+    }
     function fetchContentChildren(target, poll, loadMore) {
         spotifyBrowseLoading = !poll && !loadMore
         if (loadMore) spotifyBrowseLoadingMore = true
         if (!poll && !loadMore) spotifyBrowseError = ""
         requestJson("GET", root.contentBrowseEndpoint(target, !!poll, !!loadMore), null, function(data) {
-            if (target.type === "album-tracks") {
-                var top = root.spotifyBrowseStack[root.spotifyBrowseStack.length - 1]
-                if (!top || top.type !== target.type || top.id !== target.id || top.provider !== target.provider) return
-            }
+            if (root.staleBrowseAnswer(target)) return
             var items = (data && data.items) || []
             if ((target.provider || "") === "collection")
                 items = items.filter(function(item) { return root.itemAvailable(item) || root.providerLocked(item) })
@@ -2910,7 +2915,7 @@ Item {
             spotifyBrowseLoading = false
             spotifyBrowseLoadingMore = false
         }, function(status) {
-            if (poll) return
+            if (poll || root.staleBrowseAnswer(target)) return
             if (loadMore) {
                 spotifyBrowseLoadingMore = false
                 spotifyBrowseLoadMoreError = status === 429 ? "Spotify-Limit erreicht" : "Nachladen fehlgeschlagen"
@@ -2922,16 +2927,22 @@ Item {
             spotifyBrowseError = status === 429
                     ? root.trUi("spotify.rate_limited")
                     : root.trUi("common.contents_failed")
-        })
+        }, root.contentBrowseTimeout(target))
+    }
+    // The server collects a whole Music Assistant library page by page and
+    // answers after 20 seconds at the latest.
+    function contentBrowseTimeout(target) {
+        return target.provider === "music-assistant" && target.type === "library" ? 25000 : 0
     }
     // Compatibility wrapper for the existing navigation-history helpers. New
     // code passes ContentBrowseTarget directly to openContentBrowse().
-    function fetchSpotifyChildren(providerType, providerID, provider, browsePath, providerURI, providerSource) {
+    function fetchSpotifyChildren(providerType, providerID, provider, browsePath, providerURI, providerSource, sortMode) {
         var source = provider || "spotify"
         if (source === "nas") source = "nas-library"
         if (source === "local") source = "local-library"
         fetchContentChildren({provider: source, type: providerType, id: providerID,
-                              path: browsePath || "", uri: providerURI || "", source: providerSource || ""}, false)
+                              path: browsePath || "", uri: providerURI || "", source: providerSource || "",
+                              sort_mode: sortMode || ""}, false)
     }
     // Playlist status polls remain cache-only. Artists and Spotify shows have
     // an explicit 'Weitere laden' action; polling must never spend quota.
