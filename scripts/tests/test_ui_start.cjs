@@ -60,6 +60,17 @@ test('a monitor follows the size of the DSI panel', () => {
   assert.deepEqual(run('mirror DSI-1\n', [panel, full]).map(o => [o.name, o.mode, o.clones]), [['DSI1', '800x480', undefined], ['HDMI1', panelLine, 'DSI1']]);
   assert.deepEqual(run('mirror HDMI-A-1\n', [panel, full]).map(o => [o.name, o.mode, o.clones]), [['HDMI1', panelLine, undefined], ['DSI1', '800x480', 'HDMI1']]);
   assert.equal(run('mirror DSI-1\n', [['DSI-1', 'connected', ['720x1280']], full])[1].mode, 'off', 'only the usual panel size');
+  // Three screens (NG#27): the second monitor shows the picture too, whichever is chosen.
+  const second = ['HDMI-A-2', 'connected', ['1280x768']];
+  for (const chosen of ['DSI-1', 'HDMI-A-1', 'HDMI-A-2']) {
+    const got = run('mirror ' + chosen + '\n', [panel, full, second]);
+    assert.deepEqual(Object.fromEntries(got.map(o => [o.name, o.mode])), {DSI1: '800x480', HDMI1: panelLine, HDMI2: panelLine}, chosen);
+    assert.equal(got.filter(o => o.clones).length, 2, chosen);
+  }
+  // A DSI panel with another size stays dark, the two monitors still share one picture.
+  const wide = ['DSI-1', 'connected', ['720x1280']];
+  const both = [['HDMI-A-1', 'connected', ['1920x1080', '1280x720']], ['HDMI-A-2', 'connected', ['1280x720']]];
+  assert.deepEqual(run('mirror HDMI-A-1\n', [wide, ...both]).map(o => [o.name, o.mode]), [['HDMI1', '1280x720'], ['DSI1', 'off'], ['HDMI2', '1280x720']]);
   // One choice of screen is not changed by this.
   assert.equal(run('single DSI-1\n', [panel, full])[1].mode, 'off');
 });

@@ -53,6 +53,7 @@ configure() {
     main_mode=
     outputs=
     index=0
+    panel=
     for d in "$drm"/card*-*; do
         [ "$(cat "$d/status" 2>/dev/null)" = connected ] || continue
         other=${d##*/}
@@ -63,8 +64,11 @@ configure() {
         # Mirroring shows the same picture, so both need the same resolution.
         if [ "$mode" = mirror ] && [ -z "$size" ] && size=$(mirror_size "$main" "$d"); then
             main_mode="\"mode\":\"$(mirror_mode "$main" "$d" "$size")\","
+            # The chosen screen follows this one. A DSI panel then sets the
+            # size for every other screen as well, not only for the chosen one.
+            panel=$d
         fi
-        if [ -n "$size" ] && other_mode=$(mirror_mode "$d" "$main" "$size"); then
+        if [ -n "$size" ] && { other_mode=$(mirror_mode "$d" "$main" "$size") || other_mode=$(mirror_mode "$d" "$panel" "$size"); }; then
             entry="{\"name\":\"$(qt_name "$other")\",\"mode\":\"$other_mode\",\"clones\":\"$(qt_name "$chosen")\",\"virtualIndex\":$index}"
         else
             entry="{\"name\":\"$(qt_name "$other")\",\"mode\":\"off\"}"
