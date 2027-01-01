@@ -442,6 +442,12 @@ window.MupiLibraryI18n=MupiLibraryI18n;
      id:cat.id,name:label(cat.labels)||cat.id,rows:cat.rows||[],
      items:(cat.rows||[]).flatMap(row=>row.items||[])
     })).filter(cat=>cat.items.length);
+    // Home styles without a USB row show a symbol instead; the page lists the sticks itself.
+    if(!this.homeCategories.some(cat=>cat.items.some(item=>this.providerOf(item)==='usb-library'))){
+     const usb=await api('/api/usb-media').catch(()=>({}));
+     if(seq!==this.sequence)return;
+     if(usb.items?.length)this.homeCategories.unshift({id:'__usb',name:'USB',rows:[{items:usb.items}],items:usb.items});
+    }
     this.homeLoaded=true;this.homeLoadedAt=Date.now();
    }
    this.drawSources();
@@ -475,7 +481,7 @@ window.MupiLibraryI18n=MupiLibraryI18n;
     return;
    }
    if(this.tab==='categories'){
-    const mediaProviders=new Set(['local-library','nas-library','spotify','audible','radio','podcast','podcasts',
+    const mediaProviders=new Set(['local-library','nas-library','usb-library','spotify','audible','radio','podcast','podcasts',
      'ard-sounds','ardsounds','music-assistant','jellyfin','collection','web-radio','webradio']);
     const categories=this.homeCategories.map(cat=>({
      ...cat,items:cat.items.filter(item=>mediaProviders.has(this.providerOf(item))&&(this.source==='all'||this.providerOf(item)===this.source)),
