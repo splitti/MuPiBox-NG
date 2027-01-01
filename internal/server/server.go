@@ -621,6 +621,7 @@ type API struct {
 	sendspinProbeAudible    bool // actual running stream; distinct from paused queue ownership
 	sendspinProbeUnknown    bool // fail closed for idle shutdown if both probes fail
 	sendspinProbeMeta       map[string]any
+	sendspinAnsweredAt      time.Time      // last time Music Assistant told the state of this player
 	sendspinTitleEndSince   time.Time      // the title shown has reached its end
 	sendspinPauseIntent     map[string]any // successful explicit pause on this physical box
 	sendspinPauseUntil      time.Time      // bounded protection against stale MA status after pause

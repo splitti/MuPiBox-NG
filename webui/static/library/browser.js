@@ -717,7 +717,7 @@ window.MupiLibraryI18n=MupiLibraryI18n;
   text.append(node('strong','',title));
   text.append(node('small','',item.subtitle||((target?'Öffnen':play?'Auf der Box abspielen':''))));
   const provider=this.providerOf(item);
-  const providerNames={'local-library':LIB_T("Lokal"),'ard-sounds':'ARD Sounds','music-assistant':'Music Assistant'};
+  const providerNames={'local-library':LIB_T("Lokal"),'nas-library':'NAS','usb-library':'USB','ard-sounds':'ARD Sounds','music-assistant':'Music Assistant'};
   if(provider)text.append(node('span','mupi-library-provider',providerNames[provider]||provider));
   open.append(cover,text);
   open.disabled=!(target||play);

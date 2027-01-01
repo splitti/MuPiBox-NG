@@ -15,10 +15,14 @@ import (
 // While Music Assistant restarts, or answers too late once, its stream still
 // runs. The display keeps the title instead of a placeholder (issue 107).
 func TestMusicAssistantOutageKeepsTheTitle(t *testing.T) {
-	var down, stopped, running atomic.Bool
+	var down, missing, stopped, running atomic.Bool
 	ma := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if down.Load() {
 			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		if missing.Load() {
+			_, _ = w.Write([]byte("[]"))
 			return
 		}
 		state := "playing"
@@ -63,6 +67,27 @@ func TestMusicAssistantOutageKeepsTheTitle(t *testing.T) {
 	if got := look("second failed answer", "Title", "playing"); got.Artist != "Artist" || got.PositionMS < before.PositionMS || got.DurationMS != 200000 {
 		t.Fatalf("details lost: %+v", got)
 	}
+	// Silence lasts: the position stops, later the title goes.
+	silentFor := func(d time.Duration) {
+		api.sendspinProbeMu.Lock()
+		defer api.sendspinProbeMu.Unlock()
+		api.sendspinAnsweredAt = time.Now().Add(-d)
+	}
+	silentFor(10 * time.Second)
+	frozen := look("position stops", "Title", "playing")
+	time.Sleep(30 * time.Millisecond)
+	if again := look("position stays", "Title", "playing"); again.PositionMS != frozen.PositionMS || again.PositionMS == 0 {
+		t.Fatalf("position %d, then %d", frozen.PositionMS, again.PositionMS)
+	}
+	silentFor(31 * time.Second)
+	look("too long without an answer", "Music Assistant", "playing")
+	// The server is back, but does not know this player yet.
+	down.Store(false)
+	look("title again", "Title", "playing")
+	missing.Store(true)
+	look("player not there yet", "Title", "playing")
+	missing.Store(false)
+	down.Store(true)
 	// The stream ends: nothing plays, whatever the title was.
 	running.Store(false)
 	look("stream over", "", "")

@@ -28,6 +28,33 @@ const (
 	sendspinTitleEndWindow = 10 * time.Second
 )
 
+// A running stream is no proof of sound. Without an answer from Music Assistant
+// the position stops soon and the title goes a little later.
+const (
+	sendspinOutageRuns  = 6 * time.Second
+	sendspinOutageKeeps = 30 * time.Second
+)
+
+// sendspinOutageMeta is the title to show while Music Assistant does not answer
+// but its stream still runs. The caller holds sendspinProbeMu.
+func (a *API) sendspinOutageMeta(now time.Time) map[string]any {
+	last := strings.ToLower(maText(a.sendspinProbeMeta["state"]))
+	silent := now.Sub(a.sendspinAnsweredAt)
+	if (last != "playing" && last != "buffering") || silent > sendspinOutageKeeps {
+		return nil
+	}
+	if _, runs := a.sendspinProbeMeta["position_at"]; !runs || silent <= sendspinOutageRuns {
+		return a.sendspinProbeMeta
+	}
+	meta := make(map[string]any, len(a.sendspinProbeMeta))
+	for key, value := range a.sendspinProbeMeta {
+		meta[key] = value
+	}
+	meta["elapsed_time"], _ = sendspinTiming(meta, a.sendspinAnsweredAt.Add(sendspinOutageRuns))
+	delete(meta, "position_at")
+	return meta
+}
+
 // sendspinProbeMaxAge is how long the last look at the player counts. The
 // caller holds sendspinProbeMu.
 func (a *API) sendspinProbeMaxAge(now time.Time) time.Duration {
@@ -609,14 +636,13 @@ func (a *API) refreshSendspinActivity() bool {
 	if generation != a.sendspinProbeGeneration {
 		return a.sendspinProbePlaying
 	}
-	if active && meta == nil && maErr != nil {
-		// Music Assistant does not answer, but its stream still runs: this is
-		// the title shown before, not an unknown one.
-		if last := strings.ToLower(maText(a.sendspinProbeMeta["state"])); last == "playing" || last == "buffering" {
-			meta = a.sendspinProbeMeta
-		}
+	now := time.Now()
+	if maErr == nil {
+		a.sendspinAnsweredAt = now
+	} else if active && meta == nil {
+		meta = a.sendspinOutageMeta(now)
 	}
-	a.sendspinProbeAt = time.Now()
+	a.sendspinProbeAt = now
 	a.sendspinProbePlaying = active
 	a.sendspinProbeAudible = pwErr == nil && pwRunning
 	a.sendspinProbeUnknown = unknown
