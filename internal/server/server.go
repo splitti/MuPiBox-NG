@@ -621,6 +621,7 @@ type API struct {
 	sendspinProbeAudible    bool // actual running stream; distinct from paused queue ownership
 	sendspinProbeUnknown    bool // fail closed for idle shutdown if both probes fail
 	sendspinProbeMeta       map[string]any
+	sendspinTitleEndSince   time.Time      // the title shown has reached its end
 	sendspinPauseIntent     map[string]any // successful explicit pause on this physical box
 	sendspinPauseUntil      time.Time      // bounded protection against stale MA status after pause
 	sendspinControlPending  bool           // pin a verified source while its transport command is in flight

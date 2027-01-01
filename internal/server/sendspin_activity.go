@@ -20,6 +20,32 @@ const sendspinProbeCacheDuration = 2 * time.Second
 const sendspinResumeGrace = 3 * sendspinProbeCacheDuration
 const sendspinPauseGrace = 2 * sendspinProbeCacheDuration
 
+// At the end of a title the next one is due at any moment: look more often, so
+// the old title does not stand at its end. Bounded, because the length a server
+// reports can be too short.
+const (
+	sendspinTitleEndProbe  = 500 * time.Millisecond
+	sendspinTitleEndWindow = 10 * time.Second
+)
+
+// sendspinProbeMaxAge is how long the last look at the player counts. The
+// caller holds sendspinProbeMu.
+func (a *API) sendspinProbeMaxAge(now time.Time) time.Duration {
+	position, duration := sendspinTiming(a.sendspinProbeMeta, now)
+	if !a.sendspinProbePlaying || duration <= 0 || position < duration ||
+		!strings.EqualFold(maText(a.sendspinProbeMeta["state"]), "playing") {
+		a.sendspinTitleEndSince = time.Time{}
+		return sendspinProbeCacheDuration
+	}
+	if a.sendspinTitleEndSince.IsZero() {
+		a.sendspinTitleEndSince = now
+	}
+	if now.Sub(a.sendspinTitleEndSince) >= sendspinTitleEndWindow {
+		return sendspinProbeCacheDuration
+	}
+	return sendspinTitleEndProbe
+}
+
 // Inspect the actual local PipeWire audio graph: a connected Sendspin
 // daemon is not evidence of playback, but a running output stream is.
 func pipewireSendspinStreamRunning(raw []byte) (bool, error) {
@@ -401,7 +427,7 @@ func (a *API) sendspinSessionActive(fresh bool) bool {
 	// The handler reads an immutable snapshot immediately. All network and
 	// pw-dump probes run outside the state mutex, including on a refresh.
 	resumeExpired := !a.sendspinResumeUntil.IsZero() && !now.Before(a.sendspinResumeUntil)
-	if (resumeExpired || a.sendspinProbeAt.IsZero() || now.Sub(a.sendspinProbeAt) >= sendspinProbeCacheDuration) && !a.sendspinProbeUpdating && !a.sendspinControlPending {
+	if (resumeExpired || a.sendspinProbeAt.IsZero() || now.Sub(a.sendspinProbeAt) >= a.sendspinProbeMaxAge(now)) && !a.sendspinProbeUpdating && !a.sendspinControlPending {
 		a.sendspinProbeUpdating = true
 		go func() {
 			defer func() {
@@ -583,6 +609,13 @@ func (a *API) refreshSendspinActivity() bool {
 	if generation != a.sendspinProbeGeneration {
 		return a.sendspinProbePlaying
 	}
+	if active && meta == nil && maErr != nil {
+		// Music Assistant does not answer, but its stream still runs: this is
+		// the title shown before, not an unknown one.
+		if last := strings.ToLower(maText(a.sendspinProbeMeta["state"])); last == "playing" || last == "buffering" {
+			meta = a.sendspinProbeMeta
+		}
+	}
 	a.sendspinProbeAt = time.Now()
 	a.sendspinProbePlaying = active
 	a.sendspinProbeAudible = pwErr == nil && pwRunning
@@ -713,7 +746,7 @@ func (a *API) monitorSendspinTick() {
 		return
 	}
 	a.sendspinProbeMu.Lock()
-	if a.sendspinControlPending || a.sendspinProbeUpdating || (!a.sendspinProbeAt.IsZero() && time.Since(a.sendspinProbeAt) < sendspinProbeCacheDuration) {
+	if a.sendspinControlPending || a.sendspinProbeUpdating || (!a.sendspinProbeAt.IsZero() && time.Since(a.sendspinProbeAt) < a.sendspinProbeMaxAge(time.Now())) {
 		a.sendspinProbeMu.Unlock()
 		return
 	}
