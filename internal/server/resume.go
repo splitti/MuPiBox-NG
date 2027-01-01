@@ -499,9 +499,16 @@ func (a *API) executeResume(ctx context.Context, target ResumeTarget) (string, a
 			return "", nil, err
 		}
 		cover := ""
-		if target.Provider == "local" {
-			if lib := a.librarySnapshot(); lib != nil {
-				if folder, ok := lib.Folder(target.ContextID); ok {
+		if lib := a.librarySnapshot(); lib != nil {
+			if folder, ok := lib.Folder(target.ContextID); ok {
+				// The order may have changed since the target was built.
+				for i, track := range folder.Tracks {
+					if track.ID == target.MediaID {
+						target.ItemIndex = i
+						break
+					}
+				}
+				if target.Provider == "local" {
 					cover = a.localFolderArtwork(folder)
 				}
 			}

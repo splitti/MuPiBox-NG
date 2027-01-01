@@ -7,6 +7,9 @@ import (
 
 var localAlbumID = regexp.MustCompile("^[a-f0-9]{32}$")
 
+// ValidTrackOrders: empty comes from settings saved before the choice existed.
+var ValidTrackOrders = map[string]bool{"": true, "tags": true, "filename": true}
+
 // LocalAlbumList preserves direct playback for existing configurations.
 func (v PlayerSettings) LocalAlbumList(id string) bool {
 	if mode, ok := v.LocalAlbumTapOverrides[id]; ok {

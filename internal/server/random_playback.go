@@ -237,6 +237,7 @@ func (a *API) singleRandomAlbumTrack(t PlaybackTarget) (PlaybackTarget, bool) {
 		}
 		t.Type = "local-track"
 		t.ItemIndex = randomIndex(len(album.Tracks))
+		t.TrackID = album.Tracks[t.ItemIndex].ID
 		return t, true
 	case "spotify-album":
 		if a.Store == nil {

@@ -421,6 +421,7 @@ func (a *API) replaceUSBFolders(source, root string, folders []library.Folder) {
 		next.Folders = append(next.Folders, folders...)
 		library.SortFolders(next.Folders)
 	}
+	library.ApplyTrackOrder(next.Folders)
 	a.Library = next
 	a.libraryMu.Unlock()
 	if a.Player != nil {

@@ -11969,7 +11969,7 @@ Item {
                                     var contextURI = "spotify:" + root.spotifyActiveContentType + ":" + root.spotifyActiveContentId
                                     root.spotifyCommand({"action": "play", "uri": contextURI, "skip_to_uri": modelData.provider_uri || ""})
                                 } else {
-                                    root.command({"action": "resume", "folder_id": root.playerState.folder_id, "item_index": index})
+                                    root.command({"action": "resume", "folder_id": root.playerState.folder_id, "item_index": index, "track_id": modelData.id || ""})
                                 }
                             }
                         }

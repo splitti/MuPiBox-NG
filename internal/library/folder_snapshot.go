@@ -37,11 +37,14 @@ type snapshotTrack struct {
 	Relative        string
 	Resume          string
 	Metadata        MediaMetadata
+	// Listed and snapshotFolder.Order are additive too; 0 in older files.
+	Listed int
 }
 
 type snapshotFolder struct {
 	ID, Name, Relative, Kind, Cover string
 	CoverRelative, EmbeddedRelative string
+	Order                           uint32
 	Tracks                          []snapshotTrack
 }
 
@@ -69,11 +72,11 @@ func encodeFolderSnapshot(w io.Writer, source, root string, folders []Folder) er
 		return err
 	}
 	for _, f := range folders {
-		out := snapshotFolder{ID: f.ID, Name: f.Name, Relative: f.Relative, Kind: f.Kind, Cover: f.Cover,
+		out := snapshotFolder{ID: f.ID, Name: f.Name, Relative: f.Relative, Kind: f.Kind, Cover: f.Cover, Order: uint32(f.order),
 			CoverRelative: relativeTo(root, f.CoverPath), EmbeddedRelative: relativeTo(root, f.EmbeddedCoverPath),
 			Tracks: make([]snapshotTrack, len(f.Tracks))}
 		for i, t := range f.Tracks {
-			out.Tracks[i] = snapshotTrack{ID: t.ID, IndexedRevision: t.IndexedRevision, Title: t.Title, Provider: t.Provider, Relative: relativeTo(root, t.Path), Resume: t.ResumePolicy, Metadata: t.Metadata}
+			out.Tracks[i] = snapshotTrack{ID: t.ID, IndexedRevision: t.IndexedRevision, Title: t.Title, Provider: t.Provider, Relative: relativeTo(root, t.Path), Resume: t.ResumePolicy, Metadata: t.Metadata, Listed: t.listed}
 		}
 		if err := enc.Encode(out); err != nil {
 			return err
@@ -159,7 +162,7 @@ func LoadFolderSnapshot(path, source, root string) ([]Folder, error) {
 		} else if err != nil {
 			return nil, fmt.Errorf("folder snapshot: %w", err)
 		}
-		f := Folder{ID: in.ID, Name: in.Name, Relative: in.Relative, Source: intern(source), Kind: in.Kind, Cover: in.Cover,
+		f := Folder{ID: in.ID, Name: in.Name, Relative: in.Relative, Source: intern(source), Kind: in.Kind, Cover: in.Cover, order: TrackOrder(in.Order),
 			CoverPath: joinRoot(root, in.CoverRelative), EmbeddedCoverPath: joinRoot(root, in.EmbeddedRelative),
 			Tracks: make([]Track, len(in.Tracks))}
 		for i, t := range in.Tracks {
@@ -167,7 +170,7 @@ func LoadFolderSnapshot(path, source, root string) ([]Folder, error) {
 			meta.Artist, meta.AlbumArtist, meta.Album = intern(meta.Artist), intern(meta.AlbumArtist), intern(meta.Album)
 			meta.Series, meta.Genre = intern(meta.Series), intern(meta.Genre)
 			f.Tracks[i] = Track{ID: t.ID, IndexedRevision: t.IndexedRevision, Title: t.Title, Provider: intern(t.Provider), AccountID: f.Source,
-				ResumePolicy: intern(t.Resume), Path: joinRoot(root, t.Relative), Metadata: meta}
+				ResumePolicy: intern(t.Resume), Path: joinRoot(root, t.Relative), Metadata: meta, listed: t.Listed}
 		}
 		folders = append(folders, f)
 	}

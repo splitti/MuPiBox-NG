@@ -993,6 +993,9 @@ type PlayerSettings struct {
 	// LocalAlbumTapMode controls the primary action on indexed local and NAS folders.
 	LocalAlbumTapMode      string            `json:"local_album_tap_mode,omitempty"`
 	LocalAlbumTapOverrides map[string]string `json:"local_album_tap_overrides,omitempty"`
+	// TrackOrder decides the playing order inside a folder: tags (default) or
+	// filename, the order MuPiBox Classic uses. Empty means tags.
+	TrackOrder string `json:"track_order,omitempty"`
 	// ResumePositions controls persistent checkpoints for all providers.
 	// Off does not delete existing checkpoints; it hides and ignores them.
 	ResumePositions string `json:"resume_positions"` // on|off, default on
@@ -3468,6 +3471,9 @@ func ValidateBoxSettings(v BoxSettings) error {
 	if err := validateLocalAlbumTap(v.Player); err != nil {
 		return err
 	}
+	if !ValidTrackOrders[v.Player.TrackOrder] {
+		return fmt.Errorf("player.track_order must be tags or filename, got %q", v.Player.TrackOrder)
+	}
 	if !ValidSourceBadges[v.Player.ResumePositions] {
 		return fmt.Errorf("player.resume_positions must be on or off, got %q", v.Player.ResumePositions)
 	}
@@ -4176,6 +4182,9 @@ func normalizeBoxSettings(v *BoxSettings) {
 	}
 	if v.Player.LocalAlbumTapMode == "" {
 		v.Player.LocalAlbumTapMode = "direct"
+	}
+	if v.Player.TrackOrder == "" {
+		v.Player.TrackOrder = "tags"
 	}
 	if strings.TrimSpace(v.Player.ResumePositions) == "" {
 		v.Player.ResumePositions = "on"

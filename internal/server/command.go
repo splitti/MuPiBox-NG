@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"mupibox/internal/core"
+	"mupibox/internal/library"
 	"mupibox/internal/providers/spotify"
 )
 
@@ -320,6 +321,12 @@ func (a *API) executePlaybackTarget(ctx context.Context, target PlaybackTarget, 
 			return a.playFolderTrack(target)
 		}
 		index := target.ItemIndex
+		if lib := a.librarySnapshot(); target.TrackID == "" && lib != nil {
+			// Saved by an early version without the track's identity.
+			if folder, found := lib.Folder(target.ID); found {
+				target.TrackID, _ = library.LegacyTrackID(folder, index)
+			}
+		}
 		if target.TrackID != "" {
 			lib := a.librarySnapshot()
 			if lib == nil {

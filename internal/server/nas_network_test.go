@@ -40,6 +40,12 @@ func TestReadSMBMountPeer(t *testing.T) {
 	if !ok || v6.addr != netip.MustParseAddr("2001:db8::50") {
 		t.Fatalf("unexpected IPv6 peer: %v", v6)
 	}
+	// The service's own view: one host mount, copied below two parents.
+	copies := strings.Replace(line, "ro,relatime", "ro,relatime shared:76 master:62", 1)
+	copies += "\n" + strings.Replace(copies, "42 17 ", "43 18 ", 1)
+	if peer, ok := readSMBMountPeer(copies, target); !ok || peer.mountID != "43" || peer.addr != netip.MustParseAddr("192.0.2.50") {
+		t.Fatalf("share inside the protected service: %v %v", peer, ok)
+	}
 	for _, raw := range []string{
 		strings.Replace(line, " ro,relatime ", " rw,relatime ", 1),
 		strings.Replace(line, " - cifs ", " - fuse.davfs ", 1),

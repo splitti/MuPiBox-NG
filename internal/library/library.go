@@ -36,6 +36,9 @@ type Track struct {
 	// not tell its own (made while it plays); 0 for everything else. Such a
 	// stream cannot be searched: a seek asks for it again with "?start=ms".
 	Seconds float64 `json:"-"`
+	// listed is the 1-based place in the playlist that describes the folder,
+	// 0 without one. Kept so the order can change without another scan.
+	listed int
 }
 
 // StreamPart: a remote stream too long for one player load (an Audible book
@@ -61,6 +64,8 @@ type Folder struct {
 	// EmbeddedCoverPath is the audio file whose embedded picture serves as
 	// cover when the folder has no image file (Cover then is /api/cover/ID).
 	EmbeddedCoverPath string `json:"-"`
+	// order is the setting Tracks is sorted for (see ApplyTrackOrder).
+	order TrackOrder
 }
 type SourceRoot struct {
 	ID       string
@@ -213,7 +218,8 @@ func (st *scanFolder) finalize() {
 		applyTrackMetadata(&f.Tracks[job.index], job.meta)
 	}
 	st.jobs = nil
-	sortMetadataTracks(f.Tracks)
+	f.order = currentTrackOrder()
+	sortFolderTracks(f.Tracks, f.order)
 	if previous, ok := st.previous[f.ID]; ok && sameTracks(previous.Tracks, f.Tracks) {
 		f.Tracks = previous.Tracks
 	} else {
@@ -586,7 +592,7 @@ func scanSource(source SourceRoot, namespaced bool, opts ScanOptions) (*Library,
 			// Mp3tag, Winamp or CD rippers) describes that folder's order; it is
 			// not a second album next to the folder. The first one wins.
 			if !orderedDirs[dirRel] {
-				f.Tracks = applyPlaylistOrder(f.Tracks, tracks)
+				f.Tracks = applyPlaylistOrder(f.Tracks, tracks, f.order)
 				orderedDirs[dirRel] = true
 			}
 			continue

@@ -293,7 +293,7 @@ Rectangle {
             MouseArea {
                 anchors.fill: parent
                 onClicked: if (!parent.current) retro.app.command({"action": "resume",
-                               "folder_id": retro.app.playerState.folder_id, "item_index": index})
+                               "folder_id": retro.app.playerState.folder_id, "item_index": index, "track_id": modelData.id || ""})
             }
         }
     }

@@ -463,6 +463,8 @@ func (a *API) rescanNASLibrary() (scanError error) {
 		next = combined
 	}
 	keepUSBFolders(next, a.Library)
+	// The setting may have changed during the scan.
+	library.ApplyTrackOrder(next.Folders)
 	a.Library = next
 	a.libraryMu.Unlock()
 	if a.Player != nil {
@@ -523,6 +525,7 @@ func (p *nasPartialPublisher) add(roots []string, folders []library.Folder) {
 		combined.Folders = append(combined.Folders, folder)
 	}
 	library.SortFolders(combined.Folders)
+	library.ApplyTrackOrder(combined.Folders)
 	a.Library = combined
 	a.libraryMu.Unlock()
 	if a.Player != nil {

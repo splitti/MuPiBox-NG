@@ -846,6 +846,7 @@ func (a *API) rescanLibrary() error {
 			}
 		}
 	}
+	library.ApplyTrackOrder(next.Folders)
 	a.Library = next
 	a.libraryMu.Unlock()
 	if a.Player != nil {
@@ -3024,6 +3025,7 @@ func (a *API) Handler() http.Handler {
 			problem(w, 400, err)
 			return
 		}
+		a.applyTrackOrder(v.Player.TrackOrder)
 		a.statusBarChanged() // community apps may have been switched on or off
 		if a.SpotifyWebAPI != nil && current.Providers.Spotify.Country != v.Providers.Spotify.Country {
 			a.SpotifyWebAPI.SetMarket(v.Providers.Spotify.Country)

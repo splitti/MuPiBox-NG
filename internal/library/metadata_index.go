@@ -84,37 +84,29 @@ func appendMetadataTrack(group *metadataGroup, ref metadataTrackRef) {
 	}
 }
 
+// tagNumbersLess compares disc, track and episode number, in this order.
+// decided is false when none of them tells the two apart. Files without a
+// number follow the numbered ones.
+func tagNumbersLess(a, b MediaMetadata) (less, decided bool) {
+	for _, pair := range [...][2]int{
+		{a.DiscNumber, b.DiscNumber}, {a.TrackNumber, b.TrackNumber}, {a.EpisodeNumber, b.EpisodeNumber},
+	} {
+		if pair[0] == pair[1] {
+			continue
+		}
+		return pair[0] != 0 && (pair[1] == 0 || pair[0] < pair[1]), true
+	}
+	return false, false
+}
+
+// sortMetadataTracks orders by the numbers in the tags. Where they are missing
+// or equal the file name decides, not the title: "01 - Start", "02 - Adventure"
+// is the order the owner gave the files.
 func sortMetadataTracks(tracks []Track) {
+	sort.Stable(sortableTracks(tracks))
 	sort.SliceStable(tracks, func(i, j int) bool {
-		a, b := tracks[i].Metadata, tracks[j].Metadata
-		if a.DiscNumber != b.DiscNumber && (a.DiscNumber != 0 || b.DiscNumber != 0) {
-			if a.DiscNumber == 0 {
-				return false
-			}
-			if b.DiscNumber == 0 {
-				return true
-			}
-			return a.DiscNumber < b.DiscNumber
-		}
-		if a.TrackNumber != b.TrackNumber && (a.TrackNumber != 0 || b.TrackNumber != 0) {
-			if a.TrackNumber == 0 {
-				return false
-			}
-			if b.TrackNumber == 0 {
-				return true
-			}
-			return a.TrackNumber < b.TrackNumber
-		}
-		if a.EpisodeNumber != b.EpisodeNumber && (a.EpisodeNumber != 0 || b.EpisodeNumber != 0) {
-			if a.EpisodeNumber == 0 {
-				return false
-			}
-			if b.EpisodeNumber == 0 {
-				return true
-			}
-			return a.EpisodeNumber < b.EpisodeNumber
-		}
-		return naturalLess(tracks[i].Title, tracks[j].Title)
+		less, _ := tagNumbersLess(tracks[i].Metadata, tracks[j].Metadata)
+		return less
 	})
 }
 

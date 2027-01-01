@@ -62,29 +62,11 @@ type smbMountPeer struct {
 // DNS lookup. Multi-address DNS, mDNS failures and DNS order changes must
 // never detach a healthy share. Never stat a possibly blocked filesystem.
 func readSMBMountPeer(raw, target string) (smbMountPeer, bool) {
-	var peer smbMountPeer
-	found := false
-	for _, line := range strings.Split(raw, "\n") {
-		left, right, ok := strings.Cut(line, " - ")
-		if !ok {
-			continue
-		}
-		l, r := strings.Fields(left), strings.Fields(right)
-		if len(l) < 6 || l[4] != target {
-			continue
-		}
-		if found || len(r) < 3 || r[0] != "cifs" || !strings.Contains(","+l[5]+",", ",ro,") {
-			return smbMountPeer{}, false
-		}
-		found = true
-		peer.mountID = l[0]
-		for _, opt := range strings.Split(r[2], ",") {
-			if addr, ok := strings.CutPrefix(opt, "addr="); ok {
-				peer.addr, _ = netip.ParseAddr(addr)
-			}
-		}
+	mount, ok := connectivity.ReadOnlyCIFSMount(raw, target)
+	if !ok || !mount.Addr.IsValid() || mount.Addr.IsUnspecified() || mount.Addr.IsMulticast() {
+		return smbMountPeer{}, false
 	}
-	return peer, found && peer.addr.IsValid() && !peer.addr.IsUnspecified() && !peer.addr.IsMulticast()
+	return smbMountPeer{mountID: mount.ID, addr: mount.Addr}, true
 }
 
 type smbRouteSnapshot struct {
@@ -92,6 +74,8 @@ type smbRouteSnapshot struct {
 	key   string
 	noted string // last logged reason why a changed route is still waiting
 }
+
+const smbMountUnclear = "its mount cannot be identified"
 
 // noteSMBRouteWait tells once per reason why a share stays on its old route.
 // Without it, a box that never remounts cannot be told apart from one that
@@ -214,6 +198,11 @@ func (a *API) observeSMBRoutes(ctx context.Context, previous map[string]smbRoute
 			}
 			if mounted {
 				// No safe peer: never detach an ambiguous or unsupported mount.
+				if old.noted != smbMountUnclear {
+					old.noted = smbMountUnclear
+					previous[mount.ID] = old
+					log.Printf("NAS: route changes of mount %s are not followed: %s", mount.ID, smbMountUnclear)
+				}
 				continue
 			}
 			if !allowDetach {
