@@ -19,6 +19,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -1644,22 +1645,8 @@ func smbReadOnlyOptions() []string {
 // Only detach a MuPiBox read-only CIFS mount. Never force a writable or
 // unrelated filesystem off the host.
 func readOnlyCIFSMount(raw, target string) bool {
-	found := false
-	for _, line := range strings.Split(raw, "\n") {
-		parts := strings.SplitN(line, " - ", 2)
-		if len(parts) != 2 {
-			continue
-		}
-		left, right := strings.Fields(parts[0]), strings.Fields(parts[1])
-		if len(left) < 6 || len(right) < 3 || left[4] != target {
-			continue
-		}
-		if found || right[0] != "cifs" || !strings.Contains(","+left[5]+",", ",ro,") {
-			return false
-		}
-		found = true
-	}
-	return found
+	_, ok := connectivity.ReadOnlyCIFSMount(raw, target)
+	return ok
 }
 
 // Enumerate only direct, validated NAS mountpoints; the shutdown helper
@@ -1674,7 +1661,7 @@ func readOnlyCIFSNASMounts(raw string) []string {
 		target := fields[4]
 		id := filepath.Base(target)
 		canonical, err := nasTargetPath(id)
-		if err == nil && canonical == target && readOnlyCIFSMount(raw, target) {
+		if err == nil && canonical == target && !slices.Contains(targets, target) && readOnlyCIFSMount(raw, target) {
 			targets = append(targets, target)
 		}
 	}

@@ -35,8 +35,10 @@ func TestShutdownOnlyDetachesManagedReadOnlyCIFS(t *testing.T) {
 		"4 0 0:45 / " + root + "nested/child ro - cifs //example/share ro\n" +
 		"5 0 0:46 / /mnt/unrelated ro - cifs //example/share ro\n" +
 		"6 0 0:47 / " + root + "stacked ro - cifs //example/share ro\n" +
-		"7 0 0:48 / " + root + "stacked rw - tmpfs tmpfs rw\n"
-	if got := readOnlyCIFSNASMounts(raw); !slices.Equal(got, []string{root + "good"}) {
+		"7 0 0:48 / " + root + "stacked rw - tmpfs tmpfs rw\n" +
+		"8 20 0:49 / " + root + "copied ro shared:1 master:9 - cifs //example/share ro\n" +
+		"9 21 0:49 / " + root + "copied ro shared:2 master:9 - cifs //example/share ro\n"
+	if got := readOnlyCIFSNASMounts(raw); !slices.Equal(got, []string{root + "good", root + "copied"}) {
 		t.Fatalf("unsafe or missing shutdown target: %v", got)
 	}
 }

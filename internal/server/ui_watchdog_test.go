@@ -52,3 +52,30 @@ func TestUIWatchRestartsOnlyAHangingUI(t *testing.T) {
 		t.Fatal("restarted a UI frozen by standby")
 	}
 }
+
+// "Display off" stops the UI. Its silence is no hang, and the alarm must still
+// work right after the display is on again.
+func TestUIWatchIgnoresADisplayThatIsOff(t *testing.T) {
+	a := &API{}
+	var w uiWatch
+	now := time.Unix(1_000_000, 0)
+	restarts := func(polls uint64, ticks int) (n int) {
+		for range ticks {
+			now = now.Add(uiWatchInterval)
+			if w.tick(polls, a.uiPaused(), now) {
+				n++
+			}
+		}
+		return n
+	}
+	restarts(1, 1)
+	a.displaySignal.off = true
+	if n := restarts(1, 100); n != 0 {
+		t.Fatalf("reported the stopped UI as hanging %d times", n)
+	}
+	a.displaySignal.off = false
+	restarts(2, 1)
+	if n := restarts(2, uiSilentTicks); n != 1 {
+		t.Fatalf("a UI that hangs after the wake was restarted %d times", n)
+	}
+}
