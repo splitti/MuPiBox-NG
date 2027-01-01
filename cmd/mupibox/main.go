@@ -246,6 +246,7 @@ func run() error {
 	// Tags of unchanged files come from this cache, so a boot only stats the
 	// music folder instead of reading every file (see library.MetadataCache).
 	library.UseMetadataCache(library.OpenMetadataCache(filepath.Join(filepath.Dir(cfg.DatabasePath), "library-metadata.json")))
+	library.SetTrackOrder(library.ParseTrackOrder(settings.Player.TrackOrder))
 	lib, err := library.Scan(cfg.MusicDir)
 	if err != nil {
 		return fmt.Errorf("scan music: %w", err)

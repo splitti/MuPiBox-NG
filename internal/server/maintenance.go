@@ -907,6 +907,7 @@ func (a *API) restoreBackup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !contentsOnly {
+		a.applyTrackOrder(settings.Player.TrackOrder)
 		a.TTS = TTSConfig{Enabled: settings.TTS.Enabled, Language: settings.TTS.Language, Provider: settings.TTS.Provider}
 		a.Power = PowerConfig{IdleShutdownMinutes: settings.Power.IdleShutdownMinutes}
 		if a.SpotifyAuth != nil {

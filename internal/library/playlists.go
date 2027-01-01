@@ -149,28 +149,23 @@ func playlistStaysInDir(tracks []Track, dir string) bool {
 	return len(tracks) > 0
 }
 
-// applyPlaylistOrder puts the folder's tracks into playlist order. Tracks the
-// playlist does not mention (or that it lists under a name that cannot be
-// resolved) keep their usual order behind the listed ones, so a stale or
-// partly unreadable playlist never hides an episode.
-func applyPlaylistOrder(folderTracks, playlist []Track) []Track {
-	inFolder := make(map[string]bool, len(folderTracks))
-	for _, track := range folderTracks {
-		inFolder[track.ID] = true
-	}
-	used := make(map[string]bool, len(folderTracks))
-	out := make([]Track, 0, len(folderTracks))
-	for _, track := range playlist {
-		if inFolder[track.ID] && !used[track.ID] {
-			used[track.ID] = true
-			out = append(out, track)
+// applyPlaylistOrder notes each track's place in the folder's playlist and
+// sorts again. Tracks the playlist does not mention (or that it lists under a
+// name that cannot be resolved) keep their usual order behind the listed ones,
+// so a stale or partly unreadable playlist never hides an episode. The input
+// may be shared with the published library and stays untouched.
+func applyPlaylistOrder(folderTracks, playlist []Track, order TrackOrder) []Track {
+	place := make(map[string]int, len(playlist))
+	for i, track := range playlist {
+		if _, seen := place[track.ID]; !seen {
+			place[track.ID] = i + 1
 		}
 	}
-	for _, track := range folderTracks {
-		if !used[track.ID] {
-			out = append(out, track)
-		}
+	out := append(make([]Track, 0, len(folderTracks)), folderTracks...)
+	for i := range out {
+		out[i].listed = place[out[i].ID]
 	}
+	sortFolderTracks(out, order)
 	return out
 }
 

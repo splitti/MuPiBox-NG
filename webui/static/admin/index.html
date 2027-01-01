@@ -798,6 +798,8 @@
   <p class="hint" data-i18n="player_resume_positions_hint">Bei Aus nutzt MuPiBox keine gespeicherten Positionen mehr. Bestehende Einträge bleiben erhalten, werden aber ignoriert und nicht aktualisiert. Externe Anbieter können eigene Fortschrittsstände verwalten.</p>
   <label><span data-i18n="local_album_tap">Lokale/NAS-Alben beim Antippen</span><select name="player_local_album_tap_mode"><option value="direct" data-i18n="ma_album_tap_direct">Album direkt abspielen</option><option value="list" data-i18n="ma_album_tap_list">Titelliste anzeigen</option></select></label>
   <input type="hidden" name="player_local_album_tap_overrides" value="{}">
+  <label><span data-i18n="track_order">Abspielreihenfolge im Ordner</span><select name="player_track_order"><option value="tags" data-i18n="track_order_tags">Nach Track-Nummer</option><option value="filename" data-i18n="track_order_filename">Nach Dateiname (wie MuPiBox Classic)</option></select></label>
+  <p class="hint" data-i18n="track_order_hint">Gilt für Musik auf der Box, auf dem NAS und auf USB-Sticks. Fehlt die Track-Nummer, entscheidet der Dateiname. Eine Playlist im Ordner hat bei „Nach Track-Nummer“ Vorrang, bei „Nach Dateiname“ zählt sie nicht.</p>
   <details id="local-album-rules"><summary data-i18n="local_album_overrides">Einstellungen pro Ordner</summary>
    <div class="local-album-controls">
     <input id="local-album-search" type="search" maxlength="160" data-i18n-placeholder="local_album_search" placeholder="Album, Quelle oder Ordner suchen">

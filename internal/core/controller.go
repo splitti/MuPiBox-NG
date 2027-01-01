@@ -10,6 +10,7 @@ import (
 	"mupibox/internal/debuglog"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1250,6 +1251,10 @@ func (c *Controller) Execute(cmd Command) (err error) {
 		index := 0
 		if cmd.Action == "resume" || cmd.Action == "single" {
 			index = cmd.ItemIndex
+			if cmd.TrackID != "" {
+				// The title list on screen can be older than the library.
+				index = slices.IndexFunc(f.Tracks, func(t library.Track) bool { return t.ID == cmd.TrackID })
+			}
 			if index < 0 || index >= len(f.Tracks) {
 				if cmd.ExpectedTrackID != "" {
 					return ErrLibrarySelectionChanged
