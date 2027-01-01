@@ -29,8 +29,8 @@ const (
 	maLibraryMax      = 10000 // titles kept of one list
 	maLibraryMaxAge   = 10 * time.Minute
 	maLibraryLoadTime = 5 * time.Minute
-	// Longer lists are divided by first letter: the display builds every entry
-	// it gets, and a child cannot find anything in a list of a thousand.
+	// Longer lists are divided by first letter: a child cannot find anything
+	// in a list of a thousand.
 	maLibraryGroupOver = 200
 )
 

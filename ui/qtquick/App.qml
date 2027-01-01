@@ -2620,6 +2620,7 @@ Item {
         } else {
             spotifyBrowseItems = []
             spotifyBrowseError = ""
+            spotifyBrowseLoading = false
         }
     }
     // ROADMAP.md §15.6 (Phase 11 unified context/status bar): a single

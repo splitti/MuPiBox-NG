@@ -817,7 +817,7 @@
  "media_wizard_jellyfin_placeholder": "Film, Serie, Album oder Titel suchen …",
  "media_wizard_ma_placeholder": "Künstler, Album, Titel oder Playlist suchen …",
  "ma_library_title": "Ganze Bibliothek",
- "ma_library_hint": "Zeigt alles aus deiner Music-Assistant-Bibliothek in einer Kachel. Neue Inhalte kommen von selbst dazu. Ab 200 Einträgen ordnet die Box sie nach Anfangsbuchstaben.",
+ "ma_library_hint": "Zeigt alles aus deiner Music-Assistant-Bibliothek in einer Kachel. Neue Inhalte kommen von selbst dazu. Bei mehr als 200 Einträgen ordnet die Box sie nach Anfangsbuchstaben.",
  "ma_library_only_fav": "Nur Favoriten aus Music Assistant",
  "ma_library_count": "{count} Einträge",
  "ma_library_empty": "Hier ist in Music Assistant noch nichts vorhanden.",

@@ -39,6 +39,11 @@ func (m *libraryMA) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if req.Command == "music/albums/album_tracks" {
+		id := fmt.Sprint(req.Args["item_id"])
+		_ = json.NewEncoder(w).Encode([]map[string]any{{"item_id": "t" + id, "provider": "library", "name": "Title", "uri": "library://track/" + id, "media_type": "track"}})
+		return
+	}
 	parts := strings.Split(req.Command, "/")
 	if len(parts) != 3 || parts[0] != "music" {
 		http.Error(w, "unknown", http.StatusBadRequest)
@@ -287,5 +292,45 @@ func TestMALibraryTile(t *testing.T) {
 	var counts struct{ Counts map[string]int }
 	if err := json.Unmarshal(w.Body.Bytes(), &counts); err != nil || len(counts.Counts) != 4 || counts.Counts["albums:all"] != 1 || counts.Counts["albums:favorites"] != 0 {
 		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+// Random playback looks into the library, through the letters down to an album
+// or title, and not only at the start of the alphabet.
+func TestMALibraryRandomPlayback(t *testing.T) {
+	names := []string{}
+	for i := range 600 {
+		names = append(names, fmt.Sprintf("%c Album %d", 'A'+rune(i%26), i))
+	}
+	api, db, _ := newLibraryAPI(t, map[string][]map[string]any{"albums": maAlbums(names...)})
+	settings, _, err := db.LoadBoxSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Services.RandomPlayback.Enabled = true
+	settings.Services.RandomPlayback.Providers = []string{"music-assistant"}
+	if err := db.SaveBoxSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	nav := store.Navigation{Categories: []store.Category{{ID: "music", Labels: map[string]string{"de": "Musik"}, Rows: []store.Row{{ID: "ma-row", Labels: map[string]string{"de": "MA"}, Provider: "music-assistant"}}}}}
+	if err := db.SaveNavigation(nav); err != nil {
+		t.Fatal(err)
+	}
+	if w := ttsRequest(t, api.Handler(), http.MethodPost, "/api/admin/external/music-assistant/content", `{"row_id":"ma-row","media_type":"library","provider_id":"albums:all","name":"Alle"}`); w.Code >= 300 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	found := map[string]bool{}
+	for range 12 {
+		target, err := api.resolveRandomPlaybackTarget(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if target.Provider != "music-assistant" || !strings.HasPrefix(target.URI, "library://") {
+			t.Fatalf("target %+v", target)
+		}
+		found[target.URI] = true
+	}
+	if len(found) < 4 {
+		t.Fatalf("always the same: %v", found)
 	}
 }

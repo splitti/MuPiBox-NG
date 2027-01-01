@@ -21,7 +21,7 @@ function maLibraryChoices(favorites,counts,t){
 function maLibraryPicker({t,request,line,changed}){
  const block=document.createElement('div');block.className='ma-library-picker';
  const title=document.createElement('strong');title.textContent=t('ma_library_title','Ganze Bibliothek');
- const hint=document.createElement('p');hint.className='hint';hint.textContent=t('ma_library_hint','Zeigt alles aus deiner Music-Assistant-Bibliothek in einer Kachel. Neue Inhalte kommen von selbst dazu. Ab 200 Einträgen ordnet die Box sie nach Anfangsbuchstaben.');
+ const hint=document.createElement('p');hint.className='hint';hint.textContent=t('ma_library_hint','Zeigt alles aus deiner Music-Assistant-Bibliothek in einer Kachel. Neue Inhalte kommen von selbst dazu. Bei mehr als 200 Einträgen ordnet die Box sie nach Anfangsbuchstaben.');
  const label=document.createElement('label');label.className='toggle';
  const only=document.createElement('input');only.type='checkbox';
  const text=document.createElement('span');text.textContent=t('ma_library_only_fav','Nur Favoriten aus Music Assistant');label.append(only,text);

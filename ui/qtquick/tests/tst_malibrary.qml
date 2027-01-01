@@ -43,12 +43,54 @@ TestCase {
         app.destroy()
     }
 
+    function countObjects(item) {
+        var n = 1
+        for (var i = 0; i < item.children.length; i++) n += countObjects(item.children[i])
+        return n
+    }
+
+    function test_long_letter_data() {
+        return [{tag: "vertical"}, {tag: "horizontal"}, {tag: "coverflow"}]
+    }
+
+    // A series files hundreds of titles under one letter. The display must
+    // only build what is visible, no matter how long the list is.
+    function test_long_letter(data) {
+        var app = createApp()
+        app.spotifyBrowseStack = [{provider: "music-assistant", type: "library", id: "albums:all:F", title: "F", display_mode: data.tag}]
+        var area = findChild(app, "spotify-browse-area")
+        verify(area !== null)
+        var built = []
+        for (var size of [200, 1500]) {
+            var items = []
+            for (var i = 0; i < size; i++)
+                items.push({provider: "music-assistant", name: "Folge " + (i + 1), subtitle: "Band", kind: "album",
+                            browse_target: {provider: "music-assistant", type: "album", id: String(i), uri: "library://album/" + i}})
+            var started = Date.now()
+            app.spotifyBrowseItems = items
+            app.spotifyBrowseLoading = false
+            tryVerify(function() { return area.visible })
+            waitForRendering(app)
+            wait(50)
+            compare(area.mode, data.tag)
+            built.push(countObjects(area))
+            console.log(data.tag, size, "objects", built[built.length - 1], "ms", Date.now() - started)
+        }
+        verify(built[0] > 20, "something is shown")
+        verify(built[1] < built[0] * 1.2, "1500 titles build " + built[1] + " objects, 200 build " + built[0])
+        app.destroy()
+    }
+
     function test_back_from_a_letter() {
         var app = createApp()
         app.spotifyBrowseStack = [library, letter]
         app.spotifyBrowseBack()
         compare(app.spotifyBrowseStack.length, 1)
         verify(app.spotifyBrowseLoading)
+        // Left before the library answered: nothing may stay in progress.
+        app.spotifyBrowseBack()
+        compare(app.spotifyBrowseStack.length, 0)
+        verify(!app.spotifyBrowseLoading)
         app.destroy()
     }
 }
