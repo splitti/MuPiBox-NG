@@ -1,6 +1,9 @@
 package server
 
 import (
+	"mupibox/internal/audio"
+	"mupibox/internal/core"
+	"mupibox/internal/library"
 	"mupibox/internal/store"
 	"testing"
 )
@@ -100,5 +103,37 @@ func TestElevatedHeadphoneLimitDoesNotRaiseSwitchCeiling(t *testing.T) {
 	}
 	if got := outputTransitionVolume(settings, 95, "local-headphones"); got != 40 {
 		t.Fatalf("switch global max = %d", got)
+	}
+}
+
+// A headphone that joins must not start at the level of the first one.
+func TestHeadphonePairStartsAtASafeLevel(t *testing.T) {
+	api, runner, saved := pairAPI(t, "bluetooth:"+pairFirst, false, pairFirst, pairSecond)
+	player, err := core.New(&library.Library{}, &audio.Simulated{}, 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api.Player = player
+	set := func(level float64) {
+		t.Helper()
+		if err := api.Player.Execute(core.Command{Action: "volume", Value: level}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(55)
+	if _, err := api.selectOutputTarget(t.Context(), bluetoothPairTargetID); err != nil {
+		t.Fatal(err)
+	}
+	if got := api.currentBoxVolume(); got != safeHeadsetSwitchVolume {
+		t.Fatalf("volume %d, want %d", got, safeHeadsetSwitchVolume)
+	}
+	waitPair(t, api, runner, "01", "02")
+	// Choosing the same pair again changes nothing.
+	set(45)
+	if _, err := api.selectOutputTarget(t.Context(), bluetoothPairTargetID); err != nil || api.currentBoxVolume() != 45 {
+		t.Fatalf("volume %d, %v", api.currentBoxVolume(), err)
+	}
+	if saved().Output.VolumeByTarget["bluetooth:"+pairFirst] != 55 {
+		t.Fatalf("remembered %v", saved().Output.VolumeByTarget)
 	}
 }

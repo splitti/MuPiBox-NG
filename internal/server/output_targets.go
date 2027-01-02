@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -12,6 +13,10 @@ import (
 	"mupibox/internal/connectivity"
 	"mupibox/internal/store"
 )
+
+// bluetoothPairTargetID selects the two configured headphones at once. It only
+// exists in the API; store.OutputSettings keeps the pair in its own fields.
+const bluetoothPairTargetID = "bluetooth-pair"
 
 type outputTarget struct {
 	ID             string `json:"id"`
@@ -93,6 +98,8 @@ func (a *API) outputTargets(ctx context.Context) ([]outputTarget, error) {
 	}
 
 	selectedBTConnected := false
+	partner := settings.Output.BluetoothPartner()
+	var pair [2]*outputTarget
 	var actualOutput audioOutputStatus
 	if strings.HasPrefix(selected, "bluetooth:") {
 		actualOutput = a.currentAudioOutput(ctx)
@@ -115,14 +122,32 @@ func (a *API) outputTargets(ctx context.Context) ([]outputTarget, error) {
 				}
 				kind := bluetoothTargetKind(connectivity.BluetoothDevice{Name: name})
 				id := "bluetooth:" + strings.ToUpper(device.Address)
-				preferred := strings.EqualFold(selected, id)
-				if preferred && device.Connected {
+				// While a pair is selected, its own entry stands for both.
+				preferred := strings.EqualFold(selected, id) && partner == ""
+				if device.Connected && (preferred || partner != "" && (strings.EqualFold(selected, id) || strings.EqualFold(partner, device.Address))) {
 					selectedBTConnected = true
+				}
+				if configured := settings.Output.BluetoothPair; len(configured) == 2 {
+					for i := range pair {
+						if strings.EqualFold(configured[i], device.Address) {
+							pair[i] = &outputTarget{Name: name, Connected: device.Connected,
+								Active: device.Connected && partner != "" && bluetoothOutputMatches(actualOutput, device.Address)}
+						}
+					}
 				}
 				targets = append(targets, outputTarget{
 					ID: id, Name: name, Kind: kind, Subtitle: outputTargetSubtitle(kind),
 					Available: true, Selectable: true, Active: preferred && device.Connected && bluetoothOutputMatches(actualOutput, device.Address), Preferred: preferred,
 					Connected: device.Connected, Paired: device.Paired, BatteryPercent: device.BatteryPercent,
+				})
+			}
+			// Not active while only one of them plays: choosing the pair again
+			// is then the way to fetch the missing headphone.
+			if pair[0] != nil && pair[1] != nil {
+				targets = append(targets, outputTarget{
+					ID: bluetoothPairTargetID, Name: pair[0].Name + " + " + pair[1].Name, Kind: "bluetooth", Subtitle: outputTargetSubtitle("bluetooth"),
+					Available: true, Selectable: true, Active: pair[0].Active && pair[1].Active, Preferred: partner != "",
+					Connected: pair[0].Connected && pair[1].Connected, Paired: true,
 				})
 			}
 		}
@@ -191,8 +216,9 @@ func (a *API) outputTargets(ctx context.Context) ([]outputTarget, error) {
 func bluetoothOutputMatches(actual audioOutputStatus, address string) bool {
 	token := strings.ToLower(strings.ReplaceAll(address, ":", "_"))
 	prefix := "bluez_output." + token
-	return actual.Available && actual.Kind == "bluetooth" &&
-		(actual.NodeName == prefix || strings.HasPrefix(actual.NodeName, prefix+"."))
+	return actual.Available && actual.Kind == "bluetooth" && slices.ContainsFunc(actual.NodeNames, func(name string) bool {
+		return name == prefix || strings.HasPrefix(name, prefix+".")
+	})
 }
 
 func (a *API) waitBluetoothAudioReady(ctx context.Context, address string) (bool, error) {
@@ -225,7 +251,7 @@ func (a *API) waitBluetoothAudioReady(ctx context.Context, address string) (bool
 	}
 }
 
-func (a *API) disconnectBluetoothAudioExcept(ctx context.Context, keepAddress string) error {
+func (a *API) disconnectBluetoothAudioExcept(ctx context.Context, keep ...string) error {
 	if a.Connectivity == nil {
 		return nil
 	}
@@ -233,9 +259,8 @@ func (a *API) disconnectBluetoothAudioExcept(ctx context.Context, keepAddress st
 	if err != nil {
 		return err
 	}
-	keepAddress = strings.ToUpper(strings.TrimSpace(keepAddress))
 	for _, device := range known {
-		if !device.AudioSink || !device.Connected || strings.EqualFold(device.Address, keepAddress) {
+		if !device.AudioSink || !device.Connected || slices.ContainsFunc(keep, func(address string) bool { return strings.EqualFold(device.Address, address) }) {
 			continue
 		}
 		if err := a.Connectivity.BluetoothCommand(ctx, "disconnect", device.Address); err != nil {
@@ -258,7 +283,7 @@ func (a *API) TryBluetoothHandoff(ctx context.Context, previous string) bool {
 	defer a.cppPolicyMu.Unlock()
 	settings, err := a.currentSettings()
 	if err != nil || a.StandbyActive() || a.Connectivity == nil || !settings.Bluetooth.Enabled ||
-		!strings.EqualFold(settings.Output.TargetID, "bluetooth:"+previous) {
+		!strings.EqualFold(settings.Output.TargetID, "bluetooth:"+previous) || settings.Output.BluetoothPartner() != "" {
 		return false
 	}
 	active, err := a.Connectivity.SelectedBluetoothAudioConnected(ctx, previous)
@@ -316,6 +341,17 @@ func (a *API) selectOutputTargetLocked(ctx context.Context, targetID string, aut
 	if previousOutput == "" {
 		previousOutput = "local"
 	}
+	previousPartner := settings.Output.BluetoothPartner()
+	partner := ""
+	if targetID == bluetoothPairTargetID {
+		if len(settings.Output.BluetoothPair) != 2 {
+			return settings, fmt.Errorf("no pair of Bluetooth headphones is configured")
+		}
+		targetID = "bluetooth:" + settings.Output.BluetoothPair[0]
+		partner = settings.Output.BluetoothPair[1]
+	}
+	// A second headphone that joins is a new output at an unknown level.
+	outputChanged := previousOutput != targetID || partner != "" && partner != previousPartner
 	currentVolume := a.currentBoxVolume()
 	if targetID == "" {
 		return settings, fmt.Errorf("output target is required")
@@ -347,17 +383,19 @@ func (a *API) selectOutputTargetLocked(ctx context.Context, targetID string, aut
 		if err != nil {
 			return settings, err
 		}
-		valid := false
-		alreadyConnected := false
-		for _, device := range known {
-			if strings.EqualFold(device.Address, address) && device.AudioSink && device.Paired {
-				valid = true
-				alreadyConnected = device.Connected
-				break
-			}
+		members := []string{address}
+		if partner != "" {
+			members = append(members, partner)
 		}
-		if !valid {
-			return settings, fmt.Errorf("Bluetooth audio device is not paired")
+		alreadyConnected := false
+		for _, member := range members {
+			i := slices.IndexFunc(known, func(device connectivity.BluetoothDevice) bool {
+				return strings.EqualFold(device.Address, member) && device.AudioSink && device.Paired
+			})
+			if i < 0 {
+				return settings, fmt.Errorf("Bluetooth audio device is not paired")
+			}
+			alreadyConnected = alreadyConnected || known[i].Connected
 		}
 		if previousOutput != targetID {
 			if err := a.prepareCppPolicy(ctx, previousSettings, settings, true); err != nil {
@@ -376,11 +414,11 @@ func (a *API) selectOutputTargetLocked(ctx context.Context, targetID string, aut
 			if checkErr != nil || oldConnected || a.StandbyActive() {
 				return settings, fmt.Errorf("Bluetooth handoff is no longer needed")
 			}
-		} else if err := a.disconnectBluetoothAudioExcept(ctx, address); err != nil {
+		} else if err := a.disconnectBluetoothAudioExcept(ctx, members...); err != nil {
 			return settings, err
 		}
 		if !automatic && !alreadyConnected {
-			if err := a.Connectivity.BluetoothCommand(ctx, "connect", address); err != nil {
+			if err := a.connectFirstBluetooth(ctx, members); err != nil {
 				return settings, err
 			}
 		}
@@ -413,7 +451,7 @@ func (a *API) selectOutputTargetLocked(ctx context.Context, targetID string, aut
 				return settings, err
 			}
 		}
-		if err := a.disconnectBluetoothAudioExcept(ctx, ""); err != nil {
+		if err := a.disconnectBluetoothAudioExcept(ctx); err != nil {
 			return settings, err
 		}
 		settings.Providers.MusicAssistant.PlayerID = playerID
@@ -421,7 +459,7 @@ func (a *API) selectOutputTargetLocked(ctx context.Context, targetID string, aut
 		return settings, fmt.Errorf("unsupported output target")
 	}
 
-	if previousOutput != targetID && a.Player != nil && !automatic {
+	if outputChanged && a.Player != nil && !automatic {
 		if settings.Output.VolumeByTarget == nil {
 			settings.Output.VolumeByTarget = map[string]int{}
 		}
@@ -442,6 +480,7 @@ func (a *API) selectOutputTargetLocked(ctx context.Context, targetID string, aut
 		newVolume = currentVolume
 	}
 	settings.Output.TargetID = targetID
+	settings.Output.BluetoothPairActive = partner != ""
 	settings = store.NormalizeBoxSettings(settings)
 	if err := store.ValidateBoxSettings(settings); err != nil {
 		return settings, err
@@ -449,7 +488,7 @@ func (a *API) selectOutputTargetLocked(ctx context.Context, targetID string, aut
 	if a.Store == nil {
 		return settings, fmt.Errorf("persistent store unavailable")
 	}
-	if previousOutput != targetID {
+	if outputChanged {
 		if err := a.prepareCppPolicy(ctx, previousSettings, settings, true); err != nil {
 			return settings, err
 		}
@@ -473,7 +512,7 @@ func (a *API) selectOutputTargetLocked(ctx context.Context, targetID string, aut
 	if (targetID == "local" || targetID == "local-headphones") &&
 		settings.Bluetooth.Enabled && strings.HasPrefix(previousOutput, "bluetooth:") {
 		cleanupCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		cleanupErr := a.disconnectBluetoothAudioExcept(cleanupCtx, "")
+		cleanupErr := a.disconnectBluetoothAudioExcept(cleanupCtx)
 		cancel()
 		if cleanupErr != nil {
 			log.Printf("Bluetooth cleanup after local output selection: %v", cleanupErr)
@@ -496,6 +535,9 @@ func (a *API) selectOutputTargetLocked(ctx context.Context, targetID string, aut
 				return settings, err
 			}
 		}
+	}
+	if partner != "" {
+		go a.ConnectMissingHeadphone()
 	}
 	return settings, nil
 }

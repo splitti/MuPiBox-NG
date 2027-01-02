@@ -164,6 +164,21 @@ type OutputSettings struct {
 	// Remembered playback levels by output target, never PipeWire hardware
 	// sink gain. This ensures a child headset does not drive speaker loudness.
 	VolumeByTarget map[string]int `json:"volume_by_target,omitempty"`
+	// Two headphones that can play at the same time (#197). Empty or exactly
+	// two addresses. The pair is no target_id of its own: an older version
+	// would refuse the settings after a return. The first address is the
+	// target_id, an older version then simply plays on that one.
+	BluetoothPair       []string `json:"bluetooth_pair,omitempty"`
+	BluetoothPairActive bool     `json:"bluetooth_pair_active,omitempty"`
+}
+
+// BluetoothPartner returns the address of the headphone that plays along with
+// target_id, or "" unless a pair is the selected output.
+func (o OutputSettings) BluetoothPartner() string {
+	if !o.BluetoothPairActive || len(o.BluetoothPair) != 2 || !strings.EqualFold(o.TargetID, "bluetooth:"+o.BluetoothPair[0]) {
+		return ""
+	}
+	return o.BluetoothPair[1]
 }
 
 // EffectiveOutputMaxVolume applies the separate local-headphone ceiling to
@@ -2744,6 +2759,10 @@ func ValidateBoxSettings(v BoxSettings) error {
 	if v.Output.HeadphonesMaxVolume < 1 || v.Output.HeadphonesMaxVolume > 100 {
 		return errors.New("output.headphones_max_volume must be 1..100")
 	}
+	if pair := v.Output.BluetoothPair; len(pair) > 0 && (len(pair) != 2 || pair[0] == pair[1] ||
+		!bluetoothDeviceAddressRE.MatchString(pair[0]) || !bluetoothDeviceAddressRE.MatchString(pair[1])) {
+		return errors.New("output.bluetooth_pair must be empty or name two different Bluetooth addresses")
+	}
 	if len(v.Output.VolumeByTarget) > 32 {
 		return errors.New("output.volume_by_target must contain no more than 32 devices")
 	}
@@ -3708,6 +3727,12 @@ func normalizeBoxSettings(v *BoxSettings) {
 	} else {
 		v.Output.TargetID = strings.TrimSpace(v.Output.TargetID)
 	}
+	var pair []string // a new slice, other copies of the settings share the old one
+	for _, address := range v.Output.BluetoothPair {
+		pair = append(pair, strings.ToUpper(strings.TrimSpace(address)))
+	}
+	v.Output.BluetoothPair = pair
+	v.Output.BluetoothPairActive = v.Output.BluetoothPartner() != ""
 	if len(v.Bluetooth.DeviceNames) > 0 {
 		normalized := make(map[string]string, len(v.Bluetooth.DeviceNames))
 		for address, name := range v.Bluetooth.DeviceNames {
