@@ -2,7 +2,9 @@ package store
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -318,5 +320,35 @@ func TestChangeCountTracksWritesNotReads(t *testing.T) {
 	}
 	if after, _ := db.ChangeCount(); after == before {
 		t.Fatal("a settings save did not change the count")
+	}
+}
+
+func TestBluetoothPairIsValidatedAndEndsWithItsTarget(t *testing.T) {
+	const a, b = "AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02"
+	db, err := Open(filepath.Join(t.TempDir(), "box.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	settings, err := db.EnsureBoxSettings(BoxSettings{Language: "de", AdminLanguage: "de", Theme: "modern-dark",
+		Audio: AudioSettings{StartupVolume: 30, MaxVolume: 60}, Display: DisplaySettings{Brightness: 100}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range [][]string{{a}, {a, a}, {a, strings.ToLower(a)}, {a, "x"}, {a, b, a}} {
+		settings.Output = OutputSettings{TargetID: "local", BluetoothPair: pair}
+		if db.SaveBoxSettings(settings) == nil {
+			t.Errorf("accepted %v", pair)
+		}
+	}
+	for target, partner := range map[string]string{"bluetooth:" + a: b, "bluetooth:" + b: "", "local": ""} {
+		settings.Output = OutputSettings{TargetID: target, BluetoothPair: []string{" " + strings.ToLower(a), b}, BluetoothPairActive: true}
+		if err := db.SaveBoxSettings(settings); err != nil {
+			t.Fatal(err)
+		}
+		saved, _, err := db.LoadBoxSettings()
+		if err != nil || saved.Output.BluetoothPartner() != partner || saved.Output.BluetoothPairActive != (partner != "") || saved.Output.BluetoothPair[0] != a {
+			t.Errorf("%s: %+v, %v", target, saved.Output, err)
+		}
 	}
 }

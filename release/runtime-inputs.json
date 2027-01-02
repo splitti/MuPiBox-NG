@@ -665,6 +665,11 @@
       "mode": 493,
       "path": "providers/audible/web_bridge.py"
     },
+    "scripts/audio-bus-links.py": {
+      "input": "source",
+      "mode": 420,
+      "path": "scripts/audio-bus-links.py"
+    },
     "scripts/audio-bus-watch.py": {
       "input": "source",
       "mode": 420,

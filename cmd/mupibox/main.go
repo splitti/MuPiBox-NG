@@ -514,7 +514,7 @@ func run() error {
 	// Starting after the standby manager lets us distinguish a real disconnect
 	// from intentionally powering Bluetooth down during standby.
 	go (&btaudio.Monitor{
-		Source:     connectivityManager,
+		Source:     api.BluetoothMonitorSource(),
 		Suspended:  api.StandbyActive,
 		TryHandoff: api.TryBluetoothHandoff,
 		Enabled: func() bool {
@@ -579,6 +579,7 @@ func run() error {
 				if routeErr := connectivityManager.RetargetAudioBus(routeCtx); routeErr != nil {
 					log.Printf("bluetooth audio: could not retarget central audio bus: %v", routeErr)
 				}
+				api.ConnectMissingHeadphone()
 			}()
 		},
 	}).Run(ctx)

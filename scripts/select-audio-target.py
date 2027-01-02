@@ -56,11 +56,22 @@ def contains(props, needle):
 # use underscores while other properties commonly retain colons.
 if target_id.startswith("bluetooth:") and local_only != "1":
     mac = target_id.split(":", 1)[1].strip().upper()
-    token = mac.lower().replace(":", "_")
-    for name, props in sinks:
-        if token in name.lower() or contains(props, mac):
-            print(name)
-            raise SystemExit(0)
+    macs = [mac]
+    # Two headphones at once: the selected one leads, the other one plays
+    # along, and either of them alone is still the selected output.
+    pair = output.get("bluetooth_pair")
+    if output.get("bluetooth_pair_active") is True and isinstance(pair, list) and len(pair) == 2:
+        pair = [str(address).strip().upper() for address in pair]
+        if pair[0] == mac and pair[1]:
+            macs = pair
+    found = []
+    for mac in macs:
+        token = mac.lower().replace(":", "_")
+        found += [name for name, props in sinks if token in name.lower() or contains(props, mac)][:1]
+    if found:
+        # Only the running bus asks for both; everything else needs one sink.
+        print("\n".join(found if os.environ.get("MUPIBOX_ALL_TARGETS") == "1" else found[:1]))
+        raise SystemExit(0)
     # The target is explicit. BlueZ can report Connected before WirePlumber
     # publishes the A2DP sink; returning no target here makes the outer retry
     # loop wait for *this* sink instead of silently routing back to the box.

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -633,6 +634,13 @@ func audioTestAsset() (systemSoundAsset, error) {
 	return systemSoundAsset{}, errors.New("no bundled test sound is installed")
 }
 
+// equalizerTargets omits the pair: both headphones play with the equalizer of
+// the first one, because there is one filter for the whole bus.
+func (a *API) equalizerTargets(ctx context.Context) ([]outputTarget, error) {
+	targets, err := a.outputTargets(ctx)
+	return slices.DeleteFunc(targets, func(target outputTarget) bool { return target.ID == bluetoothPairTargetID }), err
+}
+
 func (a *API) registerAudioRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/audio/equalizer", func(w http.ResponseWriter, r *http.Request) {
 		settings, err := a.currentSettings()
@@ -642,7 +650,7 @@ func (a *API) registerAudioRoutes(mux *http.ServeMux) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
-		targets, err := a.outputTargets(ctx)
+		targets, err := a.equalizerTargets(ctx)
 		if err != nil {
 			problem(w, http.StatusServiceUnavailable, err)
 			return
@@ -693,7 +701,7 @@ func (a *API) registerAudioRoutes(mux *http.ServeMux) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
-		targets, err := a.outputTargets(ctx)
+		targets, err := a.equalizerTargets(ctx)
 		if err != nil {
 			problem(w, http.StatusServiceUnavailable, err)
 			return

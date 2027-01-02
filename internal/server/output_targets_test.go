@@ -195,17 +195,17 @@ UUID: Audio Sink (0000110b-0000-1000-8000-00805f9b34fb)
 	// cache having expired after the headphones connected on their own.
 	api.Connectivity = &connectivity.Manager{Runner: runner}
 	api.audioOutput.checked = time.Now()
-	api.audioOutput.status = audioOutputStatus{Available: true, Kind: "speaker", NodeName: "alsa_output.local"}
+	api.audioOutput.status = audioOutputStatus{Available: true, Kind: "speaker", NodeNames: []string{"alsa_output.local"}}
 	targets, err = api.outputTargets(context.Background())
 	if err != nil || len(targets) != 2 || !targets[0].Active || targets[1].Active {
 		t.Fatalf("Bluetooth connected but not routed: %#v, %v", targets, err)
 	}
-	api.audioOutput.status = audioOutputStatus{Available: true, Kind: "bluetooth", NodeName: "bluez_output.11_22_33_44_55_66.1"}
+	api.audioOutput.status = audioOutputStatus{Available: true, Kind: "bluetooth", NodeNames: []string{"bluez_output.11_22_33_44_55_66.1"}}
 	targets, err = api.outputTargets(context.Background())
 	if err != nil || len(targets) != 2 || targets[1].Active {
 		t.Fatalf("wrong headset must not be reported active: %#v, %v", targets, err)
 	}
-	api.audioOutput.status = audioOutputStatus{Available: true, Kind: "bluetooth", NodeName: "bluez_output.aa_bb_cc_dd_ee_ff.1"}
+	api.audioOutput.status = audioOutputStatus{Available: true, Kind: "bluetooth", NodeNames: []string{"bluez_output.aa_bb_cc_dd_ee_ff.1"}}
 	targets, err = api.outputTargets(context.Background())
 	if err != nil {
 		t.Fatal(err)

@@ -343,6 +343,7 @@ type API struct {
 	haBootClock                 func(wall time.Time) (time.Duration, error) // nil reads CLOCK_BOOTTIME; tests derive it from the simulated wall time
 	Player                      *core.Controller
 	audioOutput                 audioOutputCache
+	pairConnecting              atomic.Bool
 	AudioAnalysis               *audioanalysis.Analyzer
 	Library                     *library.Library
 	Inputs                      InputConfig
@@ -2305,9 +2306,22 @@ func (a *API) Handler() http.Handler {
 		// device is the selected output, switch the persisted route to local
 		// first; otherwise the Bluetooth reconnect monitor would immediately
 		// reconnect it and make a press on "Disconnect" look inverted.
+		// The other headphone of a pair keeps playing if it is connected.
+		partner := settings.Output.BluetoothPartner()
+		ofPair := partner != "" && (strings.EqualFold(partner, request.Address) || strings.EqualFold(settings.Output.TargetID, selectedID))
 		if (request.Action == "disconnect" || request.Action == "remove") &&
-			strings.EqualFold(strings.TrimSpace(settings.Output.TargetID), selectedID) {
-			if _, err = a.selectOutputTarget(r.Context(), "local"); err != nil {
+			(ofPair || strings.EqualFold(strings.TrimSpace(settings.Output.TargetID), selectedID)) {
+			next := "local"
+			if ofPair {
+				other := partner
+				if strings.EqualFold(partner, request.Address) {
+					other = settings.Output.BluetoothPair[0]
+				}
+				if connected, checkErr := a.Connectivity.SelectedBluetoothAudioConnected(r.Context(), other); checkErr == nil && connected {
+					next = "bluetooth:" + other
+				}
+			}
+			if _, err = a.selectOutputTarget(r.Context(), next); err != nil {
 				problem(w, 502, err)
 				return
 			}
@@ -2325,6 +2339,18 @@ func (a *API) Handler() http.Handler {
 		if err = a.Connectivity.BluetoothCommand(r.Context(), request.Action, request.Address); err != nil {
 			problem(w, 502, err)
 			return
+		}
+
+		if ofPair && request.Action != "remove" {
+			// It joins the other headphone; selecting it would end the pair.
+			jsonResponse(w, 200, map[string]bool{"ok": true})
+			return
+		}
+		if request.Action == "remove" {
+			if err = a.forgetHeadphonePair(request.Address); err != nil {
+				problem(w, 500, err)
+				return
+			}
 		}
 
 		// Explicitly pairing/connecting an audio sink from Admin means the user
@@ -2711,6 +2737,7 @@ func (a *API) Handler() http.Handler {
 			problem(w, 500, err)
 			return
 		}
+		keepHeadphonePair(current, &v)
 		if !tidalExperimentalBuildAllowed() {
 			// A fresh activation remains forbidden. A legacy enabled flag
 			// carried by the full settings form must not block other saves.

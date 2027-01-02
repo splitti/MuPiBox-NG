@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,7 +17,8 @@ type audioOutputStatus struct {
 	Available bool   `json:"available"`
 	Name      string `json:"name,omitempty"`
 	Kind      string `json:"kind,omitempty"`
-	NodeName  string `json:"-"`
+	// More than one while a pair of Bluetooth headphones plays.
+	NodeNames []string `json:"-"`
 }
 
 type audioOutputCache struct {
@@ -57,14 +60,15 @@ func parseActiveAudioOutput(raw []byte) audioOutputStatus {
 	if outputID == 0 {
 		return audioOutputStatus{}
 	}
+	linked := map[int]bool{}
 	for _, obj := range objects {
-		if !strings.HasSuffix(obj.Type, ":Link") || obj.Info.OutputNodeID != outputID {
-			continue
+		if strings.HasSuffix(obj.Type, ":Link") && obj.Info.OutputNodeID == outputID && sinks[obj.Info.InputNodeID] != nil {
+			linked[obj.Info.InputNodeID] = true
 		}
-		props, ok := sinks[obj.Info.InputNodeID]
-		if !ok {
-			continue
-		}
+	}
+	status := audioOutputStatus{}
+	for _, sink := range slices.Sorted(maps.Keys(linked)) {
+		props := sinks[sink]
 		nodeName, _ := props["node.name"].(string)
 		nodeName = strings.ToLower(strings.TrimSpace(nodeName))
 		kind := "speaker"
@@ -97,9 +101,13 @@ func parseActiveAudioOutput(raw []byte) audioOutputStatus {
 				name = "Audioausgang"
 			}
 		}
-		return audioOutputStatus{Available: true, Name: name, Kind: kind, NodeName: nodeName}
+		if status.Available {
+			name = status.Name + " + " + name
+			kind = status.Kind
+		}
+		status = audioOutputStatus{Available: true, Name: name, Kind: kind, NodeNames: append(status.NodeNames, nodeName)}
 	}
-	return audioOutputStatus{}
+	return status
 }
 
 func (a *API) currentAudioOutput(ctx context.Context) audioOutputStatus {

@@ -53,6 +53,7 @@ func startAudioBus(t *testing.T, target string, monitor string, graph ...busObje
 		"pw-cli":      "exit 0",
 		"wpctl":       "exit 0",
 		"pw-loopback": "exec sleep 60",
+		"pw-link":     `echo "$*" >>"$RIG/links"`,
 		"pw-metadata": `echo "$*" >>"$RIG/moves"`,
 		"pw-dump":     `if [ "$1" = --monitor ]; then ` + monitor + `; fi; echo x >>"$RIG/checks"; exec cat "$RIG/graph.json"`,
 	} {
@@ -60,7 +61,7 @@ func startAudioBus(t *testing.T, target string, monitor string, graph ...busObje
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"moves", "checks", "events.json"} {
+	for _, name := range []string{"moves", "links", "checks", "events.json"} {
 		r.write(name, nil)
 	}
 	r.settings(target)
@@ -88,7 +89,7 @@ func startAudioBus(t *testing.T, target string, monitor string, graph ...busObje
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		_ = cmd.Wait()
 		if t.Failed() {
-			t.Logf("moves:\n%s\nlog:\n%s", r.read("moves"), r.read("log"))
+			t.Logf("moves:\n%s\nlinks:\n%s\nlog:\n%s", r.read("moves"), r.read("links"), r.read("log"))
 		}
 	})
 	return r
@@ -138,11 +139,20 @@ func (r *audioBusRig) event(objects ...busObject) {
 
 func (r *audioBusRig) settings(target string) {
 	r.t.Helper()
+	r.output(map[string]any{"target_id": target})
+}
+
+func (r *audioBusRig) output(output map[string]any) {
+	r.t.Helper()
+	data, err := json.Marshal(output)
+	if err != nil {
+		r.t.Fatal(err)
+	}
 	out, err := exec.Command("python3", "-c", `import json,sqlite3,sys
 c=sqlite3.connect(sys.argv[1])
 c.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)")
-c.execute("INSERT OR REPLACE INTO settings VALUES('box.settings', ?)", (json.dumps({"output":{"target_id":sys.argv[2]},"audio":{"device":"alsa/dmix:CARD=MAX98357A,DEV=0"}}),))
-c.commit()`, filepath.Join(r.dir, "box.db"), target).CombinedOutput()
+c.execute("INSERT OR REPLACE INTO settings VALUES('box.settings', ?)", (json.dumps({"output":json.loads(sys.argv[2]),"audio":{"device":"alsa/dmix:CARD=MAX98357A,DEV=0"}}),))
+c.commit()`, filepath.Join(r.dir, "box.db"), string(data)).CombinedOutput()
 	if err != nil {
 		r.t.Fatalf("settings: %v\n%s", err, out)
 	}
@@ -276,4 +286,128 @@ func TestAudioBusBoundsEventBursts(t *testing.T) {
 	if n, limit := r.checks()-before, int(time.Since(start).Seconds())+2; n < 1 || n > limit {
 		t.Fatalf("%d checks during a burst of %s, want 1 to %d", n, time.Since(start), limit)
 	}
+}
+
+// busSink is a sink with its two input ports N1 and N2.
+func busSink(id int, name string) []busObject {
+	return []busObject{busNode(id, "Audio/Sink", name), busPort(id*10+1, id, "input", 0, "FL"), busPort(id*10+2, id, "input", 1, "FR")}
+}
+
+func busPort(id, node int, direction string, number int, channel string) busObject {
+	return busObject{"id": id, "type": "PipeWire:Interface:Port", "info": map[string]any{"direction": direction,
+		"props": map[string]any{"node.id": node, "port.id": number, "audio.channel": channel}}}
+}
+
+func busPortLink(id, out, sink, in int) busObject {
+	return busObject{"id": id, "type": "PipeWire:Interface:Link", "info": map[string]any{"output-node-id": 61, "output-port-id": out,
+		"input-node-id": sink, "input-port-id": in, "props": map[string]any{}}}
+}
+
+// Two headphones at once (#197). WirePlumber links the first one; links of the
+// second one come from the bus script and have to go again with the pair.
+func TestAudioBusPlaysOnTwoHeadphones(t *testing.T) {
+	t.Parallel()
+	const second = "bluez_output.AA_BB_CC_DD_EE_00.1"
+	pair := map[string]any{"target_id": busTestMAC, "bluetooth_pair_active": true, "bluetooth_pair": []string{"AA:BB:CC:DD:EE:FF", "AA:BB:CC:DD:EE:00"}}
+	join := func(parts ...[]busObject) (all []busObject) {
+		for _, part := range parts {
+			all = append(all, part...)
+		}
+		return all
+	}
+	bus := []busObject{busNode(60, "Audio/Sink", "mupibox_audio_bus"), busNode(61, "Stream/Output/Audio", "mupibox_audio_bus_output"),
+		busPort(611, 61, "output", 0, "FL"), busPort(612, 61, "output", 1, "FR")}
+	hat, a, b := busSink(40, busTestHAT), busSink(41, busTestBT), busSink(42, second)
+	toHAT := []busObject{busPortLink(70, 611, 40, 401), busPortLink(71, 612, 40, 402)}
+	toA := []busObject{busPortLink(72, 611, 41, 411), busPortLink(73, 612, 41, 412)}
+	toB := []busObject{busPortLink(74, 611, 42, 421), busPortLink(75, 612, 42, 422)}
+
+	r := startAudioBus(t, "local", followEvents, join(bus, hat, toHAT)...)
+	r.settled()
+	now := func(objects ...[]busObject) {
+		r.graph(join(objects...)...)
+		// The watcher needs a change; a new sink object is one in every step.
+		r.event(busNode(300+r.checks(), "Audio/Sink", "bluez_output.step"))
+	}
+	expect := func(what, file string, lines ...string) {
+		t.Helper()
+		r.waitFor(what, 4*time.Second, func() bool {
+			got := strings.Fields(strings.ReplaceAll(strings.TrimSpace(r.read(file)), " ", "_"))
+			for _, line := range lines {
+				found := false
+				for _, g := range got {
+					found = found || strings.HasPrefix(g, strings.ReplaceAll(line, " ", "_"))
+				}
+				if !found {
+					return false
+				}
+			}
+			return true
+		})
+	}
+	quiet := func(what string) {
+		t.Helper()
+		r.settled()
+		r.write("moves", nil)
+		r.write("links", nil)
+		r.event(busNode(600+r.checks(), "Audio/Sink", "bluez_output.quiet"))
+		time.Sleep(2500 * time.Millisecond)
+		if moves, links := r.read("moves"), r.read("links"); moves != "" || links != "" {
+			t.Fatalf("%s is not stable: moves %q, links %q", what, moves, links)
+		}
+	}
+
+	// Both are there, none is linked: the bus moves to the first one, then the second joins.
+	r.output(pair)
+	now(bus, hat, a, b, toHAT)
+	expect("move to the first headphone", "moves", "-n default 61 target.object 141")
+	now(bus, hat, a, b, toA)
+	expect("links to the second headphone", "links", "611 421", "612 422")
+	now(bus, hat, a, b, toA, toB)
+	quiet("a linked pair")
+
+	// The first one leaves: the second one keeps its links. The bus is not sent to the speaker.
+	now(bus, hat, b, toB)
+	r.settled()
+	if moves := r.read("moves"); strings.Contains(moves, "target.object 140") {
+		t.Fatalf("speaker selected while a headphone plays: %s", moves)
+	}
+	// It returns as a new object and joins without moving the bus.
+	r.write("moves", nil)
+	r.write("links", nil)
+	a = busSink(51, busTestBT)
+	now(bus, hat, a, b, toB)
+	expect("links to the returned first headphone", "links", "611 511", "612 512")
+	if moves := r.read("moves"); moves != "" {
+		t.Fatalf("bus moved although a headphone was playing: %s", moves)
+	}
+	toA = []busObject{busPortLink(76, 611, 51, 511), busPortLink(77, 612, 51, 512)}
+	now(bus, hat, a, b, toA, toB)
+	quiet("a pair after a return")
+
+	// A node can appear before its ports. Ports alone wake nothing, so the
+	// script has to look again by itself.
+	r.write("links", nil)
+	bare := b[:1]
+	now(bus, hat, a, bare, toA)
+	time.Sleep(1500 * time.Millisecond)
+	r.graph(join(bus, hat, a, b, toA)...)
+	expect("links after the ports appear", "links", "611 421", "612 422")
+	now(bus, hat, a, b, toA, toB)
+	quiet("a pair whose ports came late")
+
+	// Speaker selected: the bus moves, then the links WirePlumber does not know are removed.
+	r.settings("local")
+	expect("move to the speaker", "moves", "-n default 61 target.object 140")
+	now(bus, hat, a, b, toHAT, toA, toB)
+	expect("removed links", "links", "-d 74", "-d 75", "-d 76", "-d 77")
+	now(bus, hat, a, b, toHAT)
+	quiet("the speaker after a pair")
+
+	// Both switched off while selected: local fallback as for one headphone.
+	r.output(pair)
+	now(bus, hat, a, b, toA, toB)
+	quiet("the pair again")
+	now(bus, hat)
+	expect("fallback to the speaker", "moves", "-n default 61 target.object 140")
 }

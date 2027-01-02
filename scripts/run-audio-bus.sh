@@ -2,9 +2,10 @@
 # MuPiBox central PipeWire audio bus.
 #
 # Every local playback engine targets the virtual sink "mupibox_audio_bus".
-# This process forwards that sink to exactly one physical/network PipeWire
-# sink selected from BoxSettings. The analyzer taps the bus monitor, so its
-# input is independent of provider and independent of the selected output.
+# This process forwards that sink to the physical/network PipeWire sink
+# selected from BoxSettings, or to the two Bluetooth headphones of a selected
+# pair. The analyzer taps the bus monitor, so its input is independent of
+# provider and independent of the selected output.
 set -euo pipefail
 
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/mupibox-pipewire}"
@@ -204,16 +205,48 @@ wpctl set-mute "$bus_id" 0 >/dev/null 2>&1 || true
 current_target="$target"
 current_sink_id="$target_id"
 last_requested=""
+# Link every selected sink and drop leftovers, see audio-bus-links.py.
+# Returns 0 if nothing was to do, 1 after a change, 2 if no selected sink is
+# linked yet.
+align_links() {
+    local snapshot="$1" steps="" action="" first="" second=""
+    shift
+    steps="$(python3 "$(dirname "$(readlink -f "$0")")/audio-bus-links.py" "$@" <"$snapshot")" || return 2
+    [[ -n "$steps" ]] || return 0
+    while read -r action first second <&3; do
+        case "$action" in
+            volume)
+                wpctl set-volume "$first" 1.0 >/dev/null 2>&1 || true
+                wpctl set-mute "$first" 0 >/dev/null 2>&1 || true ;;
+            link) pw-link "$first" "$second" >/dev/null 2>&1 || true ;;
+            unlink) pw-link -d "$first" >/dev/null 2>&1 || true ;;
+        esac
+    done 3<<< "$steps"
+    [[ "$steps" == wait ]] || echo "MuPiBox audio bus links updated for $# output(s)"
+    return 1
+}
+
 # Returns 1 while a check has to be repeated soon: the graph could not be read
 # or a requested move is not linked yet. Everything else waits for a change.
 retarget_bus() {
-    local wanted="" rc=0 node_id="" sink_id="" linked="" graph="" snapshot="" serial="" request="" metadata_type=""
+    local wanted="" rc=0 aligned=0 members=() node_id="" sink_id="" linked="" graph="" snapshot="" serial="" request="" metadata_type=""
     snapshot="$(mktemp)"
     if ! pw-dump >"$snapshot"; then
         rm -f "$snapshot"
         return 1
     fi
-    wanted="$(select_target 0 "$snapshot")" || rc=$?
+    wanted="$(MUPIBOX_ALL_TARGETS=1 select_target 0 "$snapshot")" || rc=$?
+    if [[ "$wanted" == *$'\n'* ]]; then
+        # Both headphones are there. While one of them plays, the other one
+        # joins without a move, so the sound never stops for the first.
+        mapfile -t members <<< "$wanted"
+        wanted="${members[0]}"
+        align_links "$snapshot" "${members[@]}" || aligned=$?
+        if (( aligned != 2 )); then
+            rm -f "$snapshot"
+            return "$aligned"
+        fi
+    fi
     if (( rc == 3 )); then
         # The preferred Bluetooth headset disconnected; prefer the previous
         # local hardware over another Bluetooth sink or a virtual monitor.
@@ -242,13 +275,26 @@ linked={(o.get("info") or {}).get("input-node-id") for o in objects if (o.get("i
 serial=next((str(props(o).get("object.serial") or "-") for o in objects if o.get("id")==sink), "-")
 print(node,sink,int(linked.intersection(sinks)=={sink}),serial)
 ' "$wanted" <"$snapshot" 2>/dev/null)" || graph=""
-    rm -f "$snapshot"
-    [[ -n "$graph" ]] || return 1
-    read -r node_id sink_id linked serial <<< "$graph"
-    [[ -n "$node_id" && -n "$sink_id" ]] || return 1
-    if [[ "$wanted" == "$current_target" && "$sink_id" == "$current_sink_id" && "$linked" == 1 ]]; then
-        return 0
+    if [[ -z "$graph" ]]; then
+        rm -f "$snapshot"
+        return 1
     fi
+    read -r node_id sink_id linked serial <<< "$graph"
+    if [[ "$wanted" == "$current_target" && "$sink_id" == "$current_sink_id" ]]; then
+        if [[ "$linked" == 1 ]]; then
+            rm -f "$snapshot"
+            return 0
+        fi
+        # The bus has moved, but the links of a second headphone stay until
+        # somebody removes them.
+        align_links "$snapshot" "$wanted" || aligned=$?
+        if (( aligned == 1 )); then
+            rm -f "$snapshot"
+            return 1
+        fi
+    fi
+    rm -f "$snapshot"
+    [[ -n "$node_id" && -n "$sink_id" ]] || return 1
     # A new A2DP sink may reuse the same name but has a new object.serial.
     # Request the exact live object. If a link is still missing, alternate
     # the two equivalent identifiers so metadata observers see a change.
