@@ -137,11 +137,16 @@ func (a *API) communityAppsEnabled() bool {
 	return err == nil && ok && settings.Services.CommunityApps != nil && settings.Services.CommunityApps.Enabled
 }
 
-func pluginAppManager() *pluginapps.Manager {
-	root := strings.TrimSpace(os.Getenv("MUPIBOX_PLUGIN_APPS_DIR"))
-	if root == "" {
-		root = defaultPluginAppsDir
+// PluginAppsDir is where community apps and their data live.
+func PluginAppsDir() string {
+	if root := strings.TrimSpace(os.Getenv("MUPIBOX_PLUGIN_APPS_DIR")); root != "" {
+		return root
 	}
+	return defaultPluginAppsDir
+}
+
+func pluginAppManager() *pluginapps.Manager {
+	root := PluginAppsDir()
 	if existing, ok := pluginAppManagers.Load(root); ok {
 		return existing.(*pluginapps.Manager)
 	}
@@ -893,26 +898,33 @@ async function sharedRequest(payload){
  if(!response.ok)throw Error("shared file HTTP "+response.status);
  return {blob:await response.blob()};
 }
-// A paired browser plays the app's own recordings itself. The box approves the
-// title and hands out the file; its own playback is not touched. One recording
-// at a time, and it ends with the page.
+// A paired browser plays the app's own recordings and its speech itself. The
+// box approves the title or speaks the text and hands out the file; its own
+// playback is not touched. One sound at a time, and it ends with the page.
 const soundButton=document.querySelector("#sound");
 let recordingAudio=null,recordingRun=null;
 function endRecording(run,state){
  if(!run||run.done)return false;
  run.done=true;run.state=state;
+ if(run.request)run.request.abort();
  if(run.url)URL.revokeObjectURL(run.url);
  if(recordingRun===run&&recordingAudio){recordingAudio.onended=recordingAudio.onerror=null;recordingAudio.pause();recordingAudio.removeAttribute("src")}
  if(soundButton)soundButton.hidden=true;
  for(const wake of run.waiting.splice(0))wake();
  return true;
 }
-async function startRecording(payload){
+async function speechFile(payload,signal){
+ const response=await fetch(shareRoute+"/speech",{method:"POST",signal,headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({text:payload&&payload.text})});
+ if(!response.ok)throw Error((await response.json().catch(()=>({}))).error||"speech HTTP "+response.status);
+ return {blob:await response.blob()};
+}
+async function startRecording(payload,kind="recording"){
  endRecording(recordingRun,"stopped");
- const run={id:Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join(""),state:"playing",done:false,url:"",waiting:[]};
+ const run={kind,request:new AbortController(),id:Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join(""),state:"playing",done:false,url:"",waiting:[]};
  recordingRun=run;
  try{
-  const {blob}=await sharedRequest(payload);
+  const {blob}=await (kind==="tts"?speechFile(payload,run.request.signal):sharedRequest(payload));
   if(run.done)throw Error("recording was stopped");
   run.url=URL.createObjectURL(blob);
   recordingAudio=recordingAudio||new Audio();
@@ -927,15 +939,18 @@ async function startRecording(payload){
    soundButton.onclick=()=>{soundButton.hidden=true;recordingAudio.play().catch(()=>endRecording(run,"error"))};
   }
   return {playing:true,request_id:run.id};
- }catch(error){endRecording(run,"error");throw error}
+ }catch(error){
+  if(!endRecording(run,"error")&&run.state==="stopped")throw Error("recording was stopped");
+  throw error;
+ }
 }
-async function recordingRequest(method,payload){
- const run=recordingRun,wanted=payload&&payload.request_id;
- if(method==="audio.recording.stop"){
+async function recordingRequest(method,payload,kind="recording"){
+ const run=recordingRun&&recordingRun.kind===kind?recordingRun:null,wanted=payload&&payload.request_id;
+ if(method.endsWith(".stop")){
   const mine=!!run&&(!wanted||wanted===run.id);
   return {ok:true,stopped:mine&&endRecording(run,"stopped")};
  }
- if(method==="audio.recording.wait"){
+ if(method.endsWith(".wait")){
   if(!run||run.id!==wanted)return {state:"stopped",done:true,request_id:wanted};
   if(!run.done)await new Promise(resolve=>{run.waiting.push(resolve);setTimeout(resolve,15000)});
   return {state:run.state,done:run.done,request_id:run.id};
@@ -1010,6 +1025,16 @@ if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.cap
    frame.contentWindow.postMessage({kind:"mupi.reply",seq,data:result},"*");
    return;
   }
+  if(shared&&method==="tts.speak"){
+   const started=await startRecording(payload,"tts");
+   frame.contentWindow.postMessage({kind:"mupi.reply",seq,data:{speaking:true,request_id:started.request_id,after_clip_queued:false}},"*");
+   return;
+  }
+  if(shared&&(method==="tts.stop"||method==="tts.wait")){
+   const result=await recordingRequest(method,payload,"tts");
+   frame.contentWindow.postMessage({kind:"mupi.reply",seq,data:result},"*");
+   return;
+  }
   if(method.startsWith("photos.")){
    const result=await (method.startsWith("photos.album.")?photoAlbumRequest(method,payload):photoRequest(method,payload));
    frame.contentWindow.postMessage({kind:"mupi.reply",seq,data:result},"*");
@@ -1037,6 +1062,10 @@ if(!Number.isSafeInteger(seq)||seq<0||seq>2147483647||!["host.context","host.cap
    throw error;
   }
   if(shared&&method==="audio.recording.play")data=await startRecording(payload);
+  if(shared&&method==="tts.status"){
+   const own=await recordingRequest(method,payload,"tts");
+   data={...data,state:own.state,speaking:own.playing,request_id:own.request_id,preRenderingEnabled:false};
+  }
   frame.contentWindow.postMessage({kind:"mupi.reply",seq,data},"*");
  }catch(error){frame.contentWindow.postMessage({kind:"mupi.reply",seq,error:String(error.message||error),status:error.status},"*")}
  finally{inFlight=Math.max(0,inFlight-1)}

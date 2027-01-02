@@ -358,6 +358,7 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 			a.servePluginSharedList(w, id, raw, sharedAssets)
 			return
 		case "audio.recording.play": // approved below, played by the browser
+		case "tts.status": // the browser fetches the speech and adds what it is playing
 		case "weather.forecast", "football.data": // read-only; place and club come from the saved settings
 		default:
 			problem(w, 403, errors.New("method not available in a shared app session"))
@@ -406,13 +407,13 @@ func (a *API) handlePluginAppBridgeForView(w http.ResponseWriter, r *http.Reques
 			}
 			caps := pluginSDKCapabilityList(permissions, false)
 			caps["libraryTrackReferences"] = false
-			if len(sharedAssets) > 0 && allowed("shared-assets") {
-				if methods, ok := caps["methods"].([]map[string]any); ok {
-					for _, method := range methods {
-						name, _ := method["method"].(string)
-						if name == "shared.list" || name == "shared.read" || allowed("audio") && strings.HasPrefix(name, "audio.recording.") {
-							method["granted"], method["available"], method["touchOnly"] = true, true, false
-						}
+			files := len(sharedAssets) > 0 && allowed("shared-assets")
+			if methods, ok := caps["methods"].([]map[string]any); ok {
+				for _, method := range methods {
+					name, _ := method["method"].(string)
+					if files && (name == "shared.list" || name == "shared.read" || allowed("audio") && strings.HasPrefix(name, "audio.recording.")) ||
+						allowed("audio") && strings.HasPrefix(name, "tts.") && name != "tts.prepare" {
+						method["granted"], method["available"], method["touchOnly"] = true, true, false
 					}
 				}
 			}

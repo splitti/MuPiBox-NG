@@ -21,6 +21,7 @@ function runner(touch = true, bridgeError, shared = false, playError) {
   removeAttribute(){this.src=''}
  }
  const timers = [];
+ let held = '';
  let focusCount = 0, reloadCount = 0;
  const restart = {hidden:true, focus:()=>{focusCount++;}};
  const frame = {contentWindow: {postMessage: response => replies.push(response)}, addEventListener: () => {}, src: '', dataset: {}}; // a real <iframe> always has a dataset
@@ -39,6 +40,7 @@ function runner(touch = true, bridgeError, shared = false, playError) {
  const window = {addEventListener: (event, callback) => callbacks.set(event, callback)};
  const fetch = async (url, options) => {
   requests.push({url, options});
+  if(held&&url.endsWith(held))await new Promise((_,reject)=>options.signal.addEventListener('abort',()=>reject(Error('aborted'))));
   if(bridgeError==="renewable"){
    if(url.endsWith("/renew"))return {ok:true,status:200,json:async()=>({token:"c".repeat(64)})};
    if(options.headers["X-MuPiBox-Touch-Session"]==="b".repeat(64))return {ok:false,status:403,headers:{get:n=>n==="X-MuPiBox-Touch-Renew"?"1":null},json:async()=>({error:"invalid or expired touch session"})};
@@ -47,7 +49,7 @@ function runner(touch = true, bridgeError, shared = false, playError) {
     json: async()=>({entries:[{name:'Ole',path:'books/Ole',isDir:true}],revision:'abc',truncated:false}),
     blob: async()=>new Blob(['{"title":"Ole"}'],{type:'application/json'})};
  };
- vm.runInNewContext(script,{window,document,fetch,Blob,console,Audio,crypto,setTimeout:(fn)=>{timers.push(fn)},
+ vm.runInNewContext(script,{window,document,fetch,Blob,console,Audio,crypto,AbortController,setTimeout:(fn)=>{timers.push(fn)},
    URL:{createObjectURL:()=>'blob:x',revokeObjectURL:url=>revoked.push(url)},
    location:{hostname:'127.0.0.1',href:'',reload:()=>{reloadCount++;}},setInterval:()=>{}});
  const send = async (method,payload) => {
@@ -55,7 +57,7 @@ function runner(touch = true, bridgeError, shared = false, playError) {
   await callbacks.get('message')({source:frame.contentWindow,data:{kind:'mupi.invoke',seq,method,payload}});
   return replies[replies.length-1];
  };
- return {send,players,revoked,sound,timers,callbacks,requests,restart,focusCount:()=>focusCount,reloadCount:()=>reloadCount};
+ return {hold:value=>{held=value},send,players,revoked,sound,timers,callbacks,requests,restart,focusCount:()=>focusCount,reloadCount:()=>reloadCount};
 }
 
 test('SMB list stays inside trusted touch bridge; read uses scoped binary URL',async()=>{
@@ -201,6 +203,60 @@ test('a revoked pairing or an unplayable file is an error',async()=>{
  const broken=runner(false,undefined,true,'NotSupportedError');
  assert.match((await broken.send('audio.recording.play',{path:'books/a.ogg'})).error,/could not be played/);
  assert.equal((await broken.send('audio.recording.status',{})).data.playing,false);
+});
+
+test('paired browser speaks itself and the box stays out of it',async()=>{
+ const i=runner(false,undefined,true);
+ const spoken=(await i.send('tts.speak',{text:'Guten Morgen',after_clip:'assets/a.wav'})).data;
+ assert.deepEqual(i.requests.map(r=>r.url),['/plugin-apps/share/community.buecherkiste/speech']);
+ assert.equal(i.requests[0].options.body,'{"text":"Guten Morgen"}');
+ assert.deepEqual([spoken.speaking,spoken.after_clip_queued],[true,false]);
+ const status=(await i.send('tts.status',{})).data;
+ assert.deepEqual([status.state,status.speaking,status.request_id],['playing',true,spoken.request_id]);
+ assert.equal(status.preRenderingEnabled,false);
+ // Speech and recordings share the one player but not their answers.
+ assert.equal((await i.send('audio.recording.status',{})).data.playing,false);
+ assert.equal((await i.send('audio.recording.stop',{})).data.stopped,false);
+ assert.equal(i.players[0].paused,false);
+ const waiting=i.send('tts.wait',{request_id:spoken.request_id});
+ i.players[0].onended();
+ const ended=(await waiting).data;
+ assert.deepEqual([ended.state,ended.done],['completed',true]);
+ await i.send('tts.speak',{text:'Zweite Seite'});
+ await i.send('audio.recording.play',{path:'books/a.ogg'});
+ assert.equal(i.players.length,1);
+ assert.equal((await i.send('tts.status',{})).data.speaking,false);
+ await i.send('tts.speak',{text:'Dritte Seite'});
+ assert.equal((await i.send('tts.stop',{})).data.stopped,true);
+ assert.equal(i.players[0].paused,true);
+});
+
+test('stopped speech is not waited for and the next one starts at once',async()=>{
+ const i=runner(false,undefined,true);
+ i.hold('/speech');
+ const first=i.send('tts.speak',{text:'Erste Seite'});
+ await Promise.resolve();
+ assert.equal(i.requests[0].options.signal.aborted,false);
+ await i.send('tts.stop',{});
+ assert.match((await first).error,/stopped/);
+ assert.equal(i.requests[0].options.signal.aborted,true);
+ i.hold('');
+ assert.equal((await i.send('tts.speak',{text:'Zweite Seite'})).data.speaking,true);
+ assert.equal(i.requests[1].options.signal.aborted,false);
+ assert.equal(i.players[0].paused,false);
+});
+
+test('speech the box refuses is an error for the app',async()=>{
+ const i=runner(false,'audio permission not granted',true);
+ assert.match((await i.send('tts.speak',{text:'a'})).error,/permission not granted/);
+ assert.equal(i.players.length,0);
+});
+
+test('the display still speaks through the box',async()=>{
+ const i=runner(true);
+ await i.send('tts.speak',{text:'a'});
+ assert.deepEqual(i.requests.map(r=>r.url),['/api/plugin-apps/touch/community.buecherkiste/bridge']);
+ assert.equal(i.players.length,0);
 });
 
 test('the display still plays through the box',async()=>{

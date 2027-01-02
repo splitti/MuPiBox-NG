@@ -4676,6 +4676,28 @@ func (s *Store) GetOrCreateBoxID() (string, error) {
 	return value, nil
 }
 
+// RenewBoxID gives this installation a new box ID and drops the pairings of
+// the app. A copy of another box would share both with it.
+func (s *Store) RenewBoxID() error {
+	id, err := newUUIDv4()
+	if err != nil {
+		return fmt.Errorf("generate box id: %w", err)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO settings(key,value,updated_at) VALUES('box.id',?,?)
+ ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`, id, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM settings WHERE key=?`, appPairingsSettingKey); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // newUUIDv4 generates a random RFC 4122 version-4 UUID using
 // crypto/rand -- standard library only, no new dependency for a single
 // 16-byte random value.

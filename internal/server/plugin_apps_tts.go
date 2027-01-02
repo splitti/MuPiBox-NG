@@ -302,9 +302,10 @@ func (a *API) playPluginSpeech(key string, run *pluginSpeechSlot, path string) e
 type pluginSpeechPrepareBudget struct {
 	mu    sync.Mutex
 	calls map[string][]time.Time
+	limit int // per minute and owner
 }
 
-var communitySpeechPrepare = pluginSpeechPrepareBudget{calls: make(map[string][]time.Time)}
+var communitySpeechPrepare = pluginSpeechPrepareBudget{calls: make(map[string][]time.Time), limit: 10}
 
 func (b *pluginSpeechPrepareBudget) allow(owner string) bool {
 	b.mu.Lock()
@@ -317,13 +318,13 @@ func (b *pluginSpeechPrepareBudget) allow(owner string) bool {
 			}
 		}
 	}
-	recent := make([]time.Time, 0, 10)
+	recent := make([]time.Time, 0, b.limit)
 	for _, when := range b.calls[owner] {
 		if now.Sub(when) < time.Minute {
 			recent = append(recent, when)
 		}
 	}
-	if len(recent) >= 10 {
+	if len(recent) >= b.limit {
 		b.calls[owner] = recent
 		return false
 	}
@@ -357,11 +358,7 @@ func (a *API) handlePluginTTSSpeech(w http.ResponseWriter, r *http.Request, mana
 		problem(w, http.StatusServiceUnavailable, errors.New("TTS configuration unavailable"))
 		return
 	}
-	ready := settings.TTS.Enabled && a.CurrentTTSManager() != nil && a.Store != nil
-	if ready {
-		_, found, e := a.Store.CurrentTTSGeneration()
-		ready = e == nil && found
-	}
+	ready := a.speechReady()
 	if method == "tts.status" {
 		state, requestID, busy := communitySpeechGate.status(owner)
 		jsonResponse(w, http.StatusOK, map[string]any{

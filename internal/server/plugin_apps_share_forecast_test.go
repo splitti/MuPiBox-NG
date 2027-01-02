@@ -65,7 +65,9 @@ func TestPairedBrowserReadsForecastAndFootball(t *testing.T) {
 		{"community.mupi-weather", "weather.forecast", "football.data"},
 		{"community.mupi-football", "football.data", "weather.forecast"},
 	} {
-		if caps := available(c.id); !caps[c.method] || caps[c.other] || caps["tts.speak"] {
+		// The browser speaks itself, for an app that may use sound.
+		speaks := c.id == "community.mupi-weather"
+		if caps := available(c.id); !caps[c.method] || caps[c.other] || caps["tts.speak"] != speaks || caps["audio.note"] {
 			t.Errorf("%s: wrong capabilities: %v", c.id, caps)
 		}
 		// Not set up by the parents: the app's handler answers, not the filter.

@@ -348,3 +348,30 @@ func TestStaleSettingsFormKeepsTheHeadphonePair(t *testing.T) {
 		t.Fatalf("%d %s, output %+v", answer.Code, answer.Body, saved().Output)
 	}
 }
+
+func TestChangingThePairReleasesTheOtherHeadphone(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		change func(*store.OutputSettings)
+		active bool
+		want   []string
+	}{
+		"pair removed":    {func(o *store.OutputSettings) { o.BluetoothPair, o.BluetoothPairActive = nil, false }, true, []string{"01"}},
+		"another partner": {func(o *store.OutputSettings) { o.BluetoothPair[1], o.BluetoothPairActive = pairOther, false }, true, []string{"01"}},
+		"nothing changed": {func(*store.OutputSettings) {}, true, []string{"01", "02"}},
+		"pair not in use": {func(o *store.OutputSettings) { o.BluetoothPair = nil }, false, []string{"01", "02"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, runner, saved := pairAPI(t, "bluetooth:"+pairFirst, tc.active, pairFirst, pairSecond)
+			before, next := saved(), saved()
+			tc.change(&next.Output)
+			if err := api.Store.SaveBoxSettings(next); err != nil {
+				t.Fatal(err)
+			}
+			api.releaseHeadphones(before.Output)
+			if connected, calls := runner.state(); !slices.Equal(connected, tc.want) {
+				t.Fatalf("connected %v, want %v, calls %v", connected, tc.want, calls)
+			}
+		})
+	}
+}

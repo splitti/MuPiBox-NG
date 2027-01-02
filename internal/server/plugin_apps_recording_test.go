@@ -479,7 +479,7 @@ func TestSharedBrowserPlaysRecordingsItself(t *testing.T) {
 			if m.Method == "audio.recording.play" {
 				return m.Available
 			}
-			if m.Available && (m.Method == "audio.note" || m.Method == "tts.speak") {
+			if m.Available && (m.Method == "audio.note" || m.Method == "tts.prepare") {
 				t.Fatal("box audio offered to a browser:", m.Method)
 			}
 		}
