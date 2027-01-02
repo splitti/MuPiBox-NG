@@ -216,6 +216,11 @@ func run() error {
 	if *ttsSyncVoicesDir != "" {
 		return syncTTSVoices(stateStore, *ttsSyncVoicesDir)
 	}
+	if renewed, err := server.ApplyBoxIdentityRenewal(stateStore, filepath.Dir(cfg.DatabasePath), server.PluginAppsDir()); err != nil {
+		log.Printf("new box identity: %v", err)
+	} else if renewed {
+		log.Printf("this box has a new identity on request; Home Assistant, apps and browsers must be paired again")
+	}
 	settings, err := stateStore.EnsureBoxSettings(store.BoxSettings{
 		Language:                "de",
 		AdminLanguage:           "en",
@@ -681,7 +686,7 @@ func run() error {
 			api.ScheduleAutomaticTTSPreRendering()
 		}
 	}()
-	if secure, secureErr := server.NewHAV1Security(filepath.Join(filepath.Dir(cfg.DatabasePath), "ha-v1")); secureErr == nil {
+	if secure, secureErr := server.NewHAV1Security(filepath.Join(filepath.Dir(cfg.DatabasePath), server.HomeAssistantIdentityDir)); secureErr == nil {
 		api.HAV1 = secure
 	} else {
 		log.Printf("HA v1 security unavailable: %v", secureErr)

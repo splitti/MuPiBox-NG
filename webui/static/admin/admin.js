@@ -8960,6 +8960,17 @@ async function saveHostname(){
  }catch(error){message(error.message,true)}finally{button.disabled=false}
 }
 $('hostname-save').onclick=saveHostname;
+$('box-identity-renew').onclick=async()=>{
+ if(!window.confirm(t('box_identity_confirm','Ist diese Box die Kopie? Ihre Kopplungen mit Home Assistant, App und Browsern werden gelöscht, und sie startet neu.')))return;
+ const button=$('box-identity-renew');button.disabled=true;
+ try{
+  await request('/api/admin/system/identity',{method:'POST'});
+  try{
+   await request('/api/admin/system/power',{method:'POST',body:JSON.stringify({action:'reboot'})});
+   message(t('box_identity_restarting','Die Box startet neu und hat danach eine neue Kennung.'))
+  }catch(error){message(t('box_identity_next_start','Der Neustart ging nicht. Die neue Kennung gilt ab dem nächsten Start der Box.'),true)}
+ }catch(error){message(error.message,true)}finally{button.disabled=false}
+};
 async function loadAdditionalHostnames(){
  try{
   const result=await request('/api/admin/system/additional-hostnames');

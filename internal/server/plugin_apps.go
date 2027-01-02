@@ -137,11 +137,16 @@ func (a *API) communityAppsEnabled() bool {
 	return err == nil && ok && settings.Services.CommunityApps != nil && settings.Services.CommunityApps.Enabled
 }
 
-func pluginAppManager() *pluginapps.Manager {
-	root := strings.TrimSpace(os.Getenv("MUPIBOX_PLUGIN_APPS_DIR"))
-	if root == "" {
-		root = defaultPluginAppsDir
+// PluginAppsDir is where community apps and their data live.
+func PluginAppsDir() string {
+	if root := strings.TrimSpace(os.Getenv("MUPIBOX_PLUGIN_APPS_DIR")); root != "" {
+		return root
 	}
+	return defaultPluginAppsDir
+}
+
+func pluginAppManager() *pluginapps.Manager {
+	root := PluginAppsDir()
 	if existing, ok := pluginAppManagers.Load(root); ok {
 		return existing.(*pluginapps.Manager)
 	}
