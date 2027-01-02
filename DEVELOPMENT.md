@@ -319,7 +319,8 @@ stays silent. `tts.speak`, `.stop`, `.wait` and `.status` work there with the
 - The browser fetches the spoken text from `POST /plugin-apps/share/{id}/speech`
   with the voice of the box: up to 600 characters and 30 requests a minute per
   browser. Session, permission and parental control are checked before and
-  after the voice has worked.
+  after the voice has worked. The voice works on one text for browsers at a
+  time, and a stopped request leaves the queue.
 - Recordings and speech share one player; the newer sound replaces the older.
 - `tts.prepare` and bundled clips are not available. `afterClip` is not played;
   `after_clip_queued` is `false`.

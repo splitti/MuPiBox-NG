@@ -13,13 +13,53 @@ import (
 	"unicode/utf8"
 
 	"mupibox/internal/pluginapps"
+	"mupibox/internal/tts"
 )
 
 // A page or a line of a plan at a time, as an app reads it out. The voice can
 // be a paid cloud service, so a paired browser cannot ask without limit.
-const sharedSpeechPerMinute = 30
+const (
+	sharedSpeechPerMinute = 30
+	sharedSpeechTimeout   = 45 * time.Second
+)
 
 var sharedSpeechBudget = pluginSpeechPrepareBudget{calls: make(map[string][]time.Time), limit: sharedSpeechPerMinute}
+
+// One text of all paired browsers at a time. Turning pages quickly leaves many
+// requests behind, and they must not pile up before the box's own voice.
+var sharedSpeechSlot = make(chan struct{}, 1)
+
+// resolveSharedSpeech keeps the slot until the voice is done, also when the
+// browser has gone: a queued text cannot be taken back.
+func resolveSharedSpeech(ctx context.Context, manager *tts.Manager, id, text string) (string, error) {
+	select {
+	case sharedSpeechSlot <- struct{}{}:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		<-sharedSpeechSlot
+		return "", err
+	}
+	type result struct {
+		path string
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		defer func() { <-sharedSpeechSlot }()
+		voice, cancel := context.WithTimeout(context.WithoutCancel(ctx), sharedSpeechTimeout)
+		defer cancel()
+		path, err := manager.ResolveSpeech(voice, "plugin", id, text)
+		done <- result{path, err}
+	}()
+	select {
+	case r := <-done:
+		return r.path, r.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
 
 // sharedAppMaySpeak: the same permission as for speech on the box. No other
 // approval is needed, a browser gets nothing but the text it sent, spoken.
@@ -68,14 +108,20 @@ func (a *API) serveSharedSpeech(w http.ResponseWriter, r *http.Request, manager 
 		problem(w, http.StatusTooManyRequests, errors.New("too many speech requests"))
 		return
 	}
-	// Every new text stays in the voice cache.
-	if err := ensureFreeSpace(a.CurrentTTSManager().CacheRoot(), 8<<20); err != nil {
+	// Every new text stays in the voice cache, which the first one creates.
+	cache := a.CurrentTTSManager().CacheRoot()
+	if err := os.MkdirAll(cache, 0750); err != nil {
+		problem(w, http.StatusBadGateway, errors.New("speech could not be created"))
+		return
+	}
+	if err := ensureFreeSpace(cache, 8<<20); err != nil {
 		problem(w, http.StatusInsufficientStorage, errors.New("not enough free storage for speech"))
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	communityAppActivity.record(id, "tts.speak")
+	ctx, cancel := context.WithTimeout(r.Context(), sharedSpeechTimeout)
 	defer cancel()
-	path, err := a.CurrentTTSManager().ResolveSpeech(ctx, "plugin", id, input.Text)
+	path, err := resolveSharedSpeech(ctx, a.CurrentTTSManager(), id, input.Text)
 	if err != nil {
 		problem(w, http.StatusBadGateway, errors.New("speech could not be created"))
 		return

@@ -1,16 +1,34 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
-	"time"
 
 	"mupibox/internal/audio"
+	"mupibox/internal/store"
 )
+
+// heldTTSEngine tells when it starts and, while held, waits to be released.
+type heldTTSEngine struct {
+	fakeTTSEngine
+	hold    atomic.Bool
+	started chan string
+	release chan struct{}
+}
+
+func (e *heldTTSEngine) Synthesize(ctx context.Context, voice store.TTSVoice, text, outPath string, cpu int) error {
+	if e.hold.Load() {
+		e.started <- text
+		<-e.release
+	}
+	return e.fakeTTSEngine.Synthesize(ctx, voice, text, outPath, cpu)
+}
 
 // A paired browser gets the spoken text as a file and plays it itself. The box
 // stays silent, and the session and the permission decide on every call.
@@ -21,7 +39,7 @@ func TestSharedBrowserSpeaksItself(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine := &fakeTTSEngine{}
+	engine := &heldTTSEngine{started: make(chan string, 8), release: make(chan struct{})}
 	api, db := newTTSTestAPI(t, engine)
 	api.NewAudioBackend = func() audio.Backend {
 		t.Error("the box started a player")
@@ -158,16 +176,45 @@ func TestSharedBrowserSpeaksItself(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Pages turned quickly: the text being spoken cannot be taken back, but
+	// those behind it never reach the voice.
+	engine.hold.Store(true)
+	gone, leave := context.WithCancel(context.Background())
+	left := make(chan struct{}, 3)
+	turn := func(text string) {
+		req := httptest.NewRequest("POST", origin+speech, strings.NewReader(`{"text":"`+text+`"}`)).WithContext(gone)
+		req.RemoteAddr = "192.0.2.10:40000"
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(paired)
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		left <- struct{}{}
+	}
+	go turn("Seite eins")
+	<-engine.started
+	go turn("Seite zwei")
+	go turn("Seite drei")
+	leave()
+	for range 3 {
+		<-left
+	}
+	engine.release <- struct{}{}
+	go func() { engine.release <- struct{}{} }()
+	call("POST", speech, `{"text":"Seite vier"}`, paired, 200)
+	if text := <-engine.started; !strings.Contains(text, "vier") {
+		t.Fatal("the voice still worked on a page nobody waits for: ", text)
+	}
+
 	// Revoked while the voice is still working: the finished file stays here.
-	engine.delay = 400 * time.Millisecond
 	late := make(chan int)
 	go func() { late <- send("POST", speech, `{"text":"Zu spät"}`, origin, paired).Code }()
-	time.Sleep(100 * time.Millisecond)
+	<-engine.started
 	call("DELETE", adminRoute, "", admin, 204)
+	engine.release <- struct{}{}
 	if code := <-late; code != 403 {
 		t.Fatal("speech after the pairing was revoked: ", code)
 	}
-	engine.delay = 0
+	engine.hold.Store(false)
 	call("POST", speech, hello, paired, 403)
 
 	// A page cannot order speech without limit, and another browser is not affected.

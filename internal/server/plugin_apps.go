@@ -906,24 +906,25 @@ let recordingAudio=null,recordingRun=null;
 function endRecording(run,state){
  if(!run||run.done)return false;
  run.done=true;run.state=state;
+ if(run.request)run.request.abort();
  if(run.url)URL.revokeObjectURL(run.url);
  if(recordingRun===run&&recordingAudio){recordingAudio.onended=recordingAudio.onerror=null;recordingAudio.pause();recordingAudio.removeAttribute("src")}
  if(soundButton)soundButton.hidden=true;
  for(const wake of run.waiting.splice(0))wake();
  return true;
 }
-async function speechFile(payload){
- const response=await fetch(shareRoute+"/speech",{method:"POST",headers:{"Content-Type":"application/json"},
+async function speechFile(payload,signal){
+ const response=await fetch(shareRoute+"/speech",{method:"POST",signal,headers:{"Content-Type":"application/json"},
   body:JSON.stringify({text:payload&&payload.text})});
  if(!response.ok)throw Error((await response.json().catch(()=>({}))).error||"speech HTTP "+response.status);
  return {blob:await response.blob()};
 }
 async function startRecording(payload,kind="recording"){
  endRecording(recordingRun,"stopped");
- const run={kind,id:Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join(""),state:"playing",done:false,url:"",waiting:[]};
+ const run={kind,request:new AbortController(),id:Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,"0")).join(""),state:"playing",done:false,url:"",waiting:[]};
  recordingRun=run;
  try{
-  const {blob}=await (kind==="tts"?speechFile(payload):sharedRequest(payload));
+  const {blob}=await (kind==="tts"?speechFile(payload,run.request.signal):sharedRequest(payload));
   if(run.done)throw Error("recording was stopped");
   run.url=URL.createObjectURL(blob);
   recordingAudio=recordingAudio||new Audio();
@@ -938,7 +939,10 @@ async function startRecording(payload,kind="recording"){
    soundButton.onclick=()=>{soundButton.hidden=true;recordingAudio.play().catch(()=>endRecording(run,"error"))};
   }
   return {playing:true,request_id:run.id};
- }catch(error){endRecording(run,"error");throw error}
+ }catch(error){
+  if(!endRecording(run,"error")&&run.state==="stopped")throw Error("recording was stopped");
+  throw error;
+ }
 }
 async function recordingRequest(method,payload,kind="recording"){
  const run=recordingRun&&recordingRun.kind===kind?recordingRun:null,wanted=payload&&payload.request_id;
