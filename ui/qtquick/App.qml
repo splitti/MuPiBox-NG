@@ -10525,6 +10525,9 @@ Item {
                             font.bold: targetData.active
                             font.family: outputPanel.panelFont
                             horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
                         }
                         Row {
                             visible: !!targetData.connected && root.validBluetoothBattery(targetData.battery_percent)

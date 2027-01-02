@@ -2737,6 +2737,7 @@ func (a *API) Handler() http.Handler {
 			problem(w, 500, err)
 			return
 		}
+		keepHeadphonePair(current, &v)
 		if !tidalExperimentalBuildAllowed() {
 			// A fresh activation remains forbidden. A legacy enabled flag
 			// carried by the full settings form must not block other saves.

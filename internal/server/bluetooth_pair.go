@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"mupibox/internal/connectivity"
+	"mupibox/internal/store"
 )
 
 // connectFirstBluetooth connects one of the devices. The request that selects
@@ -30,8 +31,8 @@ func (a *API) connectFirstBluetooth(ctx context.Context, addresses []string) err
 	return err
 }
 
-// ConnectMissingHeadphone tries once to connect the absent headphone of the
-// selected pair. There is no repetition while the other one plays: looking for
+// ConnectMissingHeadphone makes one round to connect the absent headphone of
+// the selected pair. There is no repetition while the other one plays: looking for
 // a switched-off device disturbs the radio both share, and a headphone
 // connects by itself when it is switched on.
 func (a *API) ConnectMissingHeadphone() {
@@ -79,6 +80,15 @@ func (a *API) forgetHeadphonePair(address string) error {
 	}
 	settings.Output.BluetoothPair, settings.Output.BluetoothPairActive = nil, false
 	return a.Store.SaveBoxSettings(settings)
+}
+
+// keepHeadphonePair: whether the pair plays is chosen on the box. A settings
+// form that was loaded earlier must not end it while target and pair are as
+// they are stored.
+func keepHeadphonePair(current store.BoxSettings, next *store.BoxSettings) {
+	if next.Output.TargetID == current.Output.TargetID && slices.Equal(next.Output.BluetoothPair, current.Output.BluetoothPair) {
+		next.Output.BluetoothPairActive = current.Output.BluetoothPairActive
+	}
 }
 
 // selectedHeadphonePair returns two empty strings unless a pair is selected.

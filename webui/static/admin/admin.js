@@ -3334,6 +3334,8 @@ async function persistSettingsScope(scope,button=null,automatic=false){
   try{
    const termsChanged=scope==='spotify'&&next.providers.spotify.terms_accepted!==(settings?.providers?.spotify?.terms_accepted===true);
    const endpoint=termsChanged?'/api/admin/settings?spotify_terms=true':'/api/admin/settings';
+   // The output is chosen on the box; this page may still hold an older choice.
+   next.output=(await request('/api/admin/settings')).output;
    const result=await request(endpoint,{method:'PUT',body:JSON.stringify(next)});
    settings=result.settings;
    if(scope==='box-language'){field('language').value=settings.language||'de';$('box-language-status').textContent=t('box_language_saved','Box language saved.')}
@@ -7149,6 +7151,7 @@ async function renameBluetoothDevice(device){
  next.bluetooth={...(next.bluetooth||{}),device_names:{...((next.bluetooth||{}).device_names||{})}};
  if(value)next.bluetooth.device_names[address]=value;else delete next.bluetooth.device_names[address];
  try{
+  next.output=(await request('/api/admin/settings')).output;
   const result=await request('/api/admin/settings',{method:'PUT',body:JSON.stringify(next)});
   settings=result.settings;
   message(value?t('bluetooth_name_saved','Bluetooth-Name gespeichert.'):t('bluetooth_name_reset','Eigener Bluetooth-Name entfernt.'));

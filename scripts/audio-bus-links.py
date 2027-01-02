@@ -10,6 +10,7 @@ Prints one step per line, in the order they have to run:
   volume <sink id>                 a sink that joins, set to full level first
   link <output port> <input port>
   unlink <link id>                 a sink that must not play any more
+  wait                             ports are not there yet, check again soon
 
 Prints nothing if everything is in place. Exit code 1: no selected sink is
 linked yet, so the bus has to be moved first.
@@ -45,8 +46,11 @@ def plan(objects, wanted):
 
     steps = []
     outputs = ports(bus, "output")
+    unfinished = not outputs
     for sink in selected:
         inputs = ports(sink, "input")
+        # A new node can show up before its ports, and ports alone trigger no check.
+        unfinished = unfinished or not inputs
         present = {(i.get("output-port-id"), i.get("input-port-id")) for _, i in links}
         missing = []
         for n, (out, channel) in enumerate(outputs):
@@ -59,7 +63,8 @@ def plan(objects, wanted):
         if missing and sink not in linked:
             steps.append(f"volume {sink}")
         steps += missing
-    return steps + [f"unlink {i}" for i, link in links if link["input-node-id"] not in selected]
+    steps += [f"unlink {i}" for i, link in links if link["input-node-id"] not in selected]
+    return steps + (["wait"] if unfinished else [])
 
 
 if __name__ == "__main__":

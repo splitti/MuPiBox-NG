@@ -73,6 +73,11 @@ class SecondHeadphoneLinkTest(unittest.TestCase):
         objects = bus_graph((90, 11, 5, 51), (91, 12, 5, 51), channels=("MONO",))
         self.assertEqual(self.plan(objects, BT, BT2), (0, ["volume 6", "link 11 61", "link 12 61"]))
 
+    def test_ports_that_come_later_are_awaited(self):
+        objects = bus_graph(*self.FIRST, sinks=((5, BT),))
+        objects.append({"id": 6, "info": {"props": {"node.name": BT2, "media.class": "Audio/Sink"}}})
+        self.assertEqual(self.plan(objects, BT, BT2), (0, ["wait"]))
+
     def test_foreign_links_stay(self):
         objects = bus_graph(*self.FIRST)
         objects.append({"id": 99, "info": {"output-node-id": 30, "input-node-id": 7}})

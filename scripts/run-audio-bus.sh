@@ -222,7 +222,7 @@ align_links() {
             unlink) pw-link -d "$first" >/dev/null 2>&1 || true ;;
         esac
     done 3<<< "$steps"
-    echo "MuPiBox audio bus links updated for $# output(s)"
+    [[ "$steps" == wait ]] || echo "MuPiBox audio bus links updated for $# output(s)"
     return 1
 }
 

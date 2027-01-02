@@ -332,3 +332,19 @@ func TestActiveAudioOutputNamesBothHeadphones(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestStaleSettingsFormKeepsTheHeadphonePair(t *testing.T) {
+	t.Parallel()
+	api, _, saved := pairAPI(t, "bluetooth:"+pairFirst, true, pairFirst, pairSecond)
+	settings := saved()
+	settings.Output.BluetoothPairActive = false // loaded before the pair was chosen
+	settings.Bluetooth.DeviceNames = map[string]string{pairFirst: "Rot"}
+	body, _ := json.Marshal(settings)
+	request := httptest.NewRequest(http.MethodPut, "/api/admin/settings", strings.NewReader(string(body)))
+	request.Header.Set("Content-Type", "application/json")
+	answer := httptest.NewRecorder()
+	api.Handler().ServeHTTP(answer, request)
+	if answer.Code != 200 || saved().Output.BluetoothPartner() != pairSecond {
+		t.Fatalf("%d %s, output %+v", answer.Code, answer.Body, saved().Output)
+	}
+}

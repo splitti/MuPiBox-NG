@@ -385,6 +385,17 @@ func TestAudioBusPlaysOnTwoHeadphones(t *testing.T) {
 	now(bus, hat, a, b, toA, toB)
 	quiet("a pair after a return")
 
+	// A node can appear before its ports. Ports alone wake nothing, so the
+	// script has to look again by itself.
+	r.write("links", nil)
+	bare := b[:1]
+	now(bus, hat, a, bare, toA)
+	time.Sleep(1500 * time.Millisecond)
+	r.graph(join(bus, hat, a, b, toA)...)
+	expect("links after the ports appear", "links", "611 421", "612 422")
+	now(bus, hat, a, b, toA, toB)
+	quiet("a pair whose ports came late")
+
 	// Speaker selected: the bus moves, then the links WirePlumber does not know are removed.
 	r.settings("local")
 	expect("move to the speaker", "moves", "-n default 61 target.object 140")
