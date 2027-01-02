@@ -7159,9 +7159,37 @@ async function renameBluetoothDevice(device){
   }
  }catch(error){message(error.message,true)}
 }
+// Two headphones that play at the same time: both choices or none are stored.
+function renderBluetoothPair(devices){
+ const pair=settings?.output?.bluetooth_pair||[];
+ const headphones=devices.filter(device=>device.paired&&device.audio_sink);
+ pair.forEach(address=>{if(!headphones.some(device=>device.address===address))headphones.push({address,name:bluetoothDeviceName(address)})});
+ $('bluetooth-pair').hidden=headphones.length<2;
+ ['bluetooth-pair-first','bluetooth-pair-second'].forEach((id,index)=>{
+  const select=$(id);if(document.activeElement===select)return;
+  select.replaceChildren(new Option(t('bluetooth_pair_none','Keiner'),''),...headphones.map(device=>new Option(device.name||device.address,device.address)));
+  select.value=pair[index]||''
+ })
+}
+async function saveBluetoothPair(){
+ const first=$('bluetooth-pair-first').value,second=$('bluetooth-pair-second').value;
+ if(first===second&&first){message(t('bluetooth_pair_same','Bitte zwei verschiedene Kopfhörer wählen.'),true);return}
+ // One choice alone changes nothing; clearing one of two removes the pair.
+ const configured=settings?.output?.bluetooth_pair||[];
+ if(!configured.length&&(!first||!second))return;
+ try{
+  const next=await request('/api/admin/settings');
+  next.output={...(next.output||{}),bluetooth_pair:first&&second?[first,second]:[],bluetooth_pair_active:false};
+  const result=await request('/api/admin/settings',{method:'PUT',body:JSON.stringify(next)});
+  settings=result.settings;
+  message(first&&second?t('bluetooth_pair_saved','Gespeichert. An der Box unter „Wiedergabe auf …“ auswählen.'):t('bluetooth_pair_removed','Das Kopfhörerpaar ist entfernt.'));
+  await refreshBluetoothList(false)
+ }catch(error){message(error.message,true)}
+}
 function renderBluetoothKnown(devices,resetNames=false){
  if(resetNames)window.bluetoothKnownDevices={};
  renderBluetoothRows($('bluetooth-devices'),devices,t('no_paired_bluetooth_devices','Noch keine Geräte gekoppelt oder verbunden.'))
+ renderBluetoothPair(devices)
 }
 function renderBluetoothDiscovery(devices){
  window.bluetoothDiscoveredDevices=devices;
@@ -7903,6 +7931,8 @@ $('scan-bluetooth').onclick=scanBluetooth;
 // RFID and Bluetooth switches take effect immediately, but only persist their
 // own setting. Unrelated unsaved fields elsewhere in the admin UI are untouched.
 field('rfid_enabled').addEventListener('change',()=>persistSettingsScope('rfid-enabled',null,true));
+$('bluetooth-pair-first').addEventListener('change',saveBluetoothPair);
+$('bluetooth-pair-second').addEventListener('change',saveBluetoothPair);
 field('bluetooth_enabled').addEventListener('change',()=>persistSettingsScope('bluetooth',null,true));
 // Changes here are safe to apply immediately; authentication, provider URLs
 // and hardware/system settings still use their existing explicit save flow.

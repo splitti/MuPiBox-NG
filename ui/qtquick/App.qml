@@ -10519,7 +10519,7 @@ Item {
                         }
                         Text {
                             x: root.systemSize(14); y: root.systemSize(92); width: parent.width - x * 2
-                            text: targetData.active ? root.trUi("output.active") : (targetData.available ? root.trUi("output.tap_to_select") : root.trUi("common.unavailable"))
+                            text: targetData.active ? root.trUi("output.active") : targetData.id === "bluetooth-pair" && targetData.preferred ? root.trUi("output.pair_incomplete") : (targetData.available ? root.trUi("output.tap_to_select") : root.trUi("common.unavailable"))
                             color: targetData.active ? outputPanel.success : outputPanel.mutedColor
                             font.pixelSize: root.systemSize(13)
                             font.bold: targetData.active
