@@ -312,6 +312,19 @@ display play what a parent recorded on the app's Admin page. Both permissions
 - A recording ends with the app session, in standby, when parental control
   locks the box, and after three minutes at the latest.
 
+A browser paired with an app plays recordings and speech itself, and the box
+stays silent. `tts.speak`, `.stop`, `.wait` and `.status` work there with the
+`audio` permission; recordings also need the approved folders in the pairing.
+
+- The browser fetches the spoken text from `POST /plugin-apps/share/{id}/speech`
+  with the voice of the box: up to 600 characters and 30 requests a minute per
+  browser. Session, permission and parental control are checked before and
+  after the voice has worked.
+- Recordings and speech share one player; the newer sound replaces the older.
+- `tts.prepare` and bundled clips are not available. `afterClip` is not played;
+  `after_clip_queued` is `false`.
+- Ask `sdk.supports('tts.speak')` and `sdk.tts.status()` before offering speech.
+
 ## Development and release separation
 
 The main and develop branches contain the reviewed product source.

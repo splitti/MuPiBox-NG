@@ -157,6 +157,9 @@ type staticSystemTexts struct{}
 
 func (staticSystemTexts) ForLanguage(string) map[string]string { return nil }
 
+// CacheRoot is the directory that holds the rendered speech.
+func (m *Manager) CacheRoot() string { return m.cacheRoot }
+
 func (m *Manager) generationDir(id int64) string {
 	return filepath.Join(m.cacheRoot, "gen-"+strconv.FormatInt(id, 10))
 }

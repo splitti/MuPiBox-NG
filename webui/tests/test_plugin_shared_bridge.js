@@ -203,6 +203,45 @@ test('a revoked pairing or an unplayable file is an error',async()=>{
  assert.equal((await broken.send('audio.recording.status',{})).data.playing,false);
 });
 
+test('paired browser speaks itself and the box stays out of it',async()=>{
+ const i=runner(false,undefined,true);
+ const spoken=(await i.send('tts.speak',{text:'Guten Morgen',after_clip:'assets/a.wav'})).data;
+ assert.deepEqual(i.requests.map(r=>r.url),['/plugin-apps/share/community.buecherkiste/speech']);
+ assert.equal(i.requests[0].options.body,'{"text":"Guten Morgen"}');
+ assert.deepEqual([spoken.speaking,spoken.after_clip_queued],[true,false]);
+ const status=(await i.send('tts.status',{})).data;
+ assert.deepEqual([status.state,status.speaking,status.request_id],['playing',true,spoken.request_id]);
+ assert.equal(status.preRenderingEnabled,false);
+ // Speech and recordings share the one player but not their answers.
+ assert.equal((await i.send('audio.recording.status',{})).data.playing,false);
+ assert.equal((await i.send('audio.recording.stop',{})).data.stopped,false);
+ assert.equal(i.players[0].paused,false);
+ const waiting=i.send('tts.wait',{request_id:spoken.request_id});
+ i.players[0].onended();
+ const ended=(await waiting).data;
+ assert.deepEqual([ended.state,ended.done],['completed',true]);
+ await i.send('tts.speak',{text:'Zweite Seite'});
+ await i.send('audio.recording.play',{path:'books/a.ogg'});
+ assert.equal(i.players.length,1);
+ assert.equal((await i.send('tts.status',{})).data.speaking,false);
+ await i.send('tts.speak',{text:'Dritte Seite'});
+ assert.equal((await i.send('tts.stop',{})).data.stopped,true);
+ assert.equal(i.players[0].paused,true);
+});
+
+test('speech the box refuses is an error for the app',async()=>{
+ const i=runner(false,'audio permission not granted',true);
+ assert.match((await i.send('tts.speak',{text:'a'})).error,/permission not granted/);
+ assert.equal(i.players.length,0);
+});
+
+test('the display still speaks through the box',async()=>{
+ const i=runner(true);
+ await i.send('tts.speak',{text:'a'});
+ assert.deepEqual(i.requests.map(r=>r.url),['/api/plugin-apps/touch/community.buecherkiste/bridge']);
+ assert.equal(i.players.length,0);
+});
+
 test('the display still plays through the box',async()=>{
  const i=runner(true);
  await i.send('audio.recording.play',{path:'books/a.ogg'});

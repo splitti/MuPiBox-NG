@@ -266,21 +266,25 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 		http.SetCookie(w, &http.Cookie{Name: pluginShareCookieName(https), Value: session, Path: pluginSharePath(id),
 			MaxAge: int(lifetime.Seconds()), HttpOnly: true, Secure: https, SameSite: http.SameSiteStrictMode})
 	}
-	allowedApp := func(w http.ResponseWriter, id string) (pluginapps.App, bool) {
+	errUnavailable := errors.New("shareable community app unavailable")
+	lookupApp := func(id string) (pluginapps.App, error) {
 		app, err := manager.Lookup(id)
 		if err != nil || !app.Enabled || app.Runtime != "web" || !a.communityAppsEnabled() {
-			problem(w, 404, errors.New("shareable community app unavailable"))
-			return app, false
+			return app, errUnavailable
 		}
 		if err := a.parentalPlaybackAllowed("games"); err != nil {
-			problem(w, 403, err)
-			return app, false
+			return app, err
 		}
-		if err := a.parentalGameAllowed(id); err != nil {
+		return app, a.parentalGameAllowed(id)
+	}
+	allowedApp := func(w http.ResponseWriter, id string) (pluginapps.App, bool) {
+		app, err := lookupApp(id)
+		if errors.Is(err, errUnavailable) {
+			problem(w, 404, err)
+		} else if err != nil {
 			problem(w, 403, err)
-			return app, false
 		}
-		return app, true
+		return app, err == nil
 	}
 	validSession := func(w http.ResponseWriter, r *http.Request) bool {
 		id := r.PathValue("id")
@@ -478,6 +482,25 @@ func (a *API) registerPluginAppsShareRoutes(mux *http.ServeMux, manager *plugina
 			}
 			a.handlePluginAppBridgeForView(w, r, manager, id, true, assets)
 		}
+	})
+	mux.HandleFunc("POST /plugin-apps/share/{id}/speech", func(w http.ResponseWriter, r *http.Request) {
+		pluginShareHeaders(w)
+		if !requireOrigin(w, r) || !validSession(w, r) {
+			return
+		}
+		id := r.PathValue("id")
+		if _, ok := allowedApp(w, id); !ok {
+			return
+		}
+		cookie := shares.sessionCookie(r, id)
+		if cookie == nil {
+			problem(w, 403, errors.New("community app session expired or revoked"))
+			return
+		}
+		a.serveSharedSpeech(w, r, manager, id, cookie.Value, func() bool {
+			_, err := lookupApp(id)
+			return err == nil && shares.sessionCookie(r, id) != nil
+		})
 	})
 	mux.HandleFunc("GET /plugin-apps/share/{id}/shared/{asset...}", func(w http.ResponseWriter, r *http.Request) {
 		pluginShareHeaders(w)
