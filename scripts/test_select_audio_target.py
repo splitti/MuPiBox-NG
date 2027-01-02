@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -11,11 +12,72 @@ HDMI = "alsa_output.platform-fef00700.hdmi.hdmi-stereo"
 HAT = "alsa_output.platform-soc_sound.stereo-fallback"
 ANALOG = "alsa_output.platform-headphones.stereo-fallback"
 BT = "bluez_output.02_98_00_00_00_05.1"
+BT2 = "bluez_output.02_98_00_00_00_06.1"
 
 
 def sink(name, card=""):
     return {"info": {"props": {"media.class": "Audio/Sink", "node.name": name,
                                "alsa.card_name": card}}}
+
+
+def bus_graph(*links, sinks=((5, BT), (6, BT2), (7, HAT)), channels=("FL", "FR")):
+    """Bus 1 with ports 11/12; sink N has the input ports N1/N2 and monitors N3/N4."""
+    objects = [{"id": 1, "info": {"props": {"node.name": "mupibox_audio_bus_output",
+                                            "media.class": "Stream/Output/Audio"}}}]
+    def port(id, node, direction, number, channel, **extra):
+        objects.append({"id": id, "info": {"direction": direction, "props": {
+            "node.id": node, "port.id": number, "audio.channel": channel, **extra}}})
+    port(12, 1, "output", 1, "FR")
+    port(11, 1, "output", 0, "FL")
+    for id, name in sinks:
+        objects.append({"id": id, "info": {"props": {"node.name": name, "media.class": "Audio/Sink"}}})
+        for n, channel in enumerate(channels):
+            port(id * 10 + 1 + n, id, "input", n, channel)
+            port(id * 10 + 3 + n, id, "output", n, channel, **{"port.monitor": True})
+    for id, out, sink, into in links:
+        objects.append({"id": id, "info": {"output-node-id": 1, "output-port-id": out,
+                                           "input-node-id": sink, "input-port-id": into}})
+    return objects
+
+
+class SecondHeadphoneLinkTest(unittest.TestCase):
+    FIRST = ((90, 11, 5, 51), (91, 12, 5, 52))
+    SECOND = ((92, 11, 6, 61), (93, 12, 6, 62))
+
+    def plan(self, objects, *wanted):
+        result = subprocess.run([sys.executable, str(SCRIPT.with_name("audio-bus-links.py")), *wanted],
+                                input=json.dumps(objects), text=True, capture_output=True)
+        self.assertEqual(result.stderr, "")
+        return result.returncode, result.stdout.split("\n")[:-1]
+
+    def test_second_headphone_joins_at_full_level(self):
+        self.assertEqual(self.plan(bus_graph(*self.FIRST), BT, BT2),
+                         (0, ["volume 6", "link 11 61", "link 12 62"]))
+        self.assertEqual(self.plan(bus_graph(*self.SECOND), BT, BT2),
+                         (0, ["volume 5", "link 11 51", "link 12 52"]))
+
+    def test_nothing_to_do(self):
+        self.assertEqual(self.plan(bus_graph(*self.FIRST, *self.SECOND), BT, BT2), (0, [""]))
+        self.assertEqual(self.plan(bus_graph(*self.FIRST), BT), (0, [""]))
+
+    def test_half_a_link_is_completed_without_touching_the_level(self):
+        self.assertEqual(self.plan(bus_graph(*self.FIRST, self.SECOND[0]), BT, BT2), (0, ["link 12 62"]))
+
+    def test_leftover_is_removed_only_after_the_bus_has_moved(self):
+        speaker = ((94, 11, 7, 71), (95, 12, 7, 72))
+        self.assertEqual(self.plan(bus_graph(*speaker, *self.SECOND), HAT), (0, ["unlink 92", "unlink 93"]))
+        self.assertEqual(self.plan(bus_graph(*self.FIRST, *self.SECOND), HAT), (1, []))
+        self.assertEqual(self.plan(bus_graph(), BT, BT2), (1, []))
+
+    def test_mono_headset_gets_both_channels(self):
+        objects = bus_graph((90, 11, 5, 51), (91, 12, 5, 51), channels=("MONO",))
+        self.assertEqual(self.plan(objects, BT, BT2), (0, ["volume 6", "link 11 61", "link 12 61"]))
+
+    def test_foreign_links_stay(self):
+        objects = bus_graph(*self.FIRST)
+        objects.append({"id": 99, "info": {"output-node-id": 30, "input-node-id": 7}})
+        objects.append({"id": 98, "info": {"output-node-id": 1, "input-node-id": 31}})
+        self.assertEqual(self.plan(objects, BT), (0, [""]))
 
 
 class AudioBusLinkTest(unittest.TestCase):
@@ -42,7 +104,7 @@ class AudioBusLinkTest(unittest.TestCase):
 
 
 class PhysicalAudioSelectionTest(unittest.TestCase):
-    def run_selector(self, settings, sinks, default="mupibox_audio_bus", local_only=False):
+    def run_selector(self, settings, sinks, default="mupibox_audio_bus", local_only=False, every=False):
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             db = directory / "box.db"
@@ -55,7 +117,8 @@ class PhysicalAudioSelectionTest(unittest.TestCase):
             return subprocess.run([sys.executable, str(SCRIPT), str(db), str(dump),
                                    default, "mupibox_audio_bus",
                                    "1" if local_only else "0"],
-                                  text=True, capture_output=True, check=False)
+                                  text=True, capture_output=True, check=False,
+                                  env={**os.environ, "MUPIBOX_ALL_TARGETS": "1" if every else ""})
 
     def test_mupihat_outweighs_hdmi_even_when_bus_is_default(self):
         result = self.run_selector(
@@ -158,6 +221,25 @@ class PhysicalAudioSelectionTest(unittest.TestCase):
             [sink(HDMI, "vc4-hdmi"), sink(HAT, "MAX98357A"), sink(BT)])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), BT)
+
+    def test_pair_of_headphones(self):
+        def select(sinks, every=True, **changes):
+            output = {"target_id": "bluetooth:02:98:00:00:00:05", "bluetooth_pair_active": True,
+                      "bluetooth_pair": ["02:98:00:00:00:05", "02:98:00:00:00:06"], **changes}
+            result = self.run_selector({"output": output}, sinks, every=every)
+            return result.returncode, result.stdout.split()
+        both = [sink(HAT), sink(BT2), sink(BT)]
+        self.assertEqual(select(both), (0, [BT, BT2]))
+        self.assertEqual(select(both, every=False), (0, [BT]))
+        self.assertEqual(select([sink(HAT), sink(BT2)]), (0, [BT2]))
+        self.assertEqual(select([sink(HAT), sink(BT)]), (0, [BT]))
+        self.assertEqual(select([sink(HAT)]), (3, []))
+        # Not selected as a pair, or selected for another device in the meantime.
+        self.assertEqual(select(both, bluetooth_pair_active=False), (0, [BT]))
+        self.assertEqual(select(both, target_id="bluetooth:02:98:00:00:00:06"), (0, [BT2]))
+        self.assertEqual(select(both, target_id="local"), (0, [HAT]))
+        for broken in (None, "x", [], ["02:98:00:00:00:05"], ["02:98:00:00:00:05", ""], [1, 2, 3]):
+            self.assertEqual(select(both, bluetooth_pair=broken), (0, [BT]), broken)
 
     def test_bt_fallback_uses_mupihat_not_hdmi(self):
         result = self.run_selector(
