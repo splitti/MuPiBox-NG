@@ -72,7 +72,8 @@ func (a *API) ConnectMissingHeadphone() {
 
 // releaseHeadphones disconnects what a settings save took out of the playing
 // pair. It would stay connected without sound, and no other speaker or phone
-// could use it.
+// could use it. Bluetooth can take seconds to answer, so cppPolicyMu is not
+// held: choosing another output must not wait for it.
 func (a *API) releaseHeadphones(before store.OutputSettings) {
 	partner := before.BluetoothPartner()
 	if partner == "" || a.Connectivity == nil {
@@ -80,21 +81,22 @@ func (a *API) releaseHeadphones(before store.OutputSettings) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	a.cppPolicyMu.Lock()
-	defer a.cppPolicyMu.Unlock()
-	settings, err := a.currentSettings()
-	if err != nil {
-		return
+	dropped := func(address string) bool {
+		settings, err := a.currentSettings()
+		return err == nil && !strings.EqualFold(settings.Output.TargetID, "bluetooth:"+address) &&
+			!strings.EqualFold(settings.Output.BluetoothPartner(), address)
 	}
 	for _, address := range []string{before.BluetoothPair[0], partner} {
-		if strings.EqualFold(settings.Output.TargetID, "bluetooth:"+address) || strings.EqualFold(settings.Output.BluetoothPartner(), address) {
+		if !dropped(address) {
 			continue
 		}
-		if connected, err := a.Connectivity.SelectedBluetoothAudioConnected(ctx, address); err != nil || !connected {
+		if connected, err := a.Connectivity.SelectedBluetoothAudioConnected(ctx, address); err != nil || !connected || !dropped(address) {
 			continue
 		}
 		if err := a.Connectivity.BluetoothCommand(ctx, "disconnect", address); err != nil {
 			log.Printf("bluetooth pair: a headphone stays connected: %v", err)
+		} else if !dropped(address) { // selected again meanwhile
+			_ = a.Connectivity.BluetoothCommand(ctx, "connect", address)
 		}
 	}
 }
