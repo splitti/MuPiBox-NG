@@ -3052,6 +3052,7 @@ func (a *API) Handler() http.Handler {
 			problem(w, 400, err)
 			return
 		}
+		go a.releaseHeadphones(current.Output)
 		a.applyTrackOrder(v.Player.TrackOrder)
 		a.statusBarChanged() // community apps may have been switched on or off
 		if a.SpotifyWebAPI != nil && current.Providers.Spotify.Country != v.Providers.Spotify.Country {

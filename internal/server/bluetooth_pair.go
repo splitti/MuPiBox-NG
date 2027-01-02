@@ -70,6 +70,35 @@ func (a *API) ConnectMissingHeadphone() {
 	}
 }
 
+// releaseHeadphones disconnects what a settings save took out of the playing
+// pair. It would stay connected without sound, and no other speaker or phone
+// could use it.
+func (a *API) releaseHeadphones(before store.OutputSettings) {
+	partner := before.BluetoothPartner()
+	if partner == "" || a.Connectivity == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	a.cppPolicyMu.Lock()
+	defer a.cppPolicyMu.Unlock()
+	settings, err := a.currentSettings()
+	if err != nil {
+		return
+	}
+	for _, address := range []string{before.BluetoothPair[0], partner} {
+		if strings.EqualFold(settings.Output.TargetID, "bluetooth:"+address) || strings.EqualFold(settings.Output.BluetoothPartner(), address) {
+			continue
+		}
+		if connected, err := a.Connectivity.SelectedBluetoothAudioConnected(ctx, address); err != nil || !connected {
+			continue
+		}
+		if err := a.Connectivity.BluetoothCommand(ctx, "disconnect", address); err != nil {
+			log.Printf("bluetooth pair: a headphone stays connected: %v", err)
+		}
+	}
+}
+
 // forgetHeadphonePair clears the configured pair if the device is part of it.
 func (a *API) forgetHeadphonePair(address string) error {
 	a.cppPolicyMu.Lock()
